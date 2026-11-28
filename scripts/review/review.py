@@ -73,6 +73,10 @@ from claude_agent_sdk import (
 MODEL = "opus"
 OIDC_AUDIENCE = "https://api.anthropic.com"
 BOT = "github-actions[bot]"
+# verdict.sh が、インラインコメントにできなかった指摘と「No issues found」の無いまとめに付ける標識。
+FINDING_TAG = "<!-- claude-review-finding -->"
+# 「未修正」として再掲したコメントに含める標識（rereview_prompt の指示）。
+REPOST_TAG = "<!-- claude-review-repost -->"
 # OIDC トークンの寿命（約 5 分）より短くする。
 TOKEN_REFRESH_SECONDS = 240
 # 取得し直しに失敗した場合の再試行の間隔。前回のトークンは約 1 分で失効するため、短くする。
@@ -230,7 +234,8 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	if args.get("confirmed") is False:
 		return text_result("Not posted (confirmed=false).")
 	line = args.get("line")
-	if not isinstance(line, (int, float)) or line < 1:
+	# bool は int の派生であるため、明示的に除く。
+	if isinstance(line, bool) or not isinstance(line, (int, float)) or line < 1:
 		return text_result(
 			"Error creating inline comment: 'line' is required (the end line for multi-line comments)",
 			is_error=True,
@@ -244,7 +249,12 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 		"line": int(line),
 	}
 	start = args.get("startLine")
-	if isinstance(start, (int, float)) and start >= 1 and start != line:
+	if (
+		not isinstance(start, bool)
+		and isinstance(start, (int, float))
+		and start >= 1
+		and start != line
+	):
 		params.update(start_line=int(start), start_side=side)
 	inline_comments.append(params)
 	span = f"{params['start_line']}-" if "start_line" in params else ""
@@ -265,6 +275,61 @@ async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
 	summary_comments.append(args["body"])
 	print("collected a summary comment", flush=True)
 	return text_result(json.dumps({"success": True}))
+
+
+# git の revision（範囲の a..b・a:path を含む）として受け付けるもの。- で始まるもの（指定）は受け付け
+# ない（--no-index や --output で任意のファイルを読み書きさせないため）。path は -- の後に渡すため指定と
+# 解釈されないが、リポジトリの外を指さないよう、/ で始まるものと .. の要素を含むものを拒否する。
+GIT_REVISION = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.~^/@{}:-]*\Z")
+GIT_PATH = re.compile(r"\A[A-Za-z0-9_.][A-Za-z0-9_./ -]*\Z")
+GIT_OUTPUT_LIMIT = 200_000
+
+
+@tool(
+	"git",
+	"Run a read-only git command (diff, log or show) on revisions of this repository",
+	{
+		"type": "object",
+		"properties": {
+			"command": {"type": "string", "enum": ["diff", "log", "show"]},
+			"revisions": {
+				"type": "array",
+				"items": {"type": "string"},
+				"description": 'Revisions or ranges, e.g. ["abc123", "def456"] or ["abc123..def456"]',
+			},
+			"paths": {
+				"type": "array",
+				"items": {"type": "string"},
+				"description": "Optional paths relative to the repository root",
+			},
+		},
+		"required": ["command", "revisions"],
+	},
+)
+async def git(args: dict[str, Any]) -> dict[str, Any]:
+	revisions = args.get("revisions") or []
+	paths = args.get("paths") or []
+	if args.get("command") not in ("diff", "log", "show"):
+		return text_result("Error: command must be diff, log or show", is_error=True)
+	if not all(isinstance(r, str) and GIT_REVISION.match(r) for r in revisions):
+		return text_result("Error: invalid revision", is_error=True)
+	if not all(
+		isinstance(p, str) and GIT_PATH.match(p) and ".." not in p.split("/") for p in paths
+	):
+		return text_result("Error: invalid path", is_error=True)
+	command = ["git", "--no-pager", args["command"], "--no-ext-diff", *revisions, "--", *paths]
+	if args["command"] == "log":
+		command.insert(3, "--stat")
+	process = await asyncio.create_subprocess_exec(
+		*command,
+		stdout=asyncio.subprocess.PIPE,
+		stderr=asyncio.subprocess.STDOUT,
+	)
+	output, _ = await process.communicate()
+	text = output.decode("utf-8", "replace")
+	if len(text) > GIT_OUTPUT_LIMIT:
+		text = text[:GIT_OUTPUT_LIMIT] + "\n[output truncated]"
+	return text_result(text, is_error=process.returncode != 0)
 
 
 def redact(text: str) -> str:
@@ -324,36 +389,56 @@ subagent that they affect (the first one to the step 1 agent):
 {procedure()}"""
 
 
-def previous_findings() -> list[dict[str, Any]]:
-	"""前回までに付与した指摘（インラインコメントの内、スレッドの起点のもの。返信は除く）。"""
-	comments: list[dict[str, Any]] = []
+def list_all(path: str) -> list[dict[str, Any]]:
+	items: list[dict[str, Any]] = []
 	page = 1
 	while True:
-		batch = github(f"/pulls/{PR_NUMBER}/comments?per_page=100&page={page}")
-		comments.extend(batch)
+		batch = github(f"{path}?per_page=100&page={page}")
+		items.extend(batch)
 		if len(batch) < 100:
 			break
 		page += 1
+	return items
+
+
+def by_bot(comment: dict[str, Any]) -> bool:
 	# 削除されたアカウントのコメントは user が null となるため、空の辞書として扱う。
-	roots = [
+	return (comment.get("user") or {}).get("login") == BOT
+
+
+def previous_findings() -> list[dict[str, Any]]:
+	"""前回までに付与した指摘。
+
+	インラインコメントの内、スレッドの起点のもの（返信は除く）と、verdict.sh が FINDING_TAG を付けて
+	PR へのコメントとして投稿したもの（インラインコメントを付与できなかった指摘と、「No issues found」の
+	無いまとめ）である。「未修正」として再掲したもの（REPOST_TAG を含む）は、同じ指摘を重複して列挙
+	しないよう除く（元の指摘を列挙する）。
+	"""
+	inline = [
 		c
-		for c in comments
-		if (c.get("user") or {}).get("login") == BOT and c.get("in_reply_to_id") is None
+		for c in list_all(f"/pulls/{PR_NUMBER}/comments")
+		if by_bot(c) and c.get("in_reply_to_id") is None
 	]
-	# 「未修正」として再掲したコメントは元の指摘の URL を含む（rereview_prompt の指示）。同じ指摘を
-	# 重複して列挙しないよう、他の指摘の URL を含むものを除き、元の指摘のみを列挙する。
-	urls = {c["html_url"] for c in roots}
-	return [
-		c for c in roots if not any(url in (c.get("body") or "") for url in urls - {c["html_url"]})
+	issue = [
+		c
+		for c in list_all(f"/issues/{PR_NUMBER}/comments")
+		if by_bot(c) and FINDING_TAG in (c.get("body") or "")
 	]
+	return [c for c in inline + issue if REPOST_TAG not in (c.get("body") or "")]
+
+
+def location(comment: dict[str, Any]) -> str:
+	if "path" not in comment:
+		return "a comment on the pull request"
+	line = f":{comment['line']}" if comment.get("line") else ""
+	return f"{comment['path']}{line}, commit {comment.get('original_commit_id', '')}"
 
 
 def rereview_prompt() -> str:
 	findings = previous_findings()
 	if findings:
 		listed = "\n".join(
-			f"- {c['html_url']} ({c['path']}{':' + str(c['line']) if c.get('line') else ''}, "
-			f"commit {c['original_commit_id']})\n"
+			f"- {c['html_url']} ({location(c)})\n"
 			+ re.sub(r"^", "  > ", c["body"], flags=re.MULTILINE)
 			for c in findings
 		)
@@ -382,13 +467,14 @@ below with these changes, and pass them on to every subagent that they affect:
 3. These are the findings Claude posted in earlier reviews. For each one, check whether it still
    applies at the current head. A finding that still applies is an issue of this review: validate
    it like the others (step 5) and, if it is still valid, post a new inline comment on the current
-   code that says it is still unresolved and contains the original comment's URL exactly as listed
-   below. Do not post anything for findings that have been fixed.
+   code that says it is still unresolved, links the original comment, and contains the exact text
+   `{REPOST_TAG}`. Do not post anything for findings that have been fixed.
 {listed}
 4. {SUMMARY}
 
-Read-only git commands (`git diff`, `git log`, `git show`) are available. The working directory is
-the pull request merged into its base branch, with full history (the current head is in it).
+Use the mcp__github_inline_comment__git tool for `git diff`, `git log` and `git show` (the git
+command itself is not available). The working directory is the current head of the pull request,
+with full history.
 
 --- Code review procedure ---
 
@@ -447,7 +533,7 @@ async def review() -> bool:
 	]
 	if REREVIEW:
 		# 再レビューで前回からの差分を確認するため。
-		allowed_tools += ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"]
+		allowed_tools.append("mcp__github_inline_comment__git")
 
 	options = ClaudeAgentOptions(
 		model=MODEL,
@@ -456,12 +542,18 @@ async def review() -> bool:
 			"github_inline_comment": create_sdk_mcp_server(
 				name="github_inline_comment",
 				version="1.0.0",
-				tools=[create_inline_comment, create_summary_comment],
+				tools=[create_inline_comment, create_summary_comment, git],
 			),
 		},
 		allowed_tools=allowed_tools,
-		# OIDC トークンのファイルを読み取らせない（絶対パスは // で始めて指定する）。
-		disallowed_tools=[f"Read(/{token_dir}/**)", "Bash(gh pr comment:*)"],
+		# OIDC トークンのファイルと、プロセスの環境（/proc の environ。除去する前の値が残る）を読み取らせ
+		# ない（絶対パスは // で始めて指定する）。git は引数を検証するツールでのみ実行させる。
+		disallowed_tools=[
+			f"Read(/{token_dir}/**)",
+			"Read(//proc/**)",
+			"Bash(gh pr comment:*)",
+			"Bash(git:*)",
+		],
 		permission_mode="dontAsk",
 		# PR のチェックアウトにある .claude/ の設定（フックなど）は読み込まない。PR の側で書き換え
 		# られるため。CLAUDE.md はプラグインがファイルとして読み込む。

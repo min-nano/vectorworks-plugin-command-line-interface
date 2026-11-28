@@ -17,11 +17,14 @@
 #     インラインコメント（指摘）あり → Request changes
 #     「No issues found」のまとめのみ → Approve
 #     まとめはあるが「No issues found」が無い → Request changes（まとめを確認してもらう）
+#   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
 # 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。インライン
 # コメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR へのコメントと
-# して投稿する（指摘を失わないため）。
+# して投稿する（指摘を失わないため）。それと「No issues found」の無いまとめには FINDING_TAG を付ける
+# （次の再レビューが前回の指摘として確認する。review.py の previous_findings）。RESULTS_FILE が JSON
+# として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
 #
 # 本文の標識 MARKER（status.sh）が「判定まで終了した」ことを示す。終了しなかった場合と取り下げの
 # Request changes には標識を付けない（付けると次の実行が「この head まで確認した」とみなし、確認して
@@ -34,6 +37,7 @@ set -euo pipefail
 : "${PR:?}" "${HEAD_SHA:?}"
 repo="${GITHUB_REPOSITORY:?}"
 marker="${MARKER:-<!-- claude-review-verdict -->}"
+finding_tag='<!-- claude-review-finding -->'
 mode="${MODE:-}"
 kind=review
 [ "$mode" = rereview ] && kind=re-review
@@ -69,6 +73,12 @@ none)
 	esac
 	exit 0
 	;;
+draft)
+	if [ "${LATEST_STATE:-}" = APPROVED ]; then
+		STATE=open withdraw "New commits were pushed to the draft pull request (${HEAD_SHA}) and have not been reviewed."
+	fi
+	exit 0
+	;;
 review | rereview) ;;
 *)
 	withdraw "The review job of ${HEAD_SHA} failed before the review."
@@ -81,7 +91,9 @@ ok=false
 inline=0
 summaries=0
 clean=0
-if [ -f "${RESULTS_FILE:-}" ]; then
+if [ -f "${RESULTS_FILE:-}" ] &&
+	jq -e '(.ok | type) == "boolean" and (.inline | type) == "array" and (.summaries | type) == "array"' \
+		"$RESULTS_FILE" >/dev/null 2>&1; then
 	[ "$(jq -r '.ok' "$RESULTS_FILE")" = true ] && ok=true
 	inline="$(jq '.inline | length' "$RESULTS_FILE")"
 	summaries="$(jq '.summaries | length' "$RESULTS_FILE")"
@@ -91,14 +103,15 @@ if [ -f "${RESULTS_FILE:-}" ]; then
 	for i in $(seq 0 $((inline - 1))); do
 		comment="$(jq -c ".inline[$i]" "$RESULTS_FILE")"
 		if ! gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment"; then
-			fallback="$(jq -r '"**`\(.path):\(.line)`**\n\n\(.body)"' <<<"$comment")"
+			fallback="$(jq -r --arg tag "$finding_tag" '"\($tag)\n**`\(.path):\(.line)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
 			gh api "repos/$repo/issues/$PR/comments" --silent -f body="$fallback" ||
 				echo "::warning::could not post an inline comment on $(jq -r '"\(.path):\(.line)"' <<<"$comment")"
 		fi
 	done
 	for i in $(seq 0 $((summaries - 1))); do
-		jq -r ".summaries[$i]" "$RESULTS_FILE" |
+		jq -r --arg tag "$finding_tag" --argjson i "$i" \
+			'.summaries[$i] | if contains("No issues found") then . else "\($tag)\n\(.)" end' "$RESULTS_FILE" |
 			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
 			echo "::warning::could not post a summary comment"
 	done

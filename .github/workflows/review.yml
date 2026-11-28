@@ -35,6 +35,9 @@ concurrency:
 #       Claude が PR をレビューする（前回の判定があれば、その後の変更のみを再レビューする）。PR には
 #       書き込まず、コメントを成果物（review-results）に集める。
 #
+#   draft
+#       下書きの PR に push された場合に、以前の判定が Approve であれば取り下げる。
+#
 #   verdict
 #       review ジョブの終了後に、集めたコメントを投稿し、判定（Approve / Request changes）を必ず出す。
 #       このジョブが失敗しているのは、レビューが最後まで終了しなかった（その場合は Request changes を
@@ -133,9 +136,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # 取り出すのは PR のマージ用のコミット。再レビューで前回の head との差分を取得するため、
-          # 履歴ごと取得する（PR の head はマージ用のコミットの親として手元にある）。Claude はここの
-          # ファイルを読み取れるため、GITHUB_TOKEN は残さない。
+          # 取り出すのは PR の head（マージ用のコミットではない）。インラインコメントは head の行番号で
+          # 付与するため、Claude が読み取るファイルの行番号と一致させる（マージ用のコミットでは、ベース
+          # ブランチの変更で行番号がずれる）。再レビューで前回の head との差分を取得するため、履歴ごと
+          # 取得する。Claude はここのファイルを読み取れるため、GITHUB_TOKEN は残さない。
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check required repository variables
@@ -268,6 +273,37 @@ jobs:
           path: ${{ runner.temp }}/review-results/results.json
           if-no-files-found: ignore
           retention-days: 1
+
+  draft:
+    # 下書きの PR に push された場合、以前の判定が Approve であれば取り下げる（review・verdict ジョブは
+    # 下書きでは実行されないため、確認していない commit に Approve が残る）。
+    if: >-
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Find the current verdict
+        id: now
+        run: scripts/review/status.sh
+      - name: Withdraw the previous approval
+        env:
+          MODE: draft
+          STATE: ${{ steps.now.outputs.state }}
+          LATEST_STATE: ${{ steps.now.outputs.latest_state }}
+        run: scripts/review/verdict.sh
 
   verdict:
     # review ジョブの成否に関わらず実行する（失敗した場合も判定を出す）。対象の PR は review ジョブと
