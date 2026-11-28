@@ -118,6 +118,28 @@ approve() {
 	fi
 }
 
+# gh api でコメントを投稿する（引数は gh api のもの。標準入力はそのまま渡す）。レート制限（429・
+# rate limit を示す 403・submitted too quickly を示す 422。いずれも作成されていない）の場合は、
+# RATE_LIMIT_DELAY 秒を空けて 3 回まで出し直す。失敗した場合は、最後の出力を err に格納してコード 1 で
+# 戻る。コメントを続けて投稿すると二次的なレート制限に達することがあるため、投稿の後に POST_INTERVAL 秒を
+# 空ける。
+post() {
+	local input attempt
+	input="$(cat)"
+	for attempt in 1 2 3 4; do
+		if err="$(gh api "$@" --silent <<<"$input" 2>&1)"; then
+			sleep "${POST_INTERVAL:-1}"
+			return 0
+		fi
+		echo "$err" >&2
+		if [ "$attempt" -eq 4 ] || ! grep -qiE 'HTTP 429|rate limit|too quickly' <<<"$err"; then
+			return 1
+		fi
+		echo "the GitHub API rate limit was hit; retrying in ${RATE_LIMIT_DELAY:-60}s" >&2
+		sleep "${RATE_LIMIT_DELAY:-60}"
+	done
+}
+
 # 以前の判定が Approve であれば、標識の無い Request changes で取り下げる。
 withdraw() {
 	if [ "${STATE:-}" = open ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
@@ -202,8 +224,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			continue
 		fi
 		comment="$(jq -c --arg item "$item" --argjson i "$i" '.inline[$i] | .body += "\n\n" + $item' "$RESULTS_FILE")"
-		if ! err="$(gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment" 2>&1)"; then
-			echo "$err" >&2
+		if ! post "repos/$repo/pulls/$PR/comments" --input - <<<"$comment"; then
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
@@ -238,7 +259,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
-			gh api "repos/$repo/issues/$PR/comments" --silent -f body="$fallback" ||
+			post "repos/$repo/issues/$PR/comments" -F body=@- <<<"$fallback" ||
 				echo "::warning::could not post an inline comment on $where"
 		fi
 	done
@@ -250,7 +271,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		jq -r --arg tag "$finding_tag" --arg item "$item" --argjson i "$i" \
 			--argjson inline "$inline" \
 			'.summaries[$i] | (if .issues_found and $inline == 0 then "\($tag)\n\(.body)" else .body end) + "\n\n" + $item' "$RESULTS_FILE" |
-			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
+			post "repos/$repo/issues/$PR/comments" -F body=@- ||
 			echo "::warning::could not post a summary comment"
 	done
 fi
