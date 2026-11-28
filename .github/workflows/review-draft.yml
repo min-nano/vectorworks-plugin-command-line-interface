@@ -1,0 +1,45 @@
+name: review-draft
+
+# 自動レビュー（docs/review.md）の内、下書きの PR の Approve の取り下げ。下書きに戻された場合と、下書きの
+# PR に push された場合に、以前の判定が Approve であれば、標識の無い Request changes を出して取り下げる
+# （review.yml は下書きではレビューしないため、作業中の PR や確認していない commit に Approve が残る）。
+#
+# review.yml と別のワークフローとするのは、review.yml の同じ PR の実行は 1 つずつ実行され（最長で約
+# 2 時間）、待機している実行は後のイベントで置き換えられるため、その中では取り下げが遅れる・失われるため
+# である。取り下げは数秒で終了し、同じ PR で重ねて実行しても結果は変わらない（Approve が最新でなければ
+# 何もしない）ため、待機させない。
+on:
+  pull_request:
+    types: [synchronize, converted_to_draft]
+
+permissions:
+  contents: read
+
+jobs:
+  withdraw:
+    if: >-
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Find the current verdict
+        id: now
+        run: scripts/review/status.sh
+      - name: Withdraw the previous approval
+        env:
+          MODE: draft
+          STATE: ${{ steps.now.outputs.state }}
+          LATEST_STATE: ${{ steps.now.outputs.latest_state }}
+        run: scripts/review/verdict.sh

@@ -18,9 +18,9 @@
 #   verdict        true / false（MARKER を含む判定があるか）
 #   verdict_sha    最後の判定を出した時点の PR の head（再レビューの起点）
 #   verdict_state  最後の判定の状態（APPROVED・CHANGES_REQUESTED）
-#   latest_state   VERDICT_AUTHOR の最新の判定の状態（MARKER の有無を問わない。APPROVED・
-#                  CHANGES_REQUESTED。インラインコメントが作成する COMMENTED と、却下された DISMISSED は
-#                  GitHub が有効とする判定ではないため除く）
+#   latest_state   VERDICT_AUTHOR の有効な判定の状態（MARKER の有無を問わない。APPROVED・
+#                  CHANGES_REQUESTED。インラインコメントが作成する COMMENTED は判定ではないため除き、
+#                  最新の判定が却下（DISMISSED）されていれば空とする）
 set -euo pipefail
 
 : "${PR:?PR (the pull request number) is required}"
@@ -36,9 +36,10 @@ verdict_review="$(jq -c --arg user "$verdict_author" --arg marker "$marker" \
 	| last // {}' <<<"$reviews")"
 verdict_sha="$(jq -r '.commit_id // ""' <<<"$verdict_review")"
 verdict_state="$(jq -r '.state // ""' <<<"$verdict_review")"
+# 最新の判定が却下されていれば、有効な判定は無い（それより前の判定は有効とならない）。
 latest_state="$(jq -r --arg user "$verdict_author" \
-	'[.[] | select(.user.login == $user and .state != "COMMENTED" and .state != "DISMISSED")]
-	| last | .state // ""' <<<"$reviews")"
+	'[.[] | select(.user.login == $user and .state != "COMMENTED")]
+	| last | .state // "" | if . == "DISMISSED" then "" else . end' <<<"$reviews")"
 
 state="$(gh api "repos/$repo/pulls/$PR" \
 	--jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"

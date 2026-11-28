@@ -27,7 +27,8 @@
 
 | ファイル | 内容 |
 | --- | --- |
-| `.github/workflows/review.yml` | `setup` ジョブ（SDK をインストールでき、プラグインを取り出せるかの確認）・`review` ジョブ（レビュー）・`verdict` ジョブ（投稿と判定）・`draft` ジョブ（下書きに戻した場合・下書きへの push で Approve を取り下げる） |
+| `.github/workflows/review.yml` | `setup` ジョブ（SDK をインストールでき、プラグインを取り出せるかの確認）・`review` ジョブ（レビュー）・`verdict` ジョブ（投稿と判定） |
+| `.github/workflows/review-draft.yml` | 下書きに戻した場合・下書きへの push で、以前の Approve を取り下げる（`review.yml` の実行を待たせないよう、別のワークフローとする） |
 | `scripts/review/wait.sh` | PR の head に対する他のワークフローの完了を待機する |
 | `scripts/review/status.sh` | 前回の判定の有無・最新の判定の状態・PR の状態を取得する |
 | `scripts/review/review.py` | Claude Agent SDK でプラグインを実行する。コメントのツールを提供し、コメントをファイルに集める |
@@ -97,8 +98,8 @@
 - レビュー準備完了の PR に push した場合、新しい head のレビューが終了するまで（他のワークフローの待機を含め、最長で
   約 2 時間）は、以前の head の判定が PR に表示されたままです。以前の判定が Approve であっても、新しい head は
   確認されていません（push のたびに取り下げると、判定の通知が倍増するため取り下げません）。
-- 下書きに戻した場合と、下書きの PR に push した場合はレビューしませんが、以前の判定が Approve であれば、`draft`
-  ジョブが標識の無い Request changes を出して取り下げます（確認していない commit に Approve を残さないため）。
+- 下書きに戻した場合と、下書きの PR に push した場合はレビューしませんが、以前の判定が Approve であれば、
+  `review-draft.yml` が標識の無い Request changes を出して取り下げます（確認していない commit に Approve を残さないため）。
 - 同じ PR の実行は 1 つずつ実行し、実行中のものは停止しません（途中で停止すると判定の無い状態が残るため）。
   続けて push した場合は、待機している実行が新しいものに置き換わるため、1 回に集約されやすくなっています。
 - bot（Dependabot など）の PR と、fork からの PR は対象外です（fork からの実行には OIDC トークンが発行されず、

@@ -609,7 +609,11 @@ def location(comment: dict[str, Any]) -> str:
 	# （line は最新の head での位置であり、original_commit_id と組み合わせると別の箇所を指す）。
 	number = comment.get("original_line")
 	line = f":{number}" if number else ""
-	return f"{comment['path']}{line}, commit {comment.get('original_commit_id', '')}"
+	commit = comment.get("original_commit_id", "")
+	# LEFT の行番号は、その commit のファイルではなく、ベースのファイルのものである。
+	if comment.get("side") == "LEFT":
+		return f"{comment['path']}{line} on the base side of the diff at commit {commit}"
+	return f"{comment['path']}{line}, commit {commit}"
 
 
 def rereview_prompt() -> str:

@@ -110,6 +110,15 @@ review | rereview) ;;
 	;;
 esac
 
+# 実行の間に下書きへ戻された・閉じられた PR には、コメントも判定も出さない（下書きはレビューしない）。下書きへ戻された場合は、以前の
+# Approve を取り下げる（確認していない commit に残さない）。
+if [ "${STATE:-}" != open ]; then
+	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
+		STATE=open withdraw "The pull request was converted to a draft during the ${kind} of ${HEAD_SHA}."
+	fi
+	exit 0
+fi
+
 ok=false
 inline=0
 summaries=0
@@ -140,11 +149,15 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
-				# 作成されていれば何もしない。作成されていない（確認できない場合を含む）場合は、指摘を
+				# 作成されていれば何もしない。作成されていない場合は、指摘を
 				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空ける。
 				sleep "${RETRY_DELAY:-10}"
 				# grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に受けてから検索する。
-				listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body' 2>/dev/null || true)"
+				# 一覧を取得できない場合は、作成されていることがあるため投稿しない（重複させない）。
+				if ! listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body')"; then
+					echo "::warning::could not check whether an inline comment was posted: $err"
+					continue
+				fi
 				if grep -qF "$item" <<<"$listed"; then
 					continue
 				fi
@@ -170,15 +183,6 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 	done
 fi
 echo "PR #$PR ($kind of $HEAD_SHA): result=${REVIEW_RESULT:-} ok=$ok inline=$inline summaries=$summaries clean=$clean state=${STATE:-}"
-
-# 実行の間に下書きへ戻された・閉じられた PR には判定を出さない。下書きへ戻された場合は、以前の
-# Approve を取り下げる（確認していない commit に残さない）。
-if [ "${STATE:-}" != open ]; then
-	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
-		STATE=open withdraw "The pull request was converted to a draft during the ${kind} of ${HEAD_SHA}."
-	fi
-	exit 0
-fi
 
 if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 	{ [ "$inline" -eq 0 ] && [ "$summaries" -eq 0 ]; }; then
