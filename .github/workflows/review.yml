@@ -198,9 +198,15 @@ jobs:
             echo "mode=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
-          if [ "$current" != "$HEAD_SHA" ]; then
-            echo "::notice::the head of PR #${PR} moved from ${HEAD_SHA} to ${current}; the run for the new head reviews it"
+          # イベントは待機の間に古くなるため、head と状態を取得し直す。
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha + " " + (if .state != "open" then "closed" elif .draft then "draft" else "open" end)')"
+          if [ "${current%% *}" != "$HEAD_SHA" ]; then
+            echo "::notice::the head of PR #${PR} moved from ${HEAD_SHA} to ${current%% *}; the run for the new head reviews it"
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${current#* }" != open ]; then
+            echo "::notice::PR #${PR} is ${current#* }; not reviewing"
             echo "mode=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -6,14 +6,19 @@ name: review-draft
 #
 # review.yml と別のワークフローとするのは、review.yml の同じ PR の実行は 1 つずつ実行され（最長で約
 # 2 時間）、待機している実行は後のイベントで置き換えられるため、その中では取り下げが遅れる・失われるため
-# である。取り下げは数秒で終了し、同じ PR で重ねて実行しても結果は変わらない（Approve が最新でなければ
-# 何もしない）ため、待機させない。
+# である。取り下げは数秒で終了するため、review.yml の実行を待機させない。
 on:
   pull_request:
     types: [synchronize, converted_to_draft]
 
 permissions:
   contents: read
+
+# 近い時刻のイベント（下書きに戻した直後の push など）で、同じ Approve を重ねて取り下げないよう、同じ PR の
+# 実行を 1 つずつ実行する（いずれも数秒で終了する）。
+concurrency:
+  group: review-draft-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   withdraw:

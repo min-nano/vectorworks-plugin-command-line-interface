@@ -56,7 +56,11 @@ kind=review
 submit() {
 	local status=0 current
 	if [ "$1" = APPROVE ]; then
-		current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"
+		# 確認できない場合は失敗とする（判定を出さないまま成功としない）。
+		if ! current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"; then
+			echo "::error::could not check the state of the pull request before approving. Re-run this job later."
+			return 2
+		fi
 		if [ "$current" != open ]; then
 			echo "::notice::the pull request is $current; the approval is not submitted"
 			return 0
