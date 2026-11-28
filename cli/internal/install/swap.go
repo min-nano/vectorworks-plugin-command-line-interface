@@ -193,18 +193,10 @@ func undoHook(p places, hadOld bool, moved *movedCLI, again string, cause error)
 
 // removeStaging は構築の場所（<Work>/staging/<name>/ と <name>.zip）を削除する。
 func removeStaging(p places) error {
-	// 削除を始める前に、構築の場所へ移動したもの（discard が移動した前の版）の移動を残す（移動が永続化される前に記録が
-	// 削除され、電源断の後に記録の無い半分のフォルダが old に戻らないように。durable.go）。Sync できなければ削除せずに
-	// その誤りを返す。
+	// 削除を始める前に、構築の場所へ移動したもの（discard が移動した前の版）の移動を残す（最善の努力。移動が永続化
+	// される前に記録が削除され、電源断の後に記録の無い半分のフォルダが old に戻りにくいように。durable.go）。
 	if exists(p.stageDir) {
-		for _, dir := range []string{p.staging, p.old} {
-			if !exists(dir) {
-				continue
-			}
-			if err := syncDir(dir); err != nil {
-				return err
-			}
-		}
+		syncMoves(p.staging, p.old)
 	}
 	if err := removeAll(p.stageDir); err != nil {
 		return err

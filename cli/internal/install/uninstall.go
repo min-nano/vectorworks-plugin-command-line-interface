@@ -140,23 +140,19 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 				"or delete it, then run uninstall again", p.oldDir, name, record.Tag, record.Registry, p.plugins)
 		}
 		// 標識を書き込んで <Work>/old を Sync してからフォルダを移動する（移動した後で停止しても、次の uninstall が
-		// 続きから実行できる。電源が落ちても、移動したことのみが残って標識が失われることのないように。durable.go）。
+		// 続きから実行できる。<Work>/old の Sync は最善の努力で、電源断の後に移動したことのみが残りにくいように。
+		// durable.go）。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
 			return nil, false, fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again", p.marker, err,
 				uninstallCommand(name))
 		}
-		if err := syncDir(p.old); err != nil {
-			_ = removeFile(p.marker)
-			return nil, false, fmt.Errorf("cannot sync %s (%w); nothing is removed, run %s again", p.old, err,
-				uninstallCommand(name))
-		}
+		syncMoves(p.old)
 		if err := rename(p.dest, p.oldDir); err != nil {
 			_ = removeFile(p.marker)
 			return nil, false, renameError(p.dest, err, uninstallCommand(name))
 		}
-		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（install の置換の後と同じく、移動先を先に
-		// Sync する）。失敗しても移動は完了しており、電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから
-		// 実行する。
+		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（最善の努力。install の置換の後と同じく、
+		// 移動先を先に Sync する）。電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから実行する。
 		syncMoves(p.old, p.plugins)
 		return record, false, nil
 	case exists(p.oldDir):

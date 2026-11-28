@@ -207,10 +207,8 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 	if err := writeRecord(p.stageDir, record); err != nil {
 		return nil, err
 	}
-	// 置換の前に、展開した項目を全て残す（電源断の後に、ファイルの欠けた版が <Plug-Ins> に現れないように）。
-	if err := syncTree(p.stageDir); err != nil {
-		return nil, err
-	}
+	// 置換の前に、展開した項目を残す（最善の努力。電源断の後に、ファイルの欠けた版が <Plug-Ins> に現れにくいように）。
+	syncTree(p.stageDir)
 	return record, nil
 }
 
