@@ -29,3 +29,21 @@ func TestUnsupportedDirectorySync(t *testing.T) {
 		t.Error("nil should stay nil")
 	}
 }
+
+// システムコールがシグナルに割り込まれた（EINTR）間は再試行し、その他の結果をそのまま返す。
+func TestRetryInterrupted(t *testing.T) {
+	calls := 0
+	err := retryInterrupted(func() error {
+		calls++
+		if calls < 3 {
+			return syscall.EINTR
+		}
+		return syscall.EIO
+	})
+	if err != syscall.EIO || calls != 3 {
+		t.Fatalf("%v after %d calls", err, calls)
+	}
+	if err := retryInterrupted(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+}

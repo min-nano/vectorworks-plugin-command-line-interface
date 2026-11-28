@@ -32,3 +32,13 @@ func ignoreUnsupported(err error) error {
 	}
 	return err
 }
+
+// retryInterrupted は、call がシグナルに割り込まれた（EINTR）間は再試行し、その他の結果を返す（File.Sync と同じ
+// 扱い。システムコールを直接呼ぶ箇所で使用する）。
+func retryInterrupted(call func() error) error {
+	for {
+		if err := call(); !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
