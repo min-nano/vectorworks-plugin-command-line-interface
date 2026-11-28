@@ -503,7 +503,7 @@ query($owner: String!, $name: String!, $number: Int!, $threads: String, $comment
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $threads) {
-        nodes { isResolved comments(first: 1) { nodes { url } } }
+        nodes { isResolved comments(first: 1) { nodes { url isMinimized } } }
         pageInfo { hasNextPage endCursor }
       }
       comments(first: 100, after: $comments) {
@@ -517,7 +517,7 @@ query($owner: String!, $name: String!, $number: Int!, $threads: String, $comment
 
 
 def dismissed_urls() -> set[str]:
-	"""利用者が退けた指摘の URL（解決済みのスレッドの起点と、非表示にした PR へのコメント）。"""
+	"""利用者が退けた指摘の URL（解決済みのスレッドの起点と、非表示にしたコメント）。"""
 	owner, name = REPO.split("/")
 	urls: set[str] = set()
 	cursors: dict[str, str | None] = {"threads": None, "comments": None}
@@ -531,8 +531,9 @@ def dismissed_urls() -> set[str]:
 		comments = data["comments"]
 		if "threads" in pending:
 			for thread in threads["nodes"]:
-				if thread["isResolved"] and thread["comments"]["nodes"]:
-					urls.add(thread["comments"]["nodes"][0]["url"])
+				first = thread["comments"]["nodes"][:1]
+				if first and (thread["isResolved"] or first[0]["isMinimized"]):
+					urls.add(first[0]["url"])
 		if "comments" in pending:
 			urls.update(c["url"] for c in comments["nodes"] if c["isMinimized"])
 		for key, page in (("threads", threads), ("comments", comments)):
@@ -548,10 +549,11 @@ def previous_findings() -> list[dict[str, Any]]:
 	"""前回までに付与した指摘。
 
 	インラインコメントの内、スレッドの起点のもの（返信は除く）と、verdict.sh が FINDING_TAG を付けて
-	PR へのコメントとして投稿したもの（インラインコメントを付与できなかった指摘と、「No issues found」の
-	無いまとめ）である。「未修正」として再掲したもの（REPOST_TAG を含む）は、同じ指摘を重複して列挙
-	しないよう除く（元の指摘を列挙する）。利用者が退けたもの（スレッドを解決済みにしたもの・PR への
-	コメントを非表示にしたもの）も除く（意図した挙動である指摘を、再レビューのたびに再掲しないため）。
+	PR へのコメントとして投稿したもの（インラインコメントを付与できなかった指摘と、インラインコメントの
+	無い実行の指摘ありのまとめ）である。「未修正」として再掲したもの（REPOST_TAG を含む）は、同じ指摘を
+	重複して列挙しないよう除く（元の指摘を列挙する。元の指摘のみを退けた場合は再掲を列挙する）。利用者が
+	退けたもの（スレッドを解決済みにしたもの・コメントを非表示にしたもの）も除く（意図した挙動である
+	指摘を、再レビューのたびに再掲しないため）。
 	"""
 	dismissed = dismissed_urls()
 	inline = [
@@ -565,18 +567,30 @@ def previous_findings() -> list[dict[str, Any]]:
 		if by_bot(c) and FINDING_TAG in (c.get("body") or "")
 	]
 	findings = inline + issue
+	urls = {c["html_url"] for c in findings}
+
+	def originals(repost: dict[str, Any]) -> set[str]:
+		# 部分一致では #discussion_r12 が #discussion_r123 に一致するため、URL を取り出して比較する。
+		return set(URL.findall(repost.get("body") or "")) & urls
+
+	reposts = [c for c in findings if REPOST_TAG in (c.get("body") or "")]
 	# 再掲を退けた場合は、再掲が示す元の指摘も退けたものとする（GitHub が新しいスレッドを示すため、
 	# 利用者は再掲の方を解決済みにすることが多い）。
-	for c in findings:
-		if REPOST_TAG in (c.get("body") or "") and c["html_url"] in dismissed:
-			# 部分一致では #discussion_r12 が #discussion_r123 に一致するため、URL を取り出して比較する。
-			linked = set(URL.findall(c["body"]))
-			dismissed.update(f["html_url"] for f in findings if f["html_url"] in linked)
-	return [
+	for r in reposts:
+		if r["html_url"] in dismissed:
+			dismissed.update(originals(r))
+	listed = [
 		c
 		for c in findings
 		if REPOST_TAG not in (c.get("body") or "") and c["html_url"] not in dismissed
 	]
+	# 元の指摘を退けた（古くなったスレッドを解決済みにした場合など）が、再掲を退けていない場合は、
+	# 再掲を前回の指摘として列挙する（未修正の指摘を列挙から失わないため）。
+	listed_urls = {c["html_url"] for c in listed}
+	listed += [
+		r for r in reposts if r["html_url"] not in dismissed and not (originals(r) & listed_urls)
+	]
+	return listed
 
 
 def location(comment: dict[str, Any]) -> str:

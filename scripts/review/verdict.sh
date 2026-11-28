@@ -139,8 +139,13 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
-				echo "::warning::could not post an inline comment: $err"
-				continue
+				# 作成されていれば何もしない。作成されていない（確認できない場合を含む）場合は、指摘を
+				# 失わないよう PR へのコメントとして投稿する。
+				if gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body' 2>/dev/null |
+					grep -qF "$item"; then
+					continue
+				fi
+				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
 			fi
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"

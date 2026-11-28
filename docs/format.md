@@ -28,7 +28,7 @@
 | 改行 | LF。`.gitattributes` でも LF に統一する | `.vwstrings` は CRLF。git に変換させない（`-text`） |
 | 末尾 | 改行で終了する。行末に空白を含めない | |
 | インデント | **タブ（表示幅 4）** | YAML（タブを使用できない）と Markdown はスペース 2 |
-| 1 行の長さ | 100 桁を目安とする。強制するのは C++（clang-format）と Python（ruff）のみ | Markdown は制限しない |
+| 1 行の長さ | 100 桁を目安とする。強制するのは C++（clang-format）のみ（Python の ruff はコードを 100 桁で折り返すが、文字列とコメントは折り返さず、検査もしない） | Markdown は制限しない |
 
 インデントをタブとするのは、Go（gofmt）が必須とし、shfmt の既定でもあり、clang-format と
 PSScriptAnalyzer でも選択できるためです。これにより YAML と Markdown を除く全ての言語が統一されます。
