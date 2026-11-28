@@ -115,11 +115,14 @@ secrets: set[str] = {GITHUB_TOKEN, OIDC_REQUEST_TOKEN}
 # --- HTTP ----------------------------------------------------------------------------------------
 
 
-def request(url: str, token: str) -> Any:
-	req = urllib.request.Request(url)
+def request(url: str, token: str, body: Any = None) -> Any:
+	data = None if body is None else json.dumps(body).encode()
+	req = urllib.request.Request(url, data=data)
 	req.add_header("Authorization", f"Bearer {token}")
 	req.add_header("Accept", "application/vnd.github+json")
 	req.add_header("X-GitHub-Api-Version", "2022-11-28")
+	if data is not None:
+		req.add_header("Content-Type", "application/json")
 	try:
 		with urllib.request.urlopen(req, timeout=60) as res:
 			return json.load(res)
@@ -130,11 +133,22 @@ def request(url: str, token: str) -> Any:
 		except ValueError:
 			payload = None
 		message = payload.get("message", "") if isinstance(payload, dict) else ""
-		raise RuntimeError(f"GET {url}: HTTP {error.code} {message}") from error
+		raise RuntimeError(f"{url}: HTTP {error.code} {message}") from error
 
 
 def github(path: str) -> Any:
 	return request(f"https://api.github.com/repos/{REPO}{path}", GITHUB_TOKEN)
+
+
+def graphql(query_text: str, variables: dict[str, Any]) -> Any:
+	result = request(
+		"https://api.github.com/graphql",
+		GITHUB_TOKEN,
+		{"query": query_text, "variables": variables},
+	)
+	if result.get("errors"):
+		raise RuntimeError(f"GraphQL: {result['errors']}")
+	return result["data"]
 
 
 # --- GitHub の OIDC トークン -----------------------------------------------------------------------
@@ -241,6 +255,12 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 			is_error=True,
 		)
 	side = args.get("side", "RIGHT")
+	if side not in ("LEFT", "RIGHT"):
+		return text_result(
+			"Error creating inline comment: 'side' must be LEFT or RIGHT", is_error=True
+		)
+	if not isinstance(args.get("path"), str) or not GIT_PATH.match(args["path"]):
+		return text_result("Error creating inline comment: invalid 'path'", is_error=True)
 	params: dict[str, Any] = {
 		"body": args["body"],
 		"path": args["path"],
@@ -252,8 +272,8 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	if (
 		not isinstance(start, bool)
 		and isinstance(start, (int, float))
-		and start >= 1
-		and start != line
+		# 開始の行は終了の行より前とする（GitHub の API が拒否するため）。
+		and 1 <= start < line
 	):
 		params.update(start_line=int(start), start_side=side)
 	inline_comments.append(params)
@@ -283,17 +303,17 @@ async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
 # ない（--no-index や --output で任意のファイルを読み書きさせないため）。path は -- の後に渡すため指定と
 # 解釈されないが、リポジトリの外を指さないよう、/ で始まるものと .. の要素を含むものを拒否する。
 GIT_REVISION = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.~^/@{}:-]*\Z")
-GIT_PATH = re.compile(r"\A[A-Za-z0-9_.][A-Za-z0-9_./ -]*\Z")
+GIT_PATH = re.compile(r"\A[A-Za-z0-9_.@+][A-Za-z0-9_./ @+-]*\Z")
 GIT_OUTPUT_LIMIT = 200_000
 
 
 @tool(
 	"git",
-	"Run a read-only git command (diff, log or show) on revisions of this repository",
+	"Run a read-only git command (diff, log, show or blame) on revisions of this repository",
 	{
 		"type": "object",
 		"properties": {
-			"command": {"type": "string", "enum": ["diff", "log", "show"]},
+			"command": {"type": "string", "enum": ["diff", "log", "show", "blame"]},
 			"revisions": {
 				"type": "array",
 				"items": {"type": "string"},
@@ -311,16 +331,18 @@ GIT_OUTPUT_LIMIT = 200_000
 async def git(args: dict[str, Any]) -> dict[str, Any]:
 	revisions = args.get("revisions") or []
 	paths = args.get("paths") or []
-	if args.get("command") not in ("diff", "log", "show"):
-		return text_result("Error: command must be diff, log or show", is_error=True)
+	if args.get("command") not in ("diff", "log", "show", "blame"):
+		return text_result("Error: command must be diff, log, show or blame", is_error=True)
 	if not all(isinstance(r, str) and GIT_REVISION.match(r) for r in revisions):
 		return text_result("Error: invalid revision", is_error=True)
 	if not all(
 		isinstance(p, str) and GIT_PATH.match(p) and ".." not in p.split("/") for p in paths
 	):
 		return text_result("Error: invalid path", is_error=True)
-	command = ["git", "--no-pager", args["command"], "--no-ext-diff", *revisions, "--", *paths]
-	if args["command"] == "log":
+	command = ["git", "--no-pager", args["command"], *revisions, "--", *paths]
+	if args["command"] in ("diff", "show"):
+		command.insert(3, "--no-ext-diff")
+	elif args["command"] == "log":
 		command.insert(3, "--stat")
 	process = await asyncio.create_subprocess_exec(
 		*command,
@@ -351,7 +373,10 @@ def write_results(ok: bool) -> None:
 	"""
 	results = {
 		"ok": ok,
-		"inline": [{**c, "body": redact(c["body"])} for c in inline_comments],
+		"inline": [
+			{k: redact(v) if isinstance(v, str) else v for k, v in c.items()}
+			for c in inline_comments
+		],
 		"summaries": [redact(body) for body in summary_comments],
 	}
 	temporary = RESULTS_FILE.with_name(RESULTS_FILE.name + ".tmp")
@@ -387,6 +412,13 @@ SUMMARY = (
 )
 
 
+GIT_NOTE = (
+	"Use the mcp__github_inline_comment__git tool for `git diff`, `git log`, `git show` and "
+	"`git blame` (the git command itself is not available). The working directory is the current "
+	"head of the pull request, with full history."
+)
+
+
 def review_prompt() -> str:
 	return f"""Review pull request {PR_URL} (head {HEAD_SHA}) by following the code review procedure
 below, with the `--comment` argument provided. Apply these changes, and pass them on to every
@@ -394,6 +426,8 @@ subagent that they affect (the first one to the step 1 agent):
 
 1. {STEP_1}
 2. {SUMMARY}
+
+{GIT_NOTE}
 
 --- Code review procedure ---
 
@@ -417,14 +451,62 @@ def by_bot(comment: dict[str, Any]) -> bool:
 	return (comment.get("user") or {}).get("login") == BOT
 
 
+DISMISSED_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $threads: String, $comments: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $threads) {
+        nodes { isResolved comments(first: 1) { nodes { url } } }
+        pageInfo { hasNextPage endCursor }
+      }
+      comments(first: 100, after: $comments) {
+        nodes { url isMinimized }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
+
+
+def dismissed_urls() -> set[str]:
+	"""利用者が退けた指摘の URL（解決済みのスレッドの起点と、非表示にした PR へのコメント）。"""
+	owner, name = REPO.split("/")
+	urls: set[str] = set()
+	cursors: dict[str, str | None] = {"threads": None, "comments": None}
+	pending = {"threads", "comments"}
+	while pending:
+		data = graphql(
+			DISMISSED_QUERY,
+			{"owner": owner, "name": name, "number": PR_NUMBER, **cursors},
+		)["repository"]["pullRequest"]
+		threads = data["reviewThreads"]
+		comments = data["comments"]
+		if "threads" in pending:
+			for thread in threads["nodes"]:
+				if thread["isResolved"] and thread["comments"]["nodes"]:
+					urls.add(thread["comments"]["nodes"][0]["url"])
+		if "comments" in pending:
+			urls.update(c["url"] for c in comments["nodes"] if c["isMinimized"])
+		for key, page in (("threads", threads), ("comments", comments)):
+			if key in pending:
+				if page["pageInfo"]["hasNextPage"]:
+					cursors[key] = page["pageInfo"]["endCursor"]
+				else:
+					pending.discard(key)
+	return urls
+
+
 def previous_findings() -> list[dict[str, Any]]:
 	"""前回までに付与した指摘。
 
 	インラインコメントの内、スレッドの起点のもの（返信は除く）と、verdict.sh が FINDING_TAG を付けて
 	PR へのコメントとして投稿したもの（インラインコメントを付与できなかった指摘と、「No issues found」の
 	無いまとめ）である。「未修正」として再掲したもの（REPOST_TAG を含む）は、同じ指摘を重複して列挙
-	しないよう除く（元の指摘を列挙する）。
+	しないよう除く（元の指摘を列挙する）。利用者が退けたもの（スレッドを解決済みにしたもの・PR への
+	コメントを非表示にしたもの）も除く（意図した挙動である指摘を、再レビューのたびに再掲しないため）。
 	"""
+	dismissed = dismissed_urls()
 	inline = [
 		c
 		for c in list_all(f"/pulls/{PR_NUMBER}/comments")
@@ -435,7 +517,11 @@ def previous_findings() -> list[dict[str, Any]]:
 		for c in list_all(f"/issues/{PR_NUMBER}/comments")
 		if by_bot(c) and FINDING_TAG in (c.get("body") or "")
 	]
-	return [c for c in inline + issue if REPOST_TAG not in (c.get("body") or "")]
+	return [
+		c
+		for c in inline + issue
+		if REPOST_TAG not in (c.get("body") or "") and c["html_url"] not in dismissed
+	]
 
 
 def location(comment: dict[str, Any]) -> str:
@@ -485,9 +571,7 @@ below with these changes, and pass them on to every subagent that they affect:
 {listed}
 4. {SUMMARY}
 
-Use the mcp__github_inline_comment__git tool for `git diff`, `git log` and `git show` (the git
-command itself is not available). The working directory is the current head of the pull request,
-with full history.
+{GIT_NOTE}
 
 --- Code review procedure ---
 
@@ -544,9 +628,8 @@ async def review() -> bool:
 		"mcp__github_inline_comment__create_inline_comment",
 		"mcp__github_inline_comment__create_summary_comment",
 	]
-	if REREVIEW:
-		# 再レビューで前回からの差分を確認するため。
-		allowed_tools.append("mcp__github_inline_comment__git")
+	# 変更された箇所の履歴（git log・git blame）と、再レビューの前回からの差分を確認するため。
+	allowed_tools.append("mcp__github_inline_comment__git")
 
 	options = ClaudeAgentOptions(
 		model=MODEL,

@@ -21,18 +21,21 @@
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
 # 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。各コメントには
-# 実行の ID と番号の標識（claude-review-item）を付け、既に投稿したものは投稿しない（このジョブを再実行
-# した場合に重複させないため）。インライン
-# コメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR へのコメントと
-# して投稿する（指摘を失わないため）。それと「No issues found」の無いまとめには FINDING_TAG を付ける
-# （次の再レビューが前回の指摘として確認する。review.py の previous_findings）。RESULTS_FILE が JSON
-# として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
+# 実行の ID・review ジョブの試行の番号（REVIEW_ATTEMPT）・コメントの番号の標識（claude-review-item）を
+# 付け、既に投稿したものは投稿しない（このジョブのみを再実行した場合に重複させないため。全てのジョブを
+# 再実行した場合は試行の番号が異なり、新しいレビューのコメントを全て投稿する）。
+#
+# インラインコメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR への
+# コメントとして投稿する（指摘を失わないため）。それと「No issues found」の無いまとめには FINDING_TAG を
+# 付ける（次の再レビューが前回の指摘として確認する。review.py の previous_findings）。RESULTS_FILE が
+# JSON として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
 #
 # 本文の標識 MARKER（status.sh）が「判定まで終了した」ことを示す。終了しなかった場合と取り下げの
 # Request changes には標識を付けない（付けると次の実行が「この head まで確認した」とみなし、確認して
 # いない変更を省略する）。判定はレビューした commit（HEAD_SHA）に付与する。
 #
-# 環境変数: GH_TOKEN・PR・HEAD_SHA・MODE・CHECKS・REVIEW_RESULT・RESULTS_FILE・STATE・LATEST_STATE
+# 環境変数: GH_TOKEN・PR・HEAD_SHA・MODE・CHECKS・REVIEW_RESULT・REVIEW_ATTEMPT・RESULTS_FILE・STATE・
+# LATEST_STATE
 # （STATE・LATEST_STATE は status.sh の state・latest_state）
 set -euo pipefail
 
@@ -106,11 +109,11 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		{
 			gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body'
 			gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq '.[].body'
-		} | grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-[a-z]*[0-9]* -->" || true
+		} | grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}\.${REVIEW_ATTEMPT:-0}-[a-z]*[0-9]* -->" || true
 	)"
 	# インラインコメントを投稿する。付与できなければ、PR へのコメントとして投稿する。
 	for i in $(seq 0 $((inline - 1))); do
-		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-inline$i -->"
+		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}.${REVIEW_ATTEMPT:-0}-inline$i -->"
 		if grep -qxF "$item" <<<"$posted"; then
 			continue
 		fi
@@ -124,7 +127,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		fi
 	done
 	for i in $(seq 0 $((summaries - 1))); do
-		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-summary$i -->"
+		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}.${REVIEW_ATTEMPT:-0}-summary$i -->"
 		if grep -qxF "$item" <<<"$posted"; then
 			continue
 		fi

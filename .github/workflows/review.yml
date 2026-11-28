@@ -33,7 +33,7 @@ concurrency:
 #   review
 #       レビュー準備完了の PR のみ。他のワークフロー（テスト・ビルド・整形・検査）が全て成功してから、
 #       Claude が PR をレビューする（前回の判定があれば、その後の変更のみを再レビューする）。PR には
-#       書き込まず、コメントを成果物（review-results）に集める。
+#       書き込まず、コメントを成果物（review-results-<試行の番号>）に集める。
 #
 #   draft
 #       下書きの PR に push された場合に、以前の判定が Approve であれば取り下げる。
@@ -131,6 +131,8 @@ jobs:
     outputs:
       checks: ${{ steps.checks.outputs.result }}
       mode: ${{ steps.plan.outputs.mode }}
+      # 再実行（全てのジョブ）ごとに異なる。成果物の名前と、投稿したコメントの標識に用いる。
+      attempt: ${{ github.run_attempt }}
     env:
       PR: ${{ github.event.pull_request.number }}
     steps:
@@ -269,7 +271,7 @@ jobs:
         if: ${{ !cancelled() && steps.plan.outputs.mode != 'none' }}
         uses: actions/upload-artifact@v7
         with:
-          name: review-results
+          name: review-results-${{ github.run_attempt }}
           path: ${{ runner.temp }}/review-results/results.json
           if-no-files-found: ignore
           retention-days: 1
@@ -336,7 +338,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: review-results
+          name: review-results-${{ needs.review.outputs.attempt }}
           path: ${{ runner.temp }}/review-results
       - name: Find the current verdict
         id: now
@@ -346,6 +348,7 @@ jobs:
           MODE: ${{ needs.review.outputs.mode }}
           CHECKS: ${{ needs.review.outputs.checks }}
           REVIEW_RESULT: ${{ needs.review.result }}
+          REVIEW_ATTEMPT: ${{ needs.review.outputs.attempt }}
           RESULTS_FILE: ${{ runner.temp }}/review-results/results.json
           STATE: ${{ steps.now.outputs.state }}
           LATEST_STATE: ${{ steps.now.outputs.latest_state }}
