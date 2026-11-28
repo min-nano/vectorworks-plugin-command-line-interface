@@ -33,6 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # スクリプトのみを使用する。マージ用のコミットは、実行までの間のベースブランチの変更で
+          # 作成し直される・失われることがあるため、head を取り出す。
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Find the current verdict
         id: now

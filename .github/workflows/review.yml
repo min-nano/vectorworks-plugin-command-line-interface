@@ -49,6 +49,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # スクリプトのみを使用する。マージ用のコミットは、実行までの間のベースブランチの変更で
+          # 作成し直される・失われることがあるため、head を取り出す。
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Install the Agent SDK
         # review ジョブと同じ手順でインストールし、読み込めることを確認する。
@@ -308,6 +311,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # スクリプトのみを使用する。マージ用のコミットは、実行までの間のベースブランチの変更で
+          # 作成し直される・失われることがあるため、head を取り出す。
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Receive the collected comments
         # レビューしなかった場合と、review ジョブが成果物を残さずに失敗した場合は存在しない

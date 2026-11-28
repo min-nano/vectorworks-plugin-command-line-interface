@@ -649,8 +649,8 @@ below with these changes, and pass them on to every subagent that they affect:
 3. These are the findings Claude posted in earlier reviews. For each one, check whether it still
    applies at the current head. A finding that still applies is an issue of this review: validate
    it like the others (step 5) and, if it is still valid, post a new inline comment on the current
-   code that says it is still unresolved, links the original comment, and contains the exact text
-   `{REPOST_TAG}`. Do not post anything for findings that have been fixed.
+   code that says it is still unresolved, contains the original comment's URL exactly as listed
+   below, and contains the exact text `{REPOST_TAG}`. Do not post anything for findings that have been fixed.
 {listed}
 4. {SUMMARY}
 

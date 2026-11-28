@@ -8,7 +8,8 @@
 # 「判定済み」の標識は、ワークフローが出す判定のレビュー（VERDICT_AUTHOR。既定は
 # github-actions[bot]）の本文の MARKER である。MARKER を含む判定は全ての処理が終了した後にのみ出される
 # （レビューが終了しなかった場合と、Approve を取り下げる場合の Request changes には MARKER を含めない）。
-# 人が却下（dismiss）した判定は判定済みとみなさない（再度のレビューを求めて却下したものであるため）。
+# 人が最新の判定を却下（dismiss）した場合は、判定済みとみなさない（再度のレビューを求めて却下したもので
+# あるため。PR 全体をレビューする）。
 #
 # 環境変数: GH_TOKEN・PR（必須）
 #
@@ -31,9 +32,11 @@ marker="${MARKER:-<!-- claude-review-verdict -->}"
 reviews="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" | jq -s '[add[]]')"
 
 # 一覧は古い順に返されるため、最後のものが最新の判定である。
+# 最新の標識の付いた判定が却下されていれば、判定は無いものとする（再度のレビューを求めて却下したもので
+# あるため。それより前の判定に戻ると、却下した判定を出し直すことがある）。
 verdict_review="$(jq -c --arg user "$verdict_author" --arg marker "$marker" \
-	'[.[] | select(.user.login == $user and .state != "DISMISSED" and ((.body // "") | contains($marker)))]
-	| last // {}' <<<"$reviews")"
+	'[.[] | select(.user.login == $user and ((.body // "") | contains($marker)))]
+	| last // {} | if .state == "DISMISSED" then {} else . end' <<<"$reviews")"
 verdict_sha="$(jq -r '.commit_id // ""' <<<"$verdict_review")"
 verdict_state="$(jq -r '.state // ""' <<<"$verdict_review")"
 # 最新の判定が却下されていれば、有効な判定は無い（それより前の判定は有効とならない）。

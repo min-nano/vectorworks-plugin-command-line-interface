@@ -50,9 +50,18 @@ mode="${MODE:-}"
 kind=review
 [ "$mode" = rereview ] && kind=re-review
 
-# 終了コード 2 は 5xx が継続した場合（submit.sh）。設定の問題ではないため、その旨を出力する。
+# 終了コード 2 は 5xx が継続した場合（submit.sh）。設定の問題ではないため、その旨を出力する。Approve は、
+# 出す直前に PR がレビュー準備完了であることを確認し直す（コメントの投稿の間に下書きへ戻された場合に、
+# 下書きの PR に Approve を残さないため。review-draft.yml はその時点では取り下げるものが無い）。
 submit() {
-	local status=0
+	local status=0 current
+	if [ "$1" = APPROVE ]; then
+		current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"
+		if [ "$current" != open ]; then
+			echo "::notice::the pull request is $current; the approval is not submitted"
+			return 0
+		fi
+	fi
 	scripts/review/submit.sh "$1" "$2" || status=$?
 	if [ "$status" -eq 2 ]; then
 		echo "::error::could not submit the verdict ($1): the GitHub API kept returning 5xx. Re-run this job later."
@@ -134,8 +143,11 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 
 	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
 	# 一覧の取得に失敗した場合は停止する（空とみなして全てを重複して投稿しないため）。
-	bodies="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body')"
-	bodies+=$'\n'"$(gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq '.[].body')"
+	# 標識は github-actions[bot] のコメントのもののみとする（第三者が標識を書き込んで投稿を抑止できない
+	# ように）。
+	mine='.[] | select(.user.login == "github-actions[bot]") | .body'
+	bodies="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"
+	bodies+=$'\n'"$(gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq "$mine")"
 	posted="$(grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}\.${REVIEW_ATTEMPT:-0}-[a-z]*[0-9]* -->" <<<"$bodies" || true)"
 	# インラインコメントを投稿する。付与できなければ、PR へのコメントとして投稿する。
 	for i in $(seq 0 $((inline - 1))); do
@@ -154,7 +166,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				sleep "${RETRY_DELAY:-10}"
 				# grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に受けてから検索する。
 				# 一覧を取得できない場合は、作成されていることがあるため投稿しない（重複させない）。
-				if ! listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body')"; then
+				if ! listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"; then
 					echo "::warning::could not check whether an inline comment was posted: $err"
 					continue
 				fi
