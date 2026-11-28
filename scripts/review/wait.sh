@@ -10,8 +10,9 @@
 # ものである。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
 # ready_for_review では他のワークフローは起動しないため、直前の push の実行を参照する。
 #
-# 待機の間に PR の head が変化した場合は moved とする（新しい head の実行がレビューする）。実行が
-# 1 つも見つからない場合は、作成を待機するため GRACE 秒までは待機を継続する。
+# 待機の間に PR の head が変化した場合は moved とする（新しい head の実行がレビューする）。実行の作成を
+# 待機するため、GRACE 秒が経過するまでは、全てが完了していても passed としない（実行が 1 つも見つから
+# ない場合も同様）。
 #
 # 環境変数: GH_TOKEN・PR・HEAD_SHA（必須）、INTERVAL（秒。既定は 30）・LIMIT（秒。既定は 5400）・
 # GRACE（秒。既定は 120）
@@ -61,7 +62,9 @@ while true; do
 	pending="$(awk -F '\t' 'NF && $2 != "completed" { print "  " $1 " (" $2 ")" }' <<<"$runs")"
 	elapsed=$(($(date +%s) - started))
 
-	if [ -n "$runs" ] && [ -z "$pending" ]; then
+	# 全ての実行が作成される前に完了と判断しないよう、GRACE 秒が経過するまでは完了としない（早く終了した
+	# ワークフローのみが見えている間に、他のワークフローの実行が作成されていないことがあるため）。
+	if [ -n "$runs" ] && [ -z "$pending" ] && [ "$elapsed" -ge "$grace" ]; then
 		failed="$(awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 " (" $3 ")" }' <<<"$runs")"
 		if [ -n "$failed" ]; then
 			echo "::notice::workflows for ${HEAD_SHA} did not succeed:" \

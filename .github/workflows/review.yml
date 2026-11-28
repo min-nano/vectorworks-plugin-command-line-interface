@@ -103,8 +103,10 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # 他のワークフローの待機（wait.sh の LIMIT。90 分）とレビューを含める。
-    timeout-minutes: 120
+    # 他のワークフローの待機（wait.sh の LIMIT。90 分）・インストール・レビュー（その段の
+    # timeout-minutes。30 分）と、判定の段の時間を含める。ジョブが時間切れとなると以後の段が全て
+    # 実行されず、判定が出ないため、レビューの段の上限を設けて判定の段の時間を残す。
+    timeout-minutes: 135
     # 同じ PR のレビューは 1 つずつ実行する。実行中のものは停止しない（途中で停止すると、コメントを
     # 一部のみ付与して判定の無い状態が残る）。後から来た実行は待機し、前の実行の判定より後の変更のみを
     # 確認する。続けて push した場合は、待機している実行が新しいものに置き換わるため、1 回に集約され
@@ -260,6 +262,9 @@ jobs:
       - name: Review with the code-review plugin
         id: review
         if: steps.plan.outputs.mode != 'none'
+        # この段の時間切れは段の失敗となり（ジョブの取り消しではない）、判定の段が「終了しなかった」
+        # として Request changes を出す。
+        timeout-minutes: 30
         env:
           # WIF。いずれも ID であって秘密ではないため、Variables に配置する。ANTHROPIC_API_KEY は
           # 渡さない（静的な鍵があると WIF より優先される）。

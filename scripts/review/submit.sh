@@ -7,7 +7,8 @@
 #
 # 5xx であっても、GitHub 側ではレビューが作成されていることがある。そのまま出し直すと同じ判定が
 # 2 つ付与されるため、出し直す前に、同じ判定（同じ commit・種類・本文で、SINCE 以降に REVIEWER
-# 〈既定は github-actions[bot]〉が出したもの）が既に存在するかを確認し、存在すれば成功とみなす。
+# 〈既定は github-actions[bot]〉が出したもの）が既に存在するかを確認し、存在すれば成功とみなす。SINCE の
+# 既定は開始の 1 分前である。
 #
 # 使用方法（環境変数 GH_TOKEN・PR・HEAD_SHA を渡す。SINCE・RETRIES・RETRY_DELAY は任意）:
 #
@@ -22,7 +23,8 @@ body="${2:?usage: scripts/review/submit.sh APPROVE|REQUEST_CHANGES <body>}"
 : "${HEAD_SHA:?HEAD_SHA (the commit to attach the verdict to) is required}"
 repo="${GITHUB_REPOSITORY:?}"
 reviewer="${REVIEWER:-github-actions[bot]}"
-since="${SINCE:-1970-01-01T00:00:00Z}"
+# 既定は開始の 1 分前とする（以前の実行の同じ判定を、この実行で出したものと誤認しないように）。
+since="${SINCE:-$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)}"
 retries="${RETRIES:-3}"
 delay="${RETRY_DELAY:-10}"
 

@@ -102,9 +102,10 @@ def request(url: str, token: str, method: str = "GET", body: Any = None) -> Any:
 	except urllib.error.HTTPError as error:
 		# 本文に GitHub の API の message があれば、それを含める（原因を読み取れるように）。
 		try:
-			message = json.load(error).get("message", "")
+			payload = json.load(error)
 		except ValueError:
-			message = ""
+			payload = None
+		message = payload.get("message", "") if isinstance(payload, dict) else ""
 		raise RuntimeError(f"{method} {url}: HTTP {error.code} {message}") from error
 
 
@@ -143,7 +144,9 @@ async def refresh_identity_token(path: Path) -> None:
 		try:
 			await asyncio.to_thread(write_identity_token, path)
 		# 1 回の失敗では停止しない（前回のトークンの寿命が残っており、次の回で取得し直せるため）。
-		except (RuntimeError, OSError, KeyError) as error:
+		# 応答の形式が想定と異なる場合（JSON でない本文〈ValueError〉・value の無い本文〈KeyError・
+		# TypeError・AttributeError〉など）も含め、更新を継続する。
+		except (RuntimeError, OSError, KeyError, ValueError, TypeError, AttributeError) as error:
 			print(f"failed to refresh the OIDC token: {error}", flush=True)
 
 
@@ -229,7 +232,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 			params.update(start_line=int(start), start_side=side)
 		# urllib は同期的に待機するため、別のスレッドで実行する（SDK のイベントループを止めない）。
 		result = await asyncio.to_thread(github, "POST", f"/pulls/{PR_NUMBER}/comments", params)
-		span = f"{int(start)}-" if start else ""
+		span = f"{int(start)}-" if start and start != line else ""
 		print(f"posted an inline comment: {args['path']}:{span}{int(line)}", flush=True)
 		return text_result(json.dumps({"success": True, "html_url": result.get("html_url")}))
 	# 接続の失敗と時間切れ（urllib は OSError の派生を送出する）も、Claude が読み取れるツールの
@@ -290,10 +293,16 @@ def previous_findings() -> list[dict[str, Any]]:
 			break
 		page += 1
 	# 削除されたアカウントのコメントは user が null となるため、空の辞書として扱う。
-	return [
+	roots = [
 		c
 		for c in comments
 		if (c.get("user") or {}).get("login") == BOT and c.get("in_reply_to_id") is None
+	]
+	# 「未修正」として再掲したコメントは元の指摘の URL を含む（rereview_prompt の指示）。同じ指摘を
+	# 重複して列挙しないよう、他の指摘の URL を含むものを除き、元の指摘のみを列挙する。
+	urls = {c["html_url"] for c in roots}
+	return [
+		c for c in roots if not any(url in (c.get("body") or "") for url in urls - {c["html_url"]})
 	]
 
 
@@ -331,8 +340,8 @@ below with these changes, and pass them on to every subagent that they affect:
 3. These are the findings Claude posted in earlier reviews. For each one, check whether it still
    applies at the current head. A finding that still applies is an issue of this review: validate
    it like the others (step 5) and, if it is still valid, post a new inline comment on the current
-   code that says it is still unresolved and links the original comment. Do not post anything for
-   findings that have been fixed.
+   code that says it is still unresolved and contains the original comment's URL exactly as listed
+   below. Do not post anything for findings that have been fixed.
 {listed}
 4. {SUMMARY}
 
