@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Go・clang-tidy・shellcheck・PSScriptAnalyzer（format.yml と同じ準備）。
+      # Go・clang-tidy・shellcheck・ruff・PSScriptAnalyzer（format.yml と同じ準備）。
       - uses: ./.github/actions/setup-checks
       - run: scripts/lint.sh
         env:

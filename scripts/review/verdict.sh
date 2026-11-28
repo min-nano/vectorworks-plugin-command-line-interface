@@ -95,6 +95,13 @@ approve() {
 	if [ "$status" -ne 0 ]; then
 		exit 1
 	fi
+	# 確認から投稿までの間に下書きへ戻された場合は、review-draft.yml が取り下げる前に Approve が出ている
+	# ことがあるため、出した後に確認し直して取り下げる。
+	local current
+	current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"
+	if [ "$current" = draft ]; then
+		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)."
+	fi
 }
 
 # 以前の判定が Approve であれば、標識の無い Request changes で取り下げる。
@@ -187,15 +194,26 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
 				# 作成されていれば何もしない。作成されていない場合は、指摘を
-				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空ける。
-				sleep "${RETRY_DELAY:-10}"
-				# grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に受けてから検索する。
-				# 一覧を取得できない場合は、作成されていることがあるため投稿しない（重複させない）。
-				if ! listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"; then
-					echo "::warning::could not check whether an inline comment was posted: $err"
+				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空けて
+				# 3 回まで確認する。grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に
+				# 受けてから検索する。一覧を取得できない場合は、作成されていることがあるため投稿しない
+				# （重複させない）。
+				created=unknown
+				for _ in 1 2 3; do
+					sleep "${RETRY_DELAY:-10}"
+					if listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"; then
+						created=no
+						if grep -qF "$item" <<<"$listed"; then
+							created=yes
+							break
+						fi
+					fi
+				done
+				if [ "$created" = yes ]; then
 					continue
 				fi
-				if grep -qF "$item" <<<"$listed"; then
+				if [ "$created" = unknown ]; then
+					echo "::warning::could not check whether an inline comment was posted: $err"
 					continue
 				fi
 				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"

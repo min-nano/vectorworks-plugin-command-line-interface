@@ -34,9 +34,12 @@ reviews="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" | jq -
 # 一覧は古い順に返されるため、最後のものが最新の判定である。
 # 最新の標識の付いた判定が却下されていれば、判定は無いものとする（再度のレビューを求めて却下したもので
 # あるため。それより前の判定に戻ると、却下した判定を出し直すことがある）。
+# 最新の判定（標識の有無を問わない）が却下されている場合も同様とする（取り下げの Request changes を却下
+# した場合に、それより前の Approve を出し直さないため）。
 verdict_review="$(jq -c --arg user "$verdict_author" --arg marker "$marker" \
-	'[.[] | select(.user.login == $user and ((.body // "") | contains($marker)))]
-	| last // {} | if .state == "DISMISSED" then {} else . end' <<<"$reviews")"
+	'([.[] | select(.user.login == $user and .state != "COMMENTED")] | last | .state) as $latest
+	| [.[] | select(.user.login == $user and ((.body // "") | contains($marker)))]
+	| last // {} | if .state == "DISMISSED" or $latest == "DISMISSED" then {} else . end' <<<"$reviews")"
 verdict_sha="$(jq -r '.commit_id // ""' <<<"$verdict_review")"
 verdict_state="$(jq -r '.state // ""' <<<"$verdict_review")"
 # 最新の判定が却下されていれば、有効な判定は無い（それより前の判定は有効とならない）。

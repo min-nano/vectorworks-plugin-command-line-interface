@@ -504,15 +504,24 @@ def by_bot(comment: dict[str, Any]) -> bool:
 	return (comment.get("user") or {}).get("login") == BOT
 
 
-DISMISSED_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $threads: String, $comments: String) {
+THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $threads) {
+      page: reviewThreads(first: 100, after: $cursor) {
         nodes { isResolved comments(first: 1) { nodes { url isMinimized } } }
         pageInfo { hasNextPage endCursor }
       }
-      comments(first: 100, after: $comments) {
+    }
+  }
+}
+"""
+
+COMMENTS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      page: comments(first: 100, after: $cursor) {
         nodes { url isMinimized }
         pageInfo { hasNextPage endCursor }
       }
@@ -522,32 +531,30 @@ query($owner: String!, $name: String!, $number: Int!, $threads: String, $comment
 """
 
 
+def graphql_nodes(query_text: str) -> list[dict[str, Any]]:
+	"""PR の一覧（reviewThreads・comments）の全てのページの要素。"""
+	owner, name = REPO.split("/")
+	nodes: list[dict[str, Any]] = []
+	cursor = None
+	while True:
+		page = graphql(
+			query_text,
+			{"owner": owner, "name": name, "number": PR_NUMBER, "cursor": cursor},
+		)["repository"]["pullRequest"]["page"]
+		nodes.extend(page["nodes"])
+		if not page["pageInfo"]["hasNextPage"]:
+			return nodes
+		cursor = page["pageInfo"]["endCursor"]
+
+
 def dismissed_urls() -> set[str]:
 	"""利用者が退けた指摘の URL（解決済みのスレッドの起点と、非表示にしたコメント）。"""
-	owner, name = REPO.split("/")
 	urls: set[str] = set()
-	cursors: dict[str, str | None] = {"threads": None, "comments": None}
-	pending = {"threads", "comments"}
-	while pending:
-		data = graphql(
-			DISMISSED_QUERY,
-			{"owner": owner, "name": name, "number": PR_NUMBER, **cursors},
-		)["repository"]["pullRequest"]
-		threads = data["reviewThreads"]
-		comments = data["comments"]
-		if "threads" in pending:
-			for thread in threads["nodes"]:
-				first = thread["comments"]["nodes"][:1]
-				if first and (thread["isResolved"] or first[0]["isMinimized"]):
-					urls.add(first[0]["url"])
-		if "comments" in pending:
-			urls.update(c["url"] for c in comments["nodes"] if c["isMinimized"])
-		for key, page in (("threads", threads), ("comments", comments)):
-			if key in pending:
-				if page["pageInfo"]["hasNextPage"]:
-					cursors[key] = page["pageInfo"]["endCursor"]
-				else:
-					pending.discard(key)
+	for thread in graphql_nodes(THREADS_QUERY):
+		first = thread["comments"]["nodes"][:1]
+		if first and (thread["isResolved"] or first[0]["isMinimized"]):
+			urls.add(first[0]["url"])
+	urls.update(c["url"] for c in graphql_nodes(COMMENTS_QUERY) if c["isMinimized"])
 	return urls
 
 

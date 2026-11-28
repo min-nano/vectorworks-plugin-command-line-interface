@@ -46,8 +46,18 @@ jobs:
         id: now
         run: scripts/review/status.sh
       - name: Withdraw the previous approval
+        id: post
         env:
           MODE: draft
           STATE: ${{ steps.now.outputs.state }}
           LATEST_STATE: ${{ steps.now.outputs.latest_state }}
         run: scripts/review/verdict.sh
+      - name: Request changes when the approval could not be checked
+        # status.sh・verdict.sh が GitHub の API の失敗などで停止した場合は、以前の Approve が残りうるため、
+        # 標識の無い Request changes を出す（review.yml の verdict ジョブと同様）。
+        if: failure() && steps.post.outputs.decided != 'true'
+        run: |
+          scripts/review/submit.sh REQUEST_CHANGES \
+            "Could not check whether the previous approval should be withdrawn for the draft pull request (${HEAD_SHA}), so it is withdrawn (this is not a finding on the code)." ||
+            echo "::error::could not submit the Request changes either"
+          exit 1
