@@ -58,6 +58,6 @@ jobs:
         if: failure() && steps.post.outputs.decided != 'true'
         run: |
           scripts/review/submit.sh REQUEST_CHANGES \
-            "Could not check whether the previous approval should be withdrawn for the draft pull request (${HEAD_SHA}), so it is withdrawn (this is not a finding on the code)." ||
+            "Could not check the verdict of the draft pull request (${HEAD_SHA}) because of an error. This review withdraws any previous approval (this is not a finding on the code)." ||
             echo "::error::could not submit the Request changes either"
           exit 1

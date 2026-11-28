@@ -61,7 +61,8 @@ finish() {
 	exit "$1"
 }
 
-# 終了コード 2 は 5xx が継続した場合（submit.sh）。設定の問題ではないため、その旨を出力する。Approve は、
+# 終了コード 2 は 5xx が継続した場合（submit.sh）、3 は PR がレビュー準備完了でないため Approve を出さな
+# かった場合。設定の問題ではないため、その旨を出力する。Approve は、
 # 出す直前に PR がレビュー準備完了であることを確認し直す（コメントの投稿の間に下書きへ戻された場合に、
 # 下書きの PR に Approve を残さないため。review-draft.yml はその時点では取り下げるものが無い）。
 submit() {
@@ -72,9 +73,10 @@ submit() {
 			echo "::error::could not check the state of the pull request before approving. Re-run this job later."
 			return 2
 		fi
+		# 出さなかったことを、コード 3 で呼び出し元に示す（出した場合の確認を行わないため）。
 		if [ "$current" != open ]; then
 			echo "::notice::the pull request is $current; the approval is not submitted"
-			return 0
+			return 3
 		fi
 	fi
 	scripts/review/submit.sh "$1" "$2" || status=$?
@@ -89,6 +91,9 @@ submit() {
 approve() {
 	local status=0
 	submit APPROVE "$1" || status=$?
+	if [ "$status" -eq 3 ]; then
+		return 0
+	fi
 	if [ "$status" -eq 1 ]; then
 		echo "::error::could not approve. Check that \"Allow GitHub Actions to create and approve pull requests\" is enabled in Settings > Actions > General (docs/review.md)."
 	fi
@@ -97,9 +102,12 @@ approve() {
 	fi
 	# 確認から投稿までの間に下書きへ戻された場合は、review-draft.yml が取り下げる前に Approve が出ている
 	# ことがあるため、出した後に確認し直して取り下げる。
-	local current
+	# review-draft.yml が既に取り下げていれば（最新の判定が Approve でなければ）、重ねて取り下げない。
+	local current latest
 	current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"
-	if [ "$current" = draft ]; then
+	latest="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
+		jq -s -r '[add[] | select(.user.login == "github-actions[bot]" and .state != "COMMENTED")] | last | .state // ""')"
+	if [ "$current" = draft ] && [ "$latest" = APPROVED ]; then
 		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)."
 	fi
 }

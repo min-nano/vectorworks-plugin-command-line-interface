@@ -349,8 +349,11 @@ jobs:
       - name: Request changes when the verdict could not be decided
         # 判定の状況の取得（status.sh）や verdict.sh が、GitHub の API の失敗などで判定を決定せずに停止した
         # 場合は、標識の無い Request changes を出す（以前の Approve を残したまま、判定の無い状態としない）。
-        # verdict.sh が判定を決定して失敗とした場合（decided が true）は出さない。
-        if: failure() && steps.post.outputs.decided != 'true'
+        # verdict.sh が判定を決定して失敗とした場合（decided が true）と、判定を出す場面でない場合（review
+        # ジョブが何もしないと決定した場合。下書き・閉じられた PR・head が進んだ場合など）は出さない。
+        if: >-
+          failure() && steps.post.outputs.decided != 'true' &&
+          (needs.review.outputs.mode != 'none' || needs.review.outputs.checks == 'failed' || needs.review.outputs.checks == 'timeout')
         run: |
           scripts/review/submit.sh REQUEST_CHANGES \
             "The verdict for ${HEAD_SHA} could not be decided because of an error, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow." ||
