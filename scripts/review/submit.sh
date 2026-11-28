@@ -77,7 +77,7 @@ while true; do
 	# 0・1 以外（一覧を取得できない・JSON として読み取れない）は、確認できなかったものとする。
 	case "$posted" in
 	0)
-		echo "the API returned 5xx, but the verdict was posted" >&2
+		echo "the API call failed, but the verdict was posted" >&2
 		exit 0
 		;;
 	1) ;;

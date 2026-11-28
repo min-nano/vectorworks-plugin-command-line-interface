@@ -360,7 +360,8 @@ jobs:
           # PR でも、Approve が残っていれば取り下げる。状態を確認できない場合は出す）。
           state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end' || true)"
           if [ "$state" = draft ]; then
-            latest="$(scripts/review/status.sh | sed -n 's/.* latest=\([A-Z_]*\).*/\1/p' || true)"
+            # status.sh は判定が無い場合に latest=none と出力する。取得に失敗した場合は空となり、出す。
+            latest="$(scripts/review/status.sh | sed -n 's/.* latest=\([A-Za-z_]*\).*/\1/p' || true)"
             [ "$latest" = APPROVED ] || [ -z "$latest" ] || state=draft-not-approved
           fi
           if [ "$state" = closed ] || [ "$state" = draft-not-approved ]; then

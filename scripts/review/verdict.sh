@@ -49,6 +49,8 @@ marker="${MARKER:-<!-- claude-review-verdict -->}"
 # コメントと判定を出すアカウント（status.sh の VERDICT_AUTHOR・submit.sh の REVIEWER と同じ）。
 bot="${VERDICT_AUTHOR:-github-actions[bot]}"
 finding_tag='<!-- claude-review-finding -->'
+# インラインコメントにできなかった指摘（1 つの指摘）の標識（review.py の FALLBACK_TAG）。
+fallback_tag='<!-- claude-review-fallback -->'
 mode="${MODE:-}"
 kind=review
 [ "$mode" = rereview ] && kind=re-review
@@ -260,7 +262,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
 			fi
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
-			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
+			fallback="$(jq -r --arg tag "$finding_tag $fallback_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
 			post "repos/$repo/issues/$PR/comments" -F body=@- <<<"$fallback" ||
 				echo "::warning::could not post an inline comment on $where"

@@ -76,6 +76,8 @@ OIDC_AUDIENCE = "https://api.anthropic.com"
 BOT = "github-actions[bot]"
 # verdict.sh が、インラインコメントにできなかった指摘と指摘ありのまとめに付ける標識。
 FINDING_TAG = "<!-- claude-review-finding -->"
+# verdict.sh が、インラインコメントにできなかった指摘（1 つの指摘）に FINDING_TAG と併せて付ける標識。
+FALLBACK_TAG = "<!-- claude-review-fallback -->"
 # 「未修正」として再掲したコメントに含める標識（rereview_prompt の指示）。
 REPOST_TAG = "<!-- claude-review-repost -->"
 # 本文のコメントの URL（再掲が示す元の指摘）。GitHub のコメントの URL の形式（末尾が #discussion_r<数字>・
@@ -591,10 +593,12 @@ def previous_findings() -> list[dict[str, Any]]:
 			url = parent[url]
 		return url
 
-	# 結び付けるのは、インラインコメント（1 つの指摘）のみとする。PR へのコメント（まとめ）は複数の指摘を
-	# 含みうるため、それを示す再掲同士を 1 つの指摘としてまとめない（別々の指摘を失わないため。まとめは
-	# 独立した前回の指摘として列挙を続ける）。
-	inline_urls = {c["html_url"] for c in inline}
+	# 結び付けるのは、1 つの指摘のコメント（インラインコメントと、インラインコメントにできなかった指摘。
+	# FALLBACK_TAG）のみとする。まとめは複数の指摘を含みうるため、それを示す再掲同士を 1 つの指摘として
+	# まとめない（別々の指摘を失わないため。まとめは独立した前回の指摘として列挙を続ける）。
+	inline_urls = {c["html_url"] for c in inline} | {
+		c["html_url"] for c in issue if FALLBACK_TAG in (c.get("body") or "")
+	}
 	for c in findings:
 		if REPOST_TAG in (c.get("body") or ""):
 			for linked in set(URL.findall(c["body"])) & inline_urls:
