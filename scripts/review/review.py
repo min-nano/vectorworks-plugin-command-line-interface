@@ -213,14 +213,14 @@ INLINE_COMMENT_SCHEMA = {
 			),
 		},
 		"line": {
-			"type": "number",
+			"type": "integer",
 			"minimum": 1,
 			"description": (
 				"Line number for single-line comments, or the end line of a multi-line comment"
 			),
 		},
 		"startLine": {
-			"type": "number",
+			"type": "integer",
 			"minimum": 1,
 			"description": "Start line for multi-line comments (use with line for the end line)",
 		},
@@ -275,7 +275,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 		return text_result("Not posted (confirmed=false).")
 	line = args.get("line")
 	# bool は int の派生であるため、明示的に除く。
-	if isinstance(line, bool) or not isinstance(line, (int, float)) or line < 1:
+	if isinstance(line, bool) or not isinstance(line, int) or line < 1:
 		return text_result(
 			"Error creating inline comment: 'line' is required (the end line for multi-line comments)",
 			is_error=True,
@@ -302,7 +302,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	if start is not None and start != line:
 		# 開始の行は終了の行より前とする（GitHub の API が拒否するため）。黙って 1 行のコメントに変えると、
 		# 範囲を置き換える suggestion が最後の行のみを置き換えるため、誤りとして返す。
-		if isinstance(start, bool) or not isinstance(start, (int, float)) or not 1 <= start < line:
+		if isinstance(start, bool) or not isinstance(start, int) or not 1 <= start < line:
 			return text_result(
 				"Error creating inline comment: 'startLine' must be less than 'line'", is_error=True
 			)
@@ -596,8 +596,9 @@ def previous_findings() -> list[dict[str, Any]]:
 def location(comment: dict[str, Any]) -> str:
 	if "path" not in comment:
 		return "a comment on the pull request"
-	# 古くなった（outdated）コメントは line が null となるため、元の行（original_line）を用いる。
-	number = comment.get("line") or comment.get("original_line")
+	# 行番号と commit は同じ時点のもの（付与した時点の original_line と original_commit_id）を組み合わせる
+	# （line は最新の head での位置であり、original_commit_id と組み合わせると別の箇所を指す）。
+	number = comment.get("original_line")
 	line = f":{number}" if number else ""
 	return f"{comment['path']}{line}, commit {comment.get('original_commit_id', '')}"
 

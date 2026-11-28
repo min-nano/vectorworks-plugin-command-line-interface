@@ -19,7 +19,7 @@
 #     指摘ありのまとめがある     → Request changes（まとめを確認してもらう）
 #   MODE が resubmit（判定済みの head の判定が、後の Request changes〈標識なし〉に置き換えられた）
 #                                  VERDICT_STATE（記録された判定）を、標識を付けて出し直す
-#   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
+#   MODE が draft（下書きに戻された・下書きの PR に push された） 以前の判定が Approve であれば取り下げる
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
 # 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。各コメントには
@@ -97,7 +97,7 @@ resubmit)
 	;;
 draft)
 	if [ "${LATEST_STATE:-}" = APPROVED ]; then
-		STATE=open withdraw "New commits were pushed to the draft pull request (${HEAD_SHA}) and have not been reviewed."
+		STATE=open withdraw "The pull request is a draft (${HEAD_SHA}); its changes are reviewed again when it is ready for review."
 	fi
 	exit 0
 	;;
@@ -140,7 +140,8 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
 				# 作成されていれば何もしない。作成されていない（確認できない場合を含む）場合は、指摘を
-				# 失わないよう PR へのコメントとして投稿する。
+				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空ける。
+				sleep "${RETRY_DELAY:-10}"
 				if gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body' 2>/dev/null |
 					grep -qF "$item"; then
 					continue
