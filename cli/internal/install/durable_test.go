@@ -259,6 +259,68 @@ func TestUninstallRemovesTheMarkerItCannotSync(t *testing.T) {
 	}
 }
 
+// 書き込む前から存在した標識（以前の回のもの）は、書き込み・名前の変更に失敗しても削除しない（削除処理の制約）。
+func TestUninstallKeepsAMarkerItDidNotCreate(t *testing.T) {
+	for _, at := range []string{"write", "rename"} {
+		t.Run(at, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustInstall(release{name: "cli", tag: "c1"})
+			marker := filepath.Join(h.work, "old", "cli.uninstalling")
+			if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(marker, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if at == "write" {
+				writeFileWhen(t, func(path string) error {
+					if path == marker {
+						return errInjected
+					}
+					return nil
+				})
+			} else {
+				dest := filepath.Join(h.plugins, "cli")
+				swap(t, &rename, func(from, to string) error {
+					if from == dest {
+						return errInjected
+					}
+					return os.Rename(from, to)
+				})
+			}
+			if _, err := Uninstall(h.options(), "cli"); err == nil {
+				t.Fatal("uninstalled")
+			}
+			if !exists(marker) || h.installedVersion("cli") != "c1" {
+				t.Error("deleted the earlier marker or moved the plugin")
+			}
+		})
+	}
+}
+
+// 作成した標識を Sync できず、削除もできなければ、その場所を示して失敗とする。
+func TestUninstallSaysWhenTheMarkerIsLeft(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	marker := filepath.Join(h.work, "old", "cli.uninstalling")
+	recordSyncs(t, func(path string) error {
+		if path == marker {
+			return errInjected
+		}
+		return nil
+	})
+	pathOpWhen(t, &removeFile, func(path string) error {
+		if path == marker {
+			return errInjected
+		}
+		return nil
+	})
+	_, err := Uninstall(h.options(), "cli")
+	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "it is left") {
+		t.Fatal(err)
+	}
+}
+
 // writeSynced は、書けない・Sync できないときに誤りを返す。syncDirectory は、開けないディレクトリで誤りを返す
 // （Windows では何もしない）。
 func TestSyncHelpersReportErrors(t *testing.T) {

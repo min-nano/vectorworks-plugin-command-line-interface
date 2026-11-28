@@ -10,7 +10,7 @@ import (
 
 // Sync を受け付けない（EINVAL・ENOTSUP・EOPNOTSUPP・ENOSYS）ファイルシステムでは、ファイルとディレクトリの Sync を
 // 成功とみなす（install と uninstall が通らなくならないように）。他の誤りは誤りのまま。
-func TestUnsupportedDirectorySync(t *testing.T) {
+func TestIgnoreUnsupportedSync(t *testing.T) {
 	for _, c := range []struct {
 		err     error
 		ignored bool
