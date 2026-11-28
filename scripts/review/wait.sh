@@ -47,8 +47,9 @@ result() {
 
 # PR の head が HEAD_SHA から変化していれば moved として終了する。head のブランチの名前を branch に
 # 格納する（同じ commit を指す別の PR の実行を除くため）。
+# 取得に失敗した場合はコード 1 で戻る。
 check_head() {
-	head="$(gh api "repos/$repo/pulls/$PR" --jq '.head.sha + " " + .head.ref')"
+	head="$(gh api "repos/$repo/pulls/$PR" --jq '.head.sha + " " + .head.ref')" || return 1
 	current="${head%% *}"
 	branch="${head#* }"
 	if [ "$current" != "$HEAD_SHA" ]; then
@@ -61,16 +62,33 @@ check_head() {
 workflow_id="$(gh api "repos/$repo/actions/runs/$run_id" --jq .workflow_id)"
 started="$(date +%s)"
 
+# GitHub の API の一時的な失敗では停止せず、次の間隔で取得し直す（最長 90 分の待機の間の 1 回の失敗で、
+# レビューを中止しないため）。LIMIT 秒を経過した場合は timeout とする。
+retry_later() {
+	echo "::warning::could not get the state from the GitHub API; retrying in ${interval}s"
+	if [ $(($(date +%s) - started)) -ge "$limit" ]; then
+		echo "::error::workflows for ${HEAD_SHA} did not complete within ${limit}s"
+		result timeout
+	fi
+	sleep "$interval"
+}
+
 while true; do
-	check_head
+	if ! check_head; then
+		retry_later
+		continue
+	fi
 
 	# ワークフローごとに最も新しい実行を 1 つずつ取り出し、名前・状態・結論を 1 行ずつ出力する。
-	runs="$(gh api --paginate "repos/$repo/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
+	if ! runs="$(gh api --paginate "repos/$repo/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
 		jq -s -r --argjson self "$workflow_id" --argjson exclude "$exclude" --arg branch "$branch" \
 			'[.[].workflow_runs[]
 				| select(.workflow_id != $self and .head_branch == $branch and (.path | IN($exclude[]) | not))]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
-			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"
+			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"; then
+		retry_later
+		continue
+	fi
 	# runs が空の場合も <<< は空の 1 行を渡すため、空の行（NF が 0）は除く。
 	pending="$(awk -F '\t' 'NF && $2 != "completed" { print "  " $1 " (" $2 ")" }' <<<"$runs")"
 	elapsed=$(($(date +%s) - started))
@@ -81,8 +99,11 @@ while true; do
 		failed="$(awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 " (" $3 ")" }' <<<"$runs")"
 		if [ -n "$failed" ]; then
 			# 取得の間に push された場合、古い head の実行は取り消される（cancelled）。失敗ではなく
-			# moved とするため、head を確認し直す。
-			check_head
+			# moved とするため、head を確認し直す（確認に失敗した場合は、次の間隔で取得し直す）。
+			if ! check_head; then
+				retry_later
+				continue
+			fi
 			echo "::notice::workflows for ${HEAD_SHA} did not succeed:" \
 				"$(paste -sd ',' <<<"$failed"); the review is skipped"
 			result failed

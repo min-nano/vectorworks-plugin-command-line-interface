@@ -227,7 +227,10 @@ INLINE_COMMENT_SCHEMA = {
 		"side": {
 			"type": "string",
 			"enum": ["LEFT", "RIGHT"],
-			"description": "Side of the diff: LEFT (old code) or RIGHT (new code, default)",
+			"description": (
+				"Side of the diff: RIGHT (new code at the reviewed head, default) or LEFT (old code; "
+				"line numbers are then those of the base version of the file)"
+			),
 		},
 		"commit_id": {
 			"type": "string",
@@ -551,9 +554,9 @@ def previous_findings() -> list[dict[str, Any]]:
 	インラインコメントの内、スレッドの起点のもの（返信は除く）と、verdict.sh が FINDING_TAG を付けて
 	PR へのコメントとして投稿したもの（インラインコメントを付与できなかった指摘と、インラインコメントの
 	無い実行の指摘ありのまとめ）である。「未修正」として再掲したもの（REPOST_TAG を含む）は、同じ指摘を
-	重複して列挙しないよう除く（元の指摘を列挙する。元の指摘のみを退けた場合は再掲を列挙する）。利用者が
-	退けたもの（スレッドを解決済みにしたもの・コメントを非表示にしたもの）も除く（意図した挙動である
-	指摘を、再レビューのたびに再掲しないため）。
+	重複して列挙しないよう、元の指摘とまとめて 1 つの指摘とし、最も新しいコメントのみを列挙する。利用者が
+	退けたもの（最も新しいコメントのスレッドを解決済みにしたもの・非表示にしたもの）も除く（意図した
+	挙動である指摘を、再レビューのたびに再掲しないため）。
 	"""
 	dismissed = dismissed_urls()
 	inline = [
@@ -567,30 +570,33 @@ def previous_findings() -> list[dict[str, Any]]:
 		if by_bot(c) and FINDING_TAG in (c.get("body") or "")
 	]
 	findings = inline + issue
-	urls = {c["html_url"] for c in findings}
+	by_url = {c["html_url"]: c for c in findings}
+	# 元の指摘と、それを（連鎖して）示す再掲を 1 つの指摘としてまとめる（union-find）。部分一致では
+	# #discussion_r12 が #discussion_r123 に一致するため、本文から URL を取り出して比較する。
+	parent = {url: url for url in by_url}
 
-	def originals(repost: dict[str, Any]) -> set[str]:
-		# 部分一致では #discussion_r12 が #discussion_r123 に一致するため、URL を取り出して比較する。
-		return set(URL.findall(repost.get("body") or "")) & urls
+	def root(url: str) -> str:
+		while parent[url] != url:
+			parent[url] = parent[parent[url]]
+			url = parent[url]
+		return url
 
-	reposts = [c for c in findings if REPOST_TAG in (c.get("body") or "")]
-	# 再掲を退けた場合は、再掲が示す元の指摘も退けたものとする（GitHub が新しいスレッドを示すため、
-	# 利用者は再掲の方を解決済みにすることが多い）。
-	for r in reposts:
-		if r["html_url"] in dismissed:
-			dismissed.update(originals(r))
-	listed = [
-		c
-		for c in findings
-		if REPOST_TAG not in (c.get("body") or "") and c["html_url"] not in dismissed
-	]
-	# 元の指摘を退けた（古くなったスレッドを解決済みにした場合など）が、再掲を退けていない場合は、
-	# 再掲を前回の指摘として列挙する（未修正の指摘を列挙から失わないため）。
-	listed_urls = {c["html_url"] for c in listed}
-	listed += [
-		r for r in reposts if r["html_url"] not in dismissed and not (originals(r) & listed_urls)
-	]
-	return listed
+	for c in findings:
+		if REPOST_TAG in (c.get("body") or ""):
+			for linked in set(URL.findall(c["body"])) & by_url.keys():
+				parent[root(linked)] = root(c["html_url"])
+	groups: dict[str, list[dict[str, Any]]] = {}
+	for c in findings:
+		groups.setdefault(root(c["html_url"]), []).append(c)
+	# 指摘ごとに、最も新しいコメント（GitHub が現在の位置として示すもの）を列挙する。それが退けられて
+	# いれば、指摘全体を退けたものとする（利用者は最も新しいスレッドを解決済みにするため。古くなった元の
+	# 指摘のみを解決済みにした場合は、未修正の指摘として列挙を続ける）。
+	listed = []
+	for members in groups.values():
+		newest = max(members, key=lambda c: c.get("created_at") or "")
+		if newest["html_url"] not in dismissed:
+			listed.append(newest)
+	return sorted(listed, key=lambda c: c.get("created_at") or "")
 
 
 def location(comment: dict[str, Any]) -> str:

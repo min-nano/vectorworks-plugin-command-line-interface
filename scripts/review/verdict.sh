@@ -96,7 +96,8 @@ resubmit)
 	exit 0
 	;;
 draft)
-	if [ "${LATEST_STATE:-}" = APPROVED ]; then
+	# 待機の間にレビュー準備完了に戻された場合は取り下げない（その実行がレビューする）。
+	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
 		STATE=open withdraw "The pull request is a draft (${HEAD_SHA}); its changes are reviewed again when it is ready for review."
 	fi
 	exit 0
@@ -142,8 +143,9 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				# 作成されていれば何もしない。作成されていない（確認できない場合を含む）場合は、指摘を
 				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空ける。
 				sleep "${RETRY_DELAY:-10}"
-				if gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body' 2>/dev/null |
-					grep -qF "$item"; then
+				# grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に受けてから検索する。
+				listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body' 2>/dev/null || true)"
+				if grep -qF "$item" <<<"$listed"; then
 					continue
 				fi
 				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
