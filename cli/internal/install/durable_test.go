@@ -371,3 +371,25 @@ func TestInstallSyncsBeforeSwappingAfterDeletingAStaleMarker(t *testing.T) {
 		t.Fatal(err, swapped)
 	}
 }
+
+// 標識が無くても（前回が削除した後に Sync できずに止まった場合）、差し替えの前に <Work>/old を Sync する。
+func TestInstallSyncsTheOldFolderWithoutAMarker(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	old := filepath.Join(h.work, "old")
+	log := recordSyncs(t, nil)
+	swapped := false
+	renameWhen(t, func(from, to string) error {
+		if from == filepath.Join(h.plugins, "cli") {
+			swapped = true
+			if !log.dir(old) {
+				t.Error("swapped before <Work>/old was synced")
+			}
+		}
+		return nil
+	})
+	if _, err := h.install("cli", "c2"); err != nil || !swapped {
+		t.Fatal(err, swapped)
+	}
+}

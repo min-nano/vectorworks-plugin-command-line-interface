@@ -8,8 +8,9 @@ import (
 	"syscall"
 )
 
-// syncDirectory は dir の項目（作成・削除・名前の変更をしたもの）を永続化する（mac の File.Sync は
-// F_FULLFSYNC）。ディレクトリの Sync を受け付けないファイルシステム（一部のネットワーク・FUSE のボリュームなど）
+// syncDirectory は dir の項目（作成・削除・名前の変更をしたもの）を永続化する。mac では fsync のみとする
+// （F_FULLFSYNC はディレクトリごとに装置のキャッシュを書き出すため、展開したディレクトリの多い zip で時間を要する。
+// 装置のキャッシュからの書き出しは記録の F_FULLFSYNC が行う。durable.go）。ディレクトリの Sync を受け付けないファイルシステム（一部のネットワーク・FUSE のボリュームなど）
 // では、何もせずに成功とする（そこでは名前の変更の順序を保証できないが、install と uninstall が成功しなくなる
 // よりは良い。ファイルのデータの Sync の失敗は従来通り失敗とする）。
 func syncDirectory(dir string) error {
@@ -17,7 +18,7 @@ func syncDirectory(dir string) error {
 	if err != nil {
 		return err
 	}
-	err = file.Sync()
+	err = fsyncEntry(file)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

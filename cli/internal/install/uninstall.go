@@ -144,7 +144,8 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		}
 		if err := syncDir(p.old); err != nil {
 			_ = removeFile(p.marker)
-			return nil, false, err
+			return nil, false, fmt.Errorf("cannot sync %s (%w); nothing is removed, run %s again", p.old, err,
+				uninstallCommand(name))
 		}
 		if err := rename(p.dest, p.oldDir); err != nil {
 			_ = removeFile(p.marker)

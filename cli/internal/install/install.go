@@ -219,12 +219,16 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// （uninstall は移動してから停止するため、その場合は <Plug-Ins>/<name>/ が存在しない）。
 	// いずれの経路でも先に削除する（残置すると、この後の install が差し替えの途中で停止した場合に、
 	// 次の uninstall がそれを中断した uninstall とみなし、唯一残存した old/<name>/ を削除する）。
-	// 削除したら、差し替えの前に <Work>/old を Sync する（電源断の後に、削除した標識が差し替えの途中の状態と
-	// 共に戻らないように。durable.go）。Sync できなければ、他は何も変更せずに失敗とする。
-	if installed != nil && removeFile(p.marker) == nil {
+	// 削除した後、差し替えの前に <Work>/old を Sync する（電源断の後に、削除した標識が差し替えの途中の状態と
+	// 共に戻らないように。durable.go）。前回が削除した後に Sync できずに止まった場合も Sync するよう、標識の有無に
+	// よらず、<Work>/old が存在すれば Sync する。Sync できなければ、他は何も変更せずに失敗とする。
+	if installed != nil {
+		_ = removeFile(p.marker)
+	}
+	if installed != nil && exists(p.old) {
 		if err := syncDir(p.old); err != nil {
-			return nil, fmt.Errorf("cannot sync %s after deleting %s, left by an earlier uninstall (%w); nothing else "+
-				"is changed, run %s again", p.old, p.marker, err, installCommand(name, result.Tag))
+			return nil, fmt.Errorf("cannot sync %s (%w); nothing else is changed (%s, left by an earlier uninstall, "+
+				"may be deleted), run %s again", p.old, err, p.marker, installCommand(name, result.Tag))
 		}
 	}
 	if upToDate {
