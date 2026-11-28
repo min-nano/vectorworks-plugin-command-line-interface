@@ -57,6 +57,13 @@ jobs:
         # 標識の無い Request changes を出す（review.yml の verdict ジョブと同様）。
         if: failure() && steps.post.outputs.decided != 'true'
         run: |
+          # 下書きでなくなった PR には出さない（閉じられた PR と、review.yml がレビューする PR。状態を
+          # 確認できない場合は出す）。
+          state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end' || true)"
+          if [ "$state" = closed ] || [ "$state" = open ]; then
+            echo "::error::could not check the verdict; the pull request is $state"
+            exit 1
+          fi
           scripts/review/submit.sh REQUEST_CHANGES \
             "Could not check the verdict of the draft pull request (${HEAD_SHA}) because of an error. This review withdraws any previous approval (this is not a finding on the code)." ||
             echo "::error::could not submit the Request changes either"

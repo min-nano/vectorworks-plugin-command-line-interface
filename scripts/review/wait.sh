@@ -7,7 +7,8 @@
 # needs は記述できないため、ここで Actions の API から実行の状況を取得する。
 #
 # 対象は、HEAD_SHA に対する pull_request のイベントの実行の内、このワークフロー（review.yml）と
-# EXCLUDE（空白で区切ったワークフローのパス）以外のものである。PR が閉じられた場合に実行される
+# EXCLUDE（空白で区切ったワークフローのパス。実行のパスに @<ref> が付く場合は、その前の部分で比較する）
+# 以外のものである。PR が閉じられた場合に実行される
 # cleanup-dev-release.yml は、テストではなく、再オープンした PR の同じ head にも残るため除く。同じ commit を
 # 指す別の PR（別のブランチ）の実行は、この PR の結果ではないため、head のブランチが一致するもののみと
 # する。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
@@ -91,7 +92,8 @@ while true; do
 	if ! runs="$(gh api --paginate "repos/$repo/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
 		jq -s -r --argjson self "$workflow_id" --argjson exclude "$exclude" --arg branch "$branch" \
 			'[.[].workflow_runs[]
-				| select(.workflow_id != $self and .head_branch == $branch and (.path | IN($exclude[]) | not))]
+				| select(.workflow_id != $self and .head_branch == $branch
+					and (.path | split("@")[0] | IN($exclude[]) | not))]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
 			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"; then
 		retry_later

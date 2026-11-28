@@ -212,6 +212,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				# 3 回まで確認する。grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に
 				# 受けてから検索する。一覧を取得できない場合は、作成されていることがあるため投稿しない
 				# （重複させない）。
+				# 最後の確認が成功し、いずれの確認でも見つからない場合のみ、作成されていないものとする。
 				created=unknown
 				for _ in 1 2 3; do
 					sleep "${RETRY_DELAY:-10}"
@@ -221,6 +222,8 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 							created=yes
 							break
 						fi
+					else
+						created=unknown
 					fi
 				done
 				if [ "$created" = yes ]; then
@@ -232,7 +235,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				fi
 				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
 			fi
-			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)"' <<<"$comment")"
+			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
 			gh api "repos/$repo/issues/$PR/comments" --silent -f body="$fallback" ||
