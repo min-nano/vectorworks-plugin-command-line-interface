@@ -219,8 +219,13 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// （uninstall は移動してから停止するため、その場合は <Plug-Ins>/<name>/ が存在しない）。
 	// いずれの経路でも先に削除する（残置すると、この後の install が差し替えの途中で停止した場合に、
 	// 次の uninstall がそれを中断した uninstall とみなし、唯一残存した old/<name>/ を削除する）。
-	if installed != nil {
-		_ = removeFile(p.marker)
+	// 削除したら、差し替えの前に <Work>/old を Sync する（電源断の後に、削除した標識が差し替えの途中の状態と
+	// 共に戻らないように。durable.go）。Sync できなければ、何も変更せずに失敗とする。
+	if installed != nil && removeFile(p.marker) == nil {
+		if err := syncDir(p.old); err != nil {
+			return nil, fmt.Errorf("cannot sync %s after deleting %s (%w); nothing is changed, run %s again",
+				p.old, p.marker, err, installCommand(name, result.Tag))
+		}
 	}
 	if upToDate {
 		// 同じタグならば、zip を取得せず差し替えもせずに、記録に複製したフックのみを実行する。

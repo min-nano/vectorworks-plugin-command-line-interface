@@ -117,7 +117,7 @@ func TestReplaceFileIgnoresTheFolderSync(t *testing.T) {
 	}
 }
 
-// 展開したファイルとディレクトリは、全て Sync してから <Plug-Ins> へ付け替える。
+// 展開したファイルとディレクトリは、全て Sync してから <Plug-Ins> へ置換する。
 func TestInstallSyncsTheStagingBeforeTheSwap(t *testing.T) {
 	h := newHarness(t)
 	h.publish(release{name: "cli", tag: "c1"})
@@ -166,7 +166,7 @@ func TestInstallSyncsTheStagingBeforeTheSwap(t *testing.T) {
 	}
 }
 
-// 展開したファイルや組み立ての場所を Sync できなければ、付け替えずに失敗にする。
+// 展開したファイルや構築の場所を Sync できなければ、置換せずに失敗にする。
 func TestInstallCannotSyncTheStaging(t *testing.T) {
 	// 展開したファイルと、展開したディレクトリ（記録を置き換えた後の syncDir ではなく、syncTree が Sync するもの）。
 	for _, at := range []string{"version.txt", "bin"} {
@@ -321,5 +321,74 @@ func TestUninstallSyncsANewOldFolder(t *testing.T) {
 	}
 	if !moved || !log.dir(h.plugins) {
 		t.Fatalf("moved %v, synced the folder of plug-ins %v", moved, log.dir(h.plugins))
+	}
+}
+
+// install が前回の標識を削除した後に <Work>/old を Sync できなければ、何も変更せずに失敗とする。
+func TestInstallSyncsAfterDeletingAStaleMarker(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	old := filepath.Join(h.work, "old")
+	marker := filepath.Join(old, "cli.uninstalling")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recordSyncs(t, func(path string) error {
+		if path == old {
+			return errInjected
+		}
+		return nil
+	})
+	before := snapshot(t, h.plugins)
+	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "nothing is changed") {
+		t.Fatal(err)
+	}
+	sameSnapshot(t, before, snapshot(t, h.plugins))
+}
+
+// install が前回の標識を削除したら、<Work>/old を Sync してから差し替える。
+func TestInstallSyncsBeforeSwappingAfterDeletingAStaleMarker(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	old := filepath.Join(h.work, "old")
+	if err := os.WriteFile(filepath.Join(old, "cli.uninstalling"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := recordSyncs(t, nil)
+	swapped := false
+	renameWhen(t, func(from, to string) error {
+		if from == filepath.Join(h.plugins, "cli") {
+			swapped = true
+			if !log.dir(old) {
+				t.Error("swapped before <Work>/old was synced after deleting the marker")
+			}
+		}
+		return nil
+	})
+	if _, err := h.install("cli", "c2"); err != nil || !swapped {
+		t.Fatal(err, swapped)
+	}
+}
+
+// 標識を作成した後に Sync できなければ、作成した標識を残置せずに失敗とする。
+func TestUninstallRemovesAMarkerItCannotSync(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	marker := filepath.Join(h.work, "old", "cli.uninstalling")
+	recordSyncs(t, func(path string) error {
+		if path == marker {
+			return errInjected
+		}
+		return nil
+	})
+	before := snapshot(t, h.plugins)
+	if _, err := Uninstall(h.options(), "cli"); !errors.Is(err, errInjected) {
+		t.Fatal(err)
+	}
+	sameSnapshot(t, before, snapshot(t, h.plugins))
+	if exists(marker) {
+		t.Error("left the marker")
 	}
 }
