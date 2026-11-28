@@ -140,8 +140,6 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// 標識を書き込んで <Work>/old を Sync してからフォルダを移動する（移動した後で停止しても、次の uninstall が
 		// 続きから実行できる。電源が落ちても、移動したことのみが残って標識が失われることのないように。durable.go）。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			// 作成した後に Sync できなかった標識を残置しない（何も変更せずに失敗とする）。
-			_ = removeFile(p.marker)
 			return nil, false, err
 		}
 		if err := syncDir(p.old); err != nil {
