@@ -17,6 +17,7 @@
 #   state          open / draft / closed
 #   verdict        true / false（MARKER を含む判定があるか）
 #   verdict_sha    最後の判定を出した時点の PR の head（再レビューの起点）
+#   verdict_state  最後の判定の状態（APPROVED・CHANGES_REQUESTED）
 #   latest_state   VERDICT_AUTHOR の最新の判定の状態（MARKER の有無を問わない。APPROVED・
 #                  CHANGES_REQUESTED。インラインコメントが作成する COMMENTED と、却下された DISMISSED は
 #                  GitHub が有効とする判定ではないため除く）
@@ -30,9 +31,11 @@ marker="${MARKER:-<!-- claude-review-verdict -->}"
 reviews="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" | jq -s '[add[]]')"
 
 # 一覧は古い順に返されるため、最後のものが最新の判定である。
-verdict_sha="$(jq -r --arg user "$verdict_author" --arg marker "$marker" \
+verdict_review="$(jq -c --arg user "$verdict_author" --arg marker "$marker" \
 	'[.[] | select(.user.login == $user and .state != "DISMISSED" and ((.body // "") | contains($marker)))]
-	| last | .commit_id // ""' <<<"$reviews")"
+	| last // {}' <<<"$reviews")"
+verdict_sha="$(jq -r '.commit_id // ""' <<<"$verdict_review")"
+verdict_state="$(jq -r '.state // ""' <<<"$verdict_review")"
 latest_state="$(jq -r --arg user "$verdict_author" \
 	'[.[] | select(.user.login == $user and .state != "COMMENTED" and .state != "DISMISSED")]
 	| last | .state // ""' <<<"$reviews")"
@@ -49,6 +52,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
 		echo "state=$state"
 		echo "verdict=$verdict"
 		echo "verdict_sha=$verdict_sha"
+		echo "verdict_state=$verdict_state"
 		echo "latest_state=$latest_state"
 	} >>"$GITHUB_OUTPUT"
 fi

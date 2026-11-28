@@ -131,6 +131,7 @@ jobs:
     outputs:
       checks: ${{ steps.checks.outputs.result }}
       mode: ${{ steps.plan.outputs.mode }}
+      verdict_state: ${{ steps.before.outputs.verdict_state }}
       # 再実行（全てのジョブ）ごとに異なる。成果物の名前と、投稿したコメントの標識に用いる。
       attempt: ${{ github.run_attempt }}
     env:
@@ -177,7 +178,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/review/status.sh
       - name: Decide what to review
-        # mode は review（PR 全体）・rereview（前回の判定からの差分）・none（何もしない）。他の
+        # mode は review（PR 全体）・rereview（前回の判定からの差分）・resubmit（この head の判定を出し
+        # 直す）・none（何もしない）。他の
         # ワークフローが成功しなかった場合と、待機の間に head が進んだ場合は none（verdict ジョブが
         # checks の結果に従って処理する）。再レビューの base は差分の起点であり、前回の head が現在の
         # head の祖先でなければ空（PR 全体を確認する）。
@@ -187,6 +189,8 @@ jobs:
           CHECKS: ${{ steps.checks.outputs.result }}
           VERDICT: ${{ steps.before.outputs.verdict }}
           PREVIOUS_SHA: ${{ steps.before.outputs.verdict_sha }}
+          VERDICT_STATE: ${{ steps.before.outputs.verdict_state }}
+          LATEST_STATE: ${{ steps.before.outputs.latest_state }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -205,6 +209,13 @@ jobs:
             exit 0
           fi
           if [ "$PREVIOUS_SHA" = "$HEAD_SHA" ]; then
+            # 判定の後に取り下げ・「終了しなかった」の Request changes（標識なし）が出ていれば、この head の
+            # 判定を出し直す（判定の無いまま残さない。force push で判定済みの head に戻した場合など）。
+            if [ "$LATEST_STATE" != "$VERDICT_STATE" ]; then
+              echo "::notice::the verdict for ${HEAD_SHA} was replaced by a later review; submitting it again"
+              echo "mode=resubmit" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::notice::nothing changed since the previous verdict (${PREVIOUS_SHA}); not reviewing"
             echo "mode=none" >> "$GITHUB_OUTPUT"
             exit 0
@@ -229,7 +240,7 @@ jobs:
         # Dependabot が更新する。取り出すのはプラグインのディレクトリのみ（scripts/review/plugin.sh）。
         # いずれもワークスペースの外（RUNNER_TEMP）に配置する（レビューの対象に混入させない）。
         # Python はランナーのもの（setup ジョブと同様）。SDK が要求する 3.10 以上であればよい。
-        if: steps.plan.outputs.mode != 'none'
+        if: steps.plan.outputs.mode == 'review' || steps.plan.outputs.mode == 'rereview'
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/claude-review"
@@ -244,7 +255,7 @@ jobs:
           echo "RESULTS_FILE=$RUNNER_TEMP/review-results/results.json" >> "$GITHUB_ENV"
       - name: Review with the code-review plugin
         id: review
-        if: steps.plan.outputs.mode != 'none'
+        if: steps.plan.outputs.mode == 'review' || steps.plan.outputs.mode == 'rereview'
         # 上限を設ける（停止しない場合に、待機している次の実行を止め続けないように）。この段が失敗・
         # 時間切れとなった場合も、集めたコメントは次の段で引き渡し、verdict ジョブが「終了しなかった」と
         # して Request changes を出す。
@@ -268,7 +279,7 @@ jobs:
         run: '"$RUNNER_TEMP/claude-review/venv/bin/python" -I "$RUNNER_TEMP/claude-review/review.py"'
       - name: Hand over the collected comments
         # レビューの段が失敗した場合も引き渡す（集めた分は verdict ジョブが投稿する）。
-        if: ${{ !cancelled() && steps.plan.outputs.mode != 'none' }}
+        if: ${{ !cancelled() && (steps.plan.outputs.mode == 'review' || steps.plan.outputs.mode == 'rereview') }}
         uses: actions/upload-artifact@v7
         with:
           name: review-results-${{ github.run_attempt }}
@@ -347,6 +358,7 @@ jobs:
         env:
           MODE: ${{ needs.review.outputs.mode }}
           CHECKS: ${{ needs.review.outputs.checks }}
+          VERDICT_STATE: ${{ needs.review.outputs.verdict_state }}
           REVIEW_RESULT: ${{ needs.review.result }}
           REVIEW_ATTEMPT: ${{ needs.review.outputs.attempt }}
           RESULTS_FILE: ${{ runner.temp }}/review-results/results.json

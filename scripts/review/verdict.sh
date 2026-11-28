@@ -17,6 +17,8 @@
 #     インラインコメント（指摘）あり → Request changes
 #     全てのまとめが「No issues found」を含む → Approve
 #     「No issues found」を含まないまとめがある → Request changes（まとめを確認してもらう）
+#   MODE が resubmit（判定済みの head の判定が、後の Request changes〈標識なし〉に置き換えられた）
+#                                  VERDICT_STATE（記録された判定）を、標識を付けて出し直す
 #   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
@@ -26,8 +28,9 @@
 # 再実行した場合は試行の番号が異なり、新しいレビューのコメントを全て投稿する）。
 #
 # インラインコメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR への
-# コメントとして投稿する（指摘を失わないため）。それと「No issues found」の無いまとめには FINDING_TAG を
-# 付ける（次の再レビューが前回の指摘として確認する。review.py の previous_findings）。RESULTS_FILE が
+# コメントとして投稿する（指摘を失わないため）。それと、インラインコメントの無い実行の「No issues found」の
+# 無いまとめには FINDING_TAG を付ける（次の再レビューが前回の指摘として確認する。review.py の
+# previous_findings。インラインコメントのある実行のまとめは、それらの指摘の要約であるため付けない）。RESULTS_FILE が
 # JSON として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
 #
 # 本文の標識 MARKER（status.sh）が「判定まで終了した」ことを示す。終了しなかった場合と取り下げの
@@ -74,6 +77,20 @@ none)
 		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run the review workflow (all jobs) when they complete."
 		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run the review workflow (all jobs) when they complete"
 		exit 1
+		;;
+	esac
+	exit 0
+	;;
+resubmit)
+	if [ "${STATE:-}" != open ]; then
+		exit 0
+	fi
+	case "${VERDICT_STATE:-}" in
+	APPROVED)
+		submit APPROVE "$(printf '%s\n\n%s was reviewed earlier by Claude with no issues found; the verdict is submitted again.' "$marker" "$HEAD_SHA")"
+		;;
+	*)
+		submit REQUEST_CHANGES "$(printf '%s\n\n%s was reviewed earlier by Claude with issues found; the verdict is submitted again. See the earlier comments.' "$marker" "$HEAD_SHA")"
 		;;
 	esac
 	exit 0
@@ -137,7 +154,8 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			continue
 		fi
 		jq -r --arg tag "$finding_tag" --arg item "$item" --argjson i "$i" \
-			'.summaries[$i] | (if contains("No issues found") then . else "\($tag)\n\(.)" end) + "\n\n" + $item' "$RESULTS_FILE" |
+			--argjson inline "$inline" \
+			'.summaries[$i] | (if contains("No issues found") or $inline > 0 then . else "\($tag)\n\(.)" end) + "\n\n" + $item' "$RESULTS_FILE" |
 			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
 			echo "::warning::could not post a summary comment"
 	done

@@ -47,6 +47,7 @@ push した）場合は空となり、PR 全体を確認する。
 """
 
 import asyncio
+import http.client
 import json
 import os
 import re
@@ -77,6 +78,8 @@ BOT = "github-actions[bot]"
 FINDING_TAG = "<!-- claude-review-finding -->"
 # 「未修正」として再掲したコメントに含める標識（rereview_prompt の指示）。
 REPOST_TAG = "<!-- claude-review-repost -->"
+# 本文の URL（再掲が示す元の指摘）。末尾の句読点・括弧は含めない。
+URL = re.compile(r"https://[^\s<>()\[\]`'\"]+[^\s<>()\[\]`'\".,;:!?]")
 # OIDC トークンの寿命（約 5 分）より短くする。
 TOKEN_REFRESH_SECONDS = 240
 # 取得し直しに失敗した場合の再試行の間隔。前回のトークンは約 1 分で失効するため、短くする。
@@ -177,7 +180,16 @@ async def refresh_identity_token(path: Path) -> None:
 		# 失敗しても停止せず、短い間隔で再試行する（前回のトークンは約 1 分で失効するため）。応答の
 		# 形式が想定と異なる場合（JSON でない本文〈ValueError〉・value の無い本文〈KeyError・TypeError・
 		# AttributeError〉など）も同様とする。
-		except (RuntimeError, OSError, KeyError, ValueError, TypeError, AttributeError) as error:
+		# 途中で途切れた応答（http.client.HTTPException）も同様とする。
+		except (
+			RuntimeError,
+			OSError,
+			http.client.HTTPException,
+			KeyError,
+			ValueError,
+			TypeError,
+			AttributeError,
+		) as error:
 			print(f"failed to refresh the OIDC token: {error}", flush=True)
 			delay = TOKEN_RETRY_SECONDS
 
@@ -338,6 +350,8 @@ GIT_OUTPUT_LIMIT = 200_000
 async def git(args: dict[str, Any]) -> dict[str, Any]:
 	revisions = args.get("revisions") or []
 	paths = args.get("paths") or []
+	if not isinstance(revisions, list) or not isinstance(paths, list):
+		return text_result("Error: revisions and paths must be arrays", is_error=True)
 	if args.get("command") not in ("diff", "log", "show", "blame"):
 		return text_result("Error: command must be diff, log, show or blame", is_error=True)
 	if not all(isinstance(r, str) and GIT_REVISION.match(r) for r in revisions):
@@ -529,7 +543,9 @@ def previous_findings() -> list[dict[str, Any]]:
 	# 利用者は再掲の方を解決済みにすることが多い）。
 	for c in findings:
 		if REPOST_TAG in (c.get("body") or "") and c["html_url"] in dismissed:
-			dismissed.update(f["html_url"] for f in findings if f["html_url"] in c["body"])
+			# 部分一致では #discussion_r12 が #discussion_r123 に一致するため、URL を取り出して比較する。
+			linked = set(URL.findall(c["body"]))
+			dismissed.update(f["html_url"] for f in findings if f["html_url"] in linked)
 	return [
 		c
 		for c in findings
