@@ -1,7 +1,7 @@
 package install
 
-// syncDirectory は何もしない（読むだけで開いたディレクトリのハンドルは FlushFileBuffers で断られる。NTFS は
-// メタデータをジャーナルに書くので、ファイルのデータを Sync してから名前を変えれば足りる。durable.go）。
+// syncDirectory は何もしない（読み取りのみで開いたディレクトリのハンドルは FlushFileBuffers で拒否される。NTFS は
+// メタデータをジャーナルに書き込むため、ファイルのデータを Sync してから名前を変更すれば足りる。durable.go）。
 func syncDirectory(string) error {
 	return nil
 }

@@ -150,10 +150,11 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 			_ = removeFile(p.marker)
 			return nil, false, renameError(p.dest, err, uninstallCommand(name))
 		}
-		// 移したことを、フックが外のもの（PATH など）を変える前に残す（install の付け替えの後と同じ。できなくても
-		// 移すことは済んでいて、電源が落ちて移す前に戻っても、印が残るので次の uninstall が続きから走る）。
-		_ = syncDir(p.plugins)
+		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（install の置換の後と同じく、移動先を先に
+		// Sync する）。失敗しても移動は完了しており、電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから
+		// 実行する。
 		_ = syncDir(p.old)
+		_ = syncDir(p.plugins)
 		return record, false, nil
 	case exists(p.oldDir):
 		// 前の uninstall が、フォルダを移動した後で停止した。標識が無ければ、install が差し替えの

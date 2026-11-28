@@ -16,6 +16,10 @@ type syncLog struct {
 	mu    sync.Mutex
 	files map[string]bool
 	dirs  map[string]bool
+	// full は、装置のキャッシュごと書き出す syncFile を呼んだファイルを呼んだ順に、entries は syncEntry を
+	// 呼んだファイルを呼んだ順に並べる。
+	full    []string
+	entries []string
 }
 
 func (l *syncLog) file(path string) bool {
@@ -39,19 +43,20 @@ func recordSyncs(t *testing.T, fail func(path string) error) *syncLog {
 		fail = func(string) error { return nil }
 	}
 	originalFile, originalEntry, originalDir := syncFile, syncEntry, syncDir
-	logFile := func(original func(*os.File) error) func(*os.File) error {
+	logFile := func(original func(*os.File) error, order *[]string) func(*os.File) error {
 		return func(file *os.File) error {
 			if err := fail(file.Name()); err != nil {
 				return err
 			}
 			log.mu.Lock()
 			log.files[file.Name()] = true
+			*order = append(*order, file.Name())
 			log.mu.Unlock()
 			return original(file)
 		}
 	}
-	swap(t, &syncFile, logFile(originalFile))
-	swap(t, &syncEntry, logFile(originalEntry))
+	swap(t, &syncFile, logFile(originalFile, &log.full))
+	swap(t, &syncEntry, logFile(originalEntry, &log.entries))
 	swap(t, &syncDir, func(dir string) error {
 		if err := fail(dir); err != nil {
 			return err
@@ -150,6 +155,12 @@ func TestInstallSyncsTheStagingBeforeTheSwap(t *testing.T) {
 	if !checked {
 		t.Fatal("the swap was not reached")
 	}
+	// 展開したファイルを syncEntry した後に、記録を syncFile（mac は F_FULLFSYNC）する（装置のキャッシュからの
+	// 書き出しを、記録の Sync が一括して行う。durable.go）。
+	if len(log.entries) == 0 || len(log.full) == 0 ||
+		!strings.HasPrefix(filepath.Base(log.full[len(log.full)-1]), RecordFile+".new-") {
+		t.Fatalf("entries %v, full %v", log.entries, log.full)
+	}
 	if !log.dir(h.plugins) {
 		t.Error("the folder of plug-ins is not synced after the swap")
 	}
@@ -179,7 +190,7 @@ func TestInstallCannotSyncTheStaging(t *testing.T) {
 	}
 }
 
-// uninstall は、印を書いて <Work>/old を Sync してから、プラグインのフォルダを移す。
+// uninstall は、標識を書き込んで <Work>/old を Sync してから、プラグインのフォルダを移動する。
 func TestUninstallSyncsTheMarkerBeforeMoving(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -203,7 +214,7 @@ func TestUninstallSyncsTheMarkerBeforeMoving(t *testing.T) {
 	}
 }
 
-// 印を書いた後で <Work>/old を Sync できなければ、印を消して、何も変えずに失敗にする。
+// 標識を書き込んだ後で <Work>/old を Sync できなければ、標識を削除して、何も変更せずに失敗とする。
 func TestUninstallCannotSyncTheMarker(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -248,8 +259,8 @@ func TestSyncHelpersReportErrors(t *testing.T) {
 	}
 }
 
-// mkdirAllSynced は、作った段の親のディレクトリを全て Sync する（作った直後のフォルダへ移したものが、電源が
-// 落ちた後にフォルダごと失われないように）。既にあれば Sync しない。作れない・Sync できなければ、その誤りを返す。
+// mkdirAllSynced は、作成した段の親のディレクトリを全て Sync する（作成した直後のフォルダへ移動したものが、電源断の
+// 後にフォルダごと失われないように）。既に存在すれば Sync しない。作成できなければ、その誤りを返す。
 func TestMkdirAllSyncedSyncsTheParentsOfWhatItMakes(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "a", "b", "c")
@@ -272,9 +283,13 @@ func TestMkdirAllSyncedSyncsTheParentsOfWhatItMakes(t *testing.T) {
 	if len(again.dirs) != 0 {
 		t.Errorf("synced %v for a folder that was already there", again.dirs)
 	}
+	// 親の Sync に失敗しても、作成は完了しているため成功とする（mkdirAll のみで成功していた場面を失敗にしない）。
 	recordSyncs(t, func(string) error { return errInjected })
-	if err := mkdirAllSynced(filepath.Join(dir, "d"), 0o700); !errors.Is(err, errInjected) {
+	if err := mkdirAllSynced(filepath.Join(dir, "d"), 0o700); err != nil {
 		t.Errorf("sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "d")); err != nil {
+		t.Error(err)
 	}
 	failMkdirAll(t, filepath.Join(dir, "e"))
 	if err := mkdirAllSynced(filepath.Join(dir, "e"), 0o700); !errors.Is(err, errInjected) {

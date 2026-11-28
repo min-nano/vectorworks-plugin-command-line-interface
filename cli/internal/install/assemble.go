@@ -93,8 +93,8 @@ func replaceFile(path string, data []byte) error {
 		_ = removeFile(temp)
 		return err
 	}
-	// 置き換えたことも残す（親のディレクトリを Sync しないと、電源が落ちたときに前の記録へ戻りうる）。できなくても
-	// 置き換えは済んでいて、戻っても前の記録は読めるので、誤りは見ない。
+	// 置換したことも残す（親のディレクトリを Sync しなければ、電源断の後に前の記録へ戻りうる）。失敗しても置換は
+	// 完了しており、前の記録へ戻っても読み取れるため、誤りは無視する。
 	_ = syncDir(filepath.Dir(path))
 	return nil
 }
@@ -207,7 +207,7 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 	if err := writeRecord(p.stageDir, record); err != nil {
 		return nil, err
 	}
-	// 付け替えの前に、展開した項目を全て残す（電源が落ちた後に、ファイルの欠けた版が <Plug-Ins> に現れないように）。
+	// 置換の前に、展開した項目を全て残す（電源断の後に、ファイルの欠けた版が <Plug-Ins> に現れないように）。
 	if err := syncTree(p.stageDir); err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func writeEntry(file *zip.File, path string) error {
 		return fmt.Errorf("the entry %q: %w", file.Name, err)
 	}
 	_, err = io.Copy(out, in)
-	// 付け替えで公開する前にデータを書き終える（durable.go）。
+	// 置換で公開する前にデータの書き出しを完了する（durable.go）。
 	if err == nil {
 		err = syncEntry(out)
 	}

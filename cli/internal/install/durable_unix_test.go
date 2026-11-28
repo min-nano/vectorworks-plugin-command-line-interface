@@ -17,6 +17,7 @@ func TestUnsupportedDirectorySync(t *testing.T) {
 	}{
 		{syscall.EINVAL, true},
 		{syscall.ENOTSUP, true},
+		{syscall.EOPNOTSUPP, true},
 		{&fs.PathError{Op: "sync", Path: "/x", Err: syscall.EINVAL}, true},
 		{syscall.EIO, false},
 	} {
