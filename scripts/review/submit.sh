@@ -14,7 +14,8 @@
 #
 #   scripts/review/submit.sh APPROVE "<本文>"
 #
-# 終了コード: 0 出せた、1 出せなかった（4xx）、2 5xx・接続の失敗が継続して出せなかった
+# 終了コード: 0 出せた、1 出せなかった（レート制限以外の 4xx）、2 5xx・接続の失敗・レート制限が継続して
+# 出せなかった
 set -euo pipefail
 
 event="${1:?usage: scripts/review/submit.sh APPROVE|REQUEST_CHANGES <body>}"
@@ -58,13 +59,18 @@ while true; do
 	echo "$err" >&2
 	# gh は、本文が JSON ならば「gh: <message> (HTTP 422)」、そうでなければ（ロードバランサの HTML
 	# など）「gh: HTTP 502」と出力する。4xx（権限が無い・内容が不正）は出し直しても変化しないため直ちに
-	# 失敗とし、それ以外（5xx と、HTTP の状態の無い接続の失敗）は出し直す。
-	if grep -qE 'HTTP 4[0-9]{2}' <<<"$err"; then
+	# 失敗とし、それ以外（5xx と、HTTP の状態の無い接続の失敗）は出し直す。但し、レート制限（429 と、
+	# rate limit を示す 403）は一時的なものであるため、長い間隔（RATE_LIMIT_DELAY）を空けて出し直す
+	# （多数のコメントを続けて投稿した直後に、二次的なレート制限に達することがあるため）。
+	wait="$delay"
+	if grep -qE 'HTTP 429' <<<"$err" || grep -qiE 'rate limit' <<<"$err"; then
+		wait="${RATE_LIMIT_DELAY:-60}"
+	elif grep -qE 'HTTP 4[0-9]{2}' <<<"$err"; then
 		exit 1
 	fi
 	# 5xx であっても作成されていることがあるため、出し直す前（最後の 1 回の後も）に確認する。一覧への
 	# 反映を待機するため、間隔を空けてから確認する。
-	sleep "$delay"
+	sleep "$wait"
 	posted=0
 	already_posted || posted=$?
 	# 0・1 以外（一覧を取得できない・JSON として読み取れない）は、確認できなかったものとする。
@@ -80,9 +86,9 @@ while true; do
 		;;
 	esac
 	if [ "$attempt" -ge "$retries" ]; then
-		echo "the API kept returning 5xx after ${retries} retries" >&2
+		echo "the API kept failing (5xx, connection or rate limit) after ${retries} retries" >&2
 		exit 2
 	fi
 	attempt=$((attempt + 1))
-	echo "the API returned 5xx; retrying (${attempt}/${retries})" >&2
+	echo "the API failed (5xx, connection or rate limit); retrying (${attempt}/${retries})" >&2
 done

@@ -36,8 +36,9 @@ echo "plugin: ${url%.git}/tree/${sha}/${PLUGIN_PATH}" >&2
 plugin="$dest/$PLUGIN_PATH"
 for file in "${REQUIRED[@]}"; do
 	if [ ! -f "$plugin/$file" ]; then
+		# 標準出力は呼び出し元が取り出し先として受け取るため、標準エラーに出力する。
 		echo "::error::${PLUGIN_PATH}/${file} of the code-review plugin is missing at ${sha} of ${url}." \
-			"The plugin may have moved; fix the source or commit of ${SUBMODULE}, or PLUGIN_PATH of this script."
+			"The plugin may have moved; fix the source or commit of ${SUBMODULE}, or PLUGIN_PATH of this script." >&2
 		exit 1
 	fi
 done

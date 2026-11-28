@@ -93,7 +93,7 @@ while true; do
 		jq -s -r --argjson self "$workflow_id" --argjson exclude "$exclude" --arg branch "$branch" \
 			'[.[].workflow_runs[]
 				| select(.workflow_id != $self and .head_branch == $branch
-					and (.path | split("@")[0] | IN($exclude[]) | not))]
+					and ((.path // "") | split("@")[0] | IN($exclude[]) | not))]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
 			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"; then
 		retry_later

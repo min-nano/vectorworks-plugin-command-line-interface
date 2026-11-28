@@ -83,7 +83,7 @@ submit() {
 	fi
 	scripts/review/submit.sh "$1" "$2" || status=$?
 	if [ "$status" -eq 2 ]; then
-		echo "::error::could not submit the verdict ($1): the GitHub API kept returning 5xx. Re-run this job later."
+		echo "::error::could not submit the verdict ($1): the GitHub API kept failing (5xx, connection or rate limit). Re-run this job later."
 	fi
 	return "$status"
 }
@@ -97,7 +97,7 @@ approve() {
 		return 0
 	fi
 	if [ "$status" -eq 1 ]; then
-		echo "::error::could not approve. Check that \"Allow GitHub Actions to create and approve pull requests\" is enabled in Settings > Actions > General (docs/review.md)."
+		echo "::error::could not approve (see the error from the GitHub API above). If it says that GitHub Actions is not permitted to approve, enable \"Allow GitHub Actions to create and approve pull requests\" in Settings > Actions > General (docs/review.md)."
 	fi
 	if [ "$status" -ne 0 ]; then
 		exit 1

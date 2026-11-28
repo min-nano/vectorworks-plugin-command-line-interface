@@ -292,7 +292,8 @@ jobs:
           name: review-results-${{ github.run_attempt }}
           path: ${{ runner.temp }}/review-results/results.json
           if-no-files-found: ignore
-          retention-days: 1
+          # verdict ジョブのみを後日に再実行できるよう、7 日間保持する。
+          retention-days: 7
 
   verdict:
     # review ジョブの成否に関わらず実行する（失敗した場合も判定を出す）。利用者が実行を取り消した場合は
