@@ -298,7 +298,7 @@ func TestUninstallKeepsAMarkerItDidNotCreate(t *testing.T) {
 	}
 }
 
-// 作成した標識を Sync できず、削除もできなければ、その場所を示して失敗とする。
+// 作成した標識を Sync できず、削除もできなければ、その場所を示して失敗とする（名前の変更に失敗した場合も同じ関数）。
 func TestUninstallSaysWhenTheMarkerIsLeft(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -316,7 +316,7 @@ func TestUninstallSaysWhenTheMarkerIsLeft(t *testing.T) {
 		return nil
 	})
 	_, err := Uninstall(h.options(), "cli")
-	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "it is left") {
+	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), marker+" is left") {
 		t.Fatal(err)
 	}
 }

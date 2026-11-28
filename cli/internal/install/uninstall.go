@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -143,23 +144,25 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// 続きから実行できる。<Work>/old の Sync は最善の努力で、電源断の後に移動したことのみが残りにくいように。
 		// durable.go）。
 		// 失敗した場合に削除してよいのは、自身が作成した標識のみ（以前の回のものは削除しない。削除処理の制約）。
-		created := !exists(p.marker)
-		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			// 書き込みか Sync に失敗した標識を残さない（次の uninstall が、中断した uninstall と誤認しないように）。
-			left := created && removeFile(p.marker) != nil && exists(p.marker)
-			if left {
-				return nil, false, fmt.Errorf("cannot write %s (%w), and it is left; nothing else is removed. "+
-					"Delete it, then run %s again", p.marker, err, uninstallCommand(name))
+		// 存在しないと確認できた場合のみ、自身が作成したとみなす（Lstat の他の誤りでは、存在するものとして扱う）。
+		_, statErr := os.Lstat(p.marker)
+		created := errors.Is(statErr, fs.ErrNotExist)
+		// 書き込みか名前の変更に失敗した標識を残さない（次の uninstall が、中断した uninstall と誤認しないように）。
+		// 削除できなければ、その場所を示す。
+		leftMarker := func(err error) error {
+			if created && removeFile(p.marker) != nil && exists(p.marker) {
+				return fmt.Errorf("%w; %s is left, delete it before running %s again", err, p.marker,
+					uninstallCommand(name))
 			}
-			return nil, false, fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again", p.marker, err,
-				uninstallCommand(name))
+			return err
+		}
+		if err := writeFile(p.marker, nil, 0o600); err != nil {
+			return nil, false, leftMarker(fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again",
+				p.marker, err, uninstallCommand(name)))
 		}
 		syncMoves(p.old)
 		if err := rename(p.dest, p.oldDir); err != nil {
-			if created {
-				_ = removeFile(p.marker)
-			}
-			return nil, false, renameError(p.dest, err, uninstallCommand(name))
+			return nil, false, leftMarker(renameError(p.dest, err, uninstallCommand(name)))
 		}
 		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（最善の努力。install の置換の後と同じく、
 		// 移動先を先に Sync する）。電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから実行する。
