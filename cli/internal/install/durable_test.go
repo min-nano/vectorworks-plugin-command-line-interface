@@ -411,3 +411,29 @@ func TestDiscardSyncsBeforeDeleting(t *testing.T) {
 		t.Fatalf("stderr %q", stderr.String())
 	}
 }
+
+// 構築の場所に残ったもの（前の版を移動した後に Sync できなかったもの）は、Sync してから削除する。Sync できなければ
+// 削除せずに、install は何も変更せずに失敗とする。
+func TestRemoveStagingSyncsBeforeDeleting(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	leftover := filepath.Join(h.work, "staging", "cli")
+	if err := os.MkdirAll(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recordSyncs(t, func(path string) error {
+		if path == filepath.Join(h.work, "staging") {
+			return errInjected
+		}
+		return nil
+	})
+	before := snapshot(t, h.plugins)
+	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) {
+		t.Fatal(err)
+	}
+	sameSnapshot(t, before, snapshot(t, h.plugins))
+	if !exists(leftover) {
+		t.Error("deleted the leftover before syncing")
+	}
+}

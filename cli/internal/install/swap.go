@@ -57,6 +57,8 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 			_ = removeStaging(p)
 			return nil, fmt.Errorf("%w%s", renameError(p.dest, err, again), note)
 		}
+		// 1 つ目の移動を、2 つ目の移動で新しい版を公開する前に残す（durable.go）。
+		syncMoves(p.old, p.plugins)
 	}
 	if err := mkdirAllSynced(p.plugins, 0o755); err != nil {
 		return nil, undoSwap(p, hadOld, moved, err)
@@ -191,6 +193,19 @@ func undoHook(p places, hadOld bool, moved *movedCLI, again string, cause error)
 
 // removeStaging は構築の場所（<Work>/staging/<name>/ と <name>.zip）を削除する。
 func removeStaging(p places) error {
+	// 削除を始める前に、構築の場所へ移動したもの（discard が移動した前の版）の移動を残す（移動が永続化される前に記録が
+	// 削除され、電源断の後に記録の無い半分のフォルダが old に戻らないように。durable.go）。Sync できなければ削除せずに
+	// その誤りを返す。
+	if exists(p.stageDir) {
+		for _, dir := range []string{p.staging, p.old} {
+			if !exists(dir) {
+				continue
+			}
+			if err := syncDir(dir); err != nil {
+				return err
+			}
+		}
+	}
 	if err := removeAll(p.stageDir); err != nil {
 		return err
 	}
@@ -267,17 +282,9 @@ func (o *Options) discard(p places, name, command string) error {
 	if err := rename(p.oldDir, p.stageDir); err != nil {
 		return renameError(p.oldDir, err, command)
 	}
-	// 削除を始める前に、移動したことを残す（移動が永続化される前に記録が削除され、電源断の後に記録の無い半分の
-	// フォルダが old に戻らないように。durable.go）。Sync できなければ削除せずに残す（構築の場所に残ったものは、次の
-	// install・uninstall が削除する）。
-	err := syncDir(p.staging)
-	if err == nil {
-		err = syncDir(p.old)
-	}
-	if err == nil {
-		err = removeAll(p.stageDir)
-	}
-	if err != nil {
+	// 削除を始める前に、removeStaging が移動したことを残す。Sync・削除できなければ構築の場所に残す（次の
+	// install・uninstall が、Sync してから削除する）。
+	if err := removeStaging(p); err != nil {
 		fmt.Fprintf(o.stderr(), edition.Command+": %s cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
 			p.stageDir, err, name)
 	}
