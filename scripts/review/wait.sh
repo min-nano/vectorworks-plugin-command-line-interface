@@ -59,7 +59,11 @@ check_head() {
 	fi
 }
 
-workflow_id="$(gh api "repos/$repo/actions/runs/$run_id" --jq .workflow_id)"
+# このワークフローの ID（対象から除く）。一時的な失敗では停止せず、取得し直す。
+until workflow_id="$(gh api "repos/$repo/actions/runs/$run_id" --jq .workflow_id)"; do
+	echo "::warning::could not get the workflow of this run; retrying in ${interval}s"
+	sleep "$interval"
+done
 started="$(date +%s)"
 
 # GitHub の API の一時的な失敗では停止せず、次の間隔で取得し直す（最長 90 分の待機の間の 1 回の失敗で、

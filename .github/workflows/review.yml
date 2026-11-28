@@ -321,11 +321,12 @@ jobs:
         run: scripts/review/verdict.sh
 
   verdict:
-    # review ジョブの成否に関わらず実行する（失敗した場合も判定を出す）。対象の PR は review ジョブと
+    # review ジョブの成否に関わらず実行する（失敗した場合も判定を出す）。利用者が実行を取り消した場合は
+    # 実行しない（意図して止めた実行に「終了しなかった」の判定を出さないため）。対象の PR は review ジョブと
     # 同じ。判定の規則は scripts/review/verdict.sh の注釈。
     needs: review
     if: >-
-      always() &&
+      !cancelled() &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository

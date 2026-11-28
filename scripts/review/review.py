@@ -78,8 +78,11 @@ BOT = "github-actions[bot]"
 FINDING_TAG = "<!-- claude-review-finding -->"
 # 「未修正」として再掲したコメントに含める標識（rereview_prompt の指示）。
 REPOST_TAG = "<!-- claude-review-repost -->"
-# 本文の URL（再掲が示す元の指摘）。末尾の句読点・括弧は含めない。
-URL = re.compile(r"https://[^\s<>()\[\]`'\"]+[^\s<>()\[\]`'\".,;:!?]")
+# 本文のコメントの URL（再掲が示す元の指摘）。GitHub のコメントの URL の形式（末尾が #discussion_r<数字>・
+# #issuecomment-<数字>）に限る（前後の Markdown の強調・句読点を URL に含めないため）。
+URL = re.compile(
+	r"https://github\.com/[^\s#<>()\[\]`'\"*]+#(?:discussion_r|issuecomment-)[0-9]+(?![0-9])"
+)
 # OIDC トークンの寿命（約 5 分）より短くする。
 TOKEN_REFRESH_SECONDS = 240
 # 取得し直しに失敗した場合の再試行の間隔。前回のトークンは約 1 分で失効するため、短くする。

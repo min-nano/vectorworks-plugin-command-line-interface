@@ -14,7 +14,7 @@
 #
 #   scripts/review/submit.sh APPROVE "<本文>"
 #
-# 終了コード: 0 出せた、1 出せなかった（4xx など）、2 5xx が継続して出せなかった
+# 終了コード: 0 出せた、1 出せなかった（4xx）、2 5xx・接続の失敗が継続して出せなかった
 set -euo pipefail
 
 event="${1:?usage: scripts/review/submit.sh APPROVE|REQUEST_CHANGES <body>}"
@@ -56,9 +56,10 @@ while true; do
 		exit 0
 	fi
 	echo "$err" >&2
-	# gh は、本文が JSON ならば「gh: <message> (HTTP 502)」、そうでなければ（ロードバランサの HTML
-	# など）「gh: HTTP 502」と出力する。いずれも検出する。
-	if ! grep -qE 'HTTP 5[0-9]{2}' <<<"$err"; then
+	# gh は、本文が JSON ならば「gh: <message> (HTTP 422)」、そうでなければ（ロードバランサの HTML
+	# など）「gh: HTTP 502」と出力する。4xx（権限が無い・内容が不正）は出し直しても変化しないため直ちに
+	# 失敗とし、それ以外（5xx と、HTTP の状態の無い接続の失敗）は出し直す。
+	if grep -qE 'HTTP 4[0-9]{2}' <<<"$err"; then
 		exit 1
 	fi
 	# 5xx であっても作成されていることがあるため、出し直す前（最後の 1 回の後も）に確認する。一覧への
