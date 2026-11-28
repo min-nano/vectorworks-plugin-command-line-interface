@@ -18,10 +18,10 @@ import (
 // syncFile・syncEntry・syncDir は、テストが差し替えて、呼び出される順序を検証する（電源断は再現できないため）。
 //
 // mac の File.Sync（F_FULLFSYNC）は装置のキャッシュごと書き出すため重い。展開したファイル（数が多い）は
-// syncEntry（mac は fsync のみ）とし、装置のキャッシュからの書き出しは、展開の後に書き込む記録の F_FULLFSYNC
-// （syncFile。失敗すれば構築は失敗する）が一括して行う。F_FULLFSYNC は、それ以前に fsync したファイルのデータも
-// 装置のキャッシュから書き出すため、置換の前に、展開した全てのファイルのデータが永続化される（ディレクトリの
-// Sync の成否には依存しない）。
+// syncEntry（mac は fsync のみ）とし、装置のキャッシュからの書き出しは、その後の記録の Sync（syncFile）と
+// ディレクトリの Sync（syncDir。いずれも F_FULLFSYNC）が一括して行う。F_FULLFSYNC は、それ以前に fsync した
+// ファイルのデータも装置のキャッシュから書き出すため、置換の前に、展開した全てのファイルのデータと項目が
+// 永続化される。
 var (
 	syncFile  = (*os.File).Sync
 	syncEntry = fsyncEntry

@@ -64,11 +64,13 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 	if err := rename(p.stageDir, p.dest); err != nil {
 		return nil, undoSwap(p, hadOld, moved, err)
 	}
-	// 置換したことを、フックが外部のもの（PATH など）を変更する前に残す（durable.go）。移動先（<Work>/old）を先に
-	// Sync する（移動元から消えたことのみが残らないように）。失敗しても置換は完了しており、巻き戻す理由にならない
-	// ため、誤りは無視する（電源断で置換の前に戻っても、次の install が old から続行する）。
+	// 置換したことを、フックが外部のもの（PATH など）を変更する前に残す（durable.go）。2 つの移動（<Plug-Ins> から
+	// <Work>/old へ、<Work>/staging から <Plug-Ins> へ）の移動先を、移動元より先に Sync する（移動元から消えたこと
+	// のみが残らないように）。失敗しても置換は完了しており、巻き戻す理由にならないため、誤りは無視する（電源断で
+	// 置換の前に戻っても、次の install が old から続行する）。
 	_ = syncDir(p.old)
 	_ = syncDir(p.plugins)
+	_ = syncDir(p.staging)
 
 	hook, err := o.runHook("install", record.Hooks.Install, hookEnv{
 		name: name, tag: tag, previous: previous, target: o.Target, pluginDir: p.dest, installDir: p.dest,

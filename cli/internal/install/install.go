@@ -220,13 +220,12 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// いずれの経路でも先に削除する（残置すると、この後の install が差し替えの途中で停止した場合に、
 	// 次の uninstall がそれを中断した uninstall とみなし、唯一残存した old/<name>/ を削除する）。
 	// 削除した後、差し替えの前に <Work>/old を Sync する（電源断の後に、削除した標識が差し替えの途中の状態と
-	// 共に戻らないように。durable.go）。前回が削除した後に Sync できずに止まった場合も Sync するよう、標識の有無に
-	// よらず、<Work>/old が存在すれば Sync する。Sync できなければ、他は何も変更せずに失敗とする。
-	if installed != nil {
-		_ = removeFile(p.marker)
-	}
+	// 共に戻らないように。durable.go）。前回が削除した後に Sync できずに停止した場合にも備え、標識の有無によらず、
+	// <Work>/old が存在すれば Sync する。この回が標識を削除した場合のみ、Sync できなければ他は何も変更せずに失敗と
+	// する（標識が無ければ、Sync の失敗で以前は成功していた install を失敗にしない）。
+	removed := installed != nil && removeFile(p.marker) == nil
 	if installed != nil && exists(p.old) {
-		if err := syncDir(p.old); err != nil {
+		if err := syncDir(p.old); err != nil && removed {
 			return nil, fmt.Errorf("cannot sync %s (%w); nothing else is changed (%s, left by an earlier uninstall, "+
 				"may be deleted), run %s again", p.old, err, p.marker, installCommand(name, result.Tag))
 		}

@@ -140,7 +140,8 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// 標識を書き込んで <Work>/old を Sync してからフォルダを移動する（移動した後で停止しても、次の uninstall が
 		// 続きから実行できる。電源が落ちても、移動したことのみが残って標識が失われることのないように。durable.go）。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			return nil, false, err
+			return nil, false, fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again", p.marker, err,
+				uninstallCommand(name))
 		}
 		if err := syncDir(p.old); err != nil {
 			_ = removeFile(p.marker)
