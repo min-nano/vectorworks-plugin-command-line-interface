@@ -168,8 +168,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # PR が閉じられた場合の後処理。テストではない（wait.sh の注釈）。
-          EXCLUDE: .github/workflows/cleanup-dev-release.yml
+          # テストではないもの（wait.sh の注釈）。PR が閉じられた場合の後処理と、下書きの PR の Approve の
+          # 取り下げ。
+          EXCLUDE: .github/workflows/cleanup-dev-release.yml .github/workflows/review-draft.yml
         run: scripts/review/wait.sh
       - name: Find the previous verdict
         id: before
@@ -334,6 +335,7 @@ jobs:
         id: now
         run: scripts/review/status.sh
       - name: Post the review and submit the verdict
+        id: post
         env:
           MODE: ${{ needs.review.outputs.mode }}
           CHECKS: ${{ needs.review.outputs.checks }}
@@ -344,3 +346,14 @@ jobs:
           STATE: ${{ steps.now.outputs.state }}
           LATEST_STATE: ${{ steps.now.outputs.latest_state }}
         run: scripts/review/verdict.sh
+      - name: Request changes when the verdict could not be decided
+        # 判定の状況の取得（status.sh）や verdict.sh が、GitHub の API の失敗などで判定を決定せずに停止した
+        # 場合は、標識の無い Request changes を出す（以前の Approve を残したまま、判定の無い状態としない）。
+        # verdict.sh が判定を決定して失敗とした場合（decided が true）は出さない。
+        if: failure() && steps.post.outputs.decided != 'true'
+        run: |
+          scripts/review/submit.sh REQUEST_CHANGES \
+            "The verdict for ${HEAD_SHA} could not be decided because of an error, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow." ||
+            echo "::error::could not submit the Request changes either"
+          echo "::error::the verdict could not be decided; check the log and re-run the workflow"
+          exit 1

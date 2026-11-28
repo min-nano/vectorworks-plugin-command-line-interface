@@ -11,7 +11,8 @@
 #     CHECKS が failed・timeout    以前の判定が Approve であれば、標識の無い Request changes で取り下げる
 #                                  （確認していない commit に Approve を残さない）。timeout は失敗とする
 #     それ以外（moved・判定済み）  何もしない
-#   MODE が review・rereview
+#   MODE が review・rereview（実行の間に下書きへ戻された・閉じられた PR には何も出さない。下書きの
+#   Approve の取り下げは review-draft.yml）
 #     最後まで終了しなかった（REVIEW_RESULT が success でない・RESULTS_FILE が無い・ok が false・
 #     コメントが 1 つも無い）      → Request changes（標識なし）・失敗とする
 #     インラインコメント（指摘）あり → Request changes
@@ -50,6 +51,16 @@ mode="${MODE:-}"
 kind=review
 [ "$mode" = rereview ] && kind=re-review
 
+# 判定まで決定して終了したか（GITHUB_OUTPUT の decided）。予期しない失敗（GitHub の API の失敗による
+# set -e での停止など）では false のまま終了し、ワークフローの後の段が標識の無い Request changes を出す
+# （以前の Approve を残したまま判定の無い状態としない）。意図して終了する箇所は finish を用いる。
+decided=false
+trap '[ -z "${GITHUB_OUTPUT:-}" ] || echo "decided=$decided" >>"$GITHUB_OUTPUT"' EXIT
+finish() {
+	decided=true
+	exit "$1"
+}
+
 # 終了コード 2 は 5xx が継続した場合（submit.sh）。設定の問題ではないため、その旨を出力する。Approve は、
 # 出す直前に PR がレビュー準備完了であることを確認し直す（コメントの投稿の間に下書きへ戻された場合に、
 # 下書きの PR に Approve を残さないため。review-draft.yml はその時点では取り下げるものが無い）。
@@ -73,6 +84,19 @@ submit() {
 	return "$status"
 }
 
+# Approve を出す。失敗した場合は原因を示し、判定を決定しなかったものとして終了する（ワークフローの後の段が、
+# 標識の無い Request changes を出す。以前の Approve を残したまま、判定の無い状態としない）。
+approve() {
+	local status=0
+	submit APPROVE "$1" || status=$?
+	if [ "$status" -eq 1 ]; then
+		echo "::error::could not approve. Check that \"Allow GitHub Actions to create and approve pull requests\" is enabled in Settings > Actions > General (docs/review.md)."
+	fi
+	if [ "$status" -ne 0 ]; then
+		exit 1
+	fi
+}
+
 # 以前の判定が Approve であれば、標識の無い Request changes で取り下げる。
 withdraw() {
 	if [ "${STATE:-}" = open ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
@@ -89,47 +113,44 @@ none)
 	timeout)
 		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run the review workflow (all jobs) when they complete."
 		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run the review workflow (all jobs) when they complete"
-		exit 1
+		finish 1
 		;;
 	esac
-	exit 0
+	finish 0
 	;;
 resubmit)
 	if [ "${STATE:-}" != open ]; then
-		exit 0
+		finish 0
 	fi
 	case "${VERDICT_STATE:-}" in
 	APPROVED)
-		submit APPROVE "$(printf '%s\n\n%s was reviewed earlier by Claude with no issues found; the verdict is submitted again.' "$marker" "$HEAD_SHA")"
+		approve "$(printf '%s\n\n%s was reviewed earlier by Claude with no issues found; the verdict is submitted again.' "$marker" "$HEAD_SHA")"
 		;;
 	*)
 		submit REQUEST_CHANGES "$(printf '%s\n\n%s was reviewed earlier by Claude with issues found; the verdict is submitted again. See the earlier comments.' "$marker" "$HEAD_SHA")"
 		;;
 	esac
-	exit 0
+	finish 0
 	;;
 draft)
 	# 待機の間にレビュー準備完了に戻された場合は取り下げない（その実行がレビューする）。
 	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
 		STATE=open withdraw "The pull request is a draft (${HEAD_SHA}); its changes are reviewed again when it is ready for review."
 	fi
-	exit 0
+	finish 0
 	;;
 review | rereview) ;;
 *)
 	withdraw "The review job of ${HEAD_SHA} failed before the review."
 	echo "::error::the review job failed before deciding what to review; check its log and re-run the workflow"
-	exit 1
+	finish 1
 	;;
 esac
 
-# 実行の間に下書きへ戻された・閉じられた PR には、コメントも判定も出さない（下書きはレビューしない）。下書きへ戻された場合は、以前の
-# Approve を取り下げる（確認していない commit に残さない）。
+# 実行の間に下書きへ戻された・閉じられた PR には、コメントも判定も出さない（下書きはレビューしない）。
+# 以前の Approve の取り下げは review-draft.yml が行う（ここでも取り下げると重複する）。
 if [ "${STATE:-}" != open ]; then
-	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
-		STATE=open withdraw "The pull request was converted to a draft during the ${kind} of ${HEAD_SHA}."
-	fi
-	exit 0
+	finish 0
 fi
 
 ok=false
@@ -205,19 +226,13 @@ if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 	submit REQUEST_CHANGES \
 		"The Claude ${kind} did not finish, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow."
 	echo "::error::the ${kind} of PR #${PR} did not finish (review job: ${REVIEW_RESULT:-}, ok: ${ok}, inline: ${inline}, summaries: ${summaries}). Requested changes; check the log and re-run the workflow."
-	exit 1
+	finish 1
 fi
 if [ "$inline" -gt 0 ]; then
 	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the inline comments.' "$marker" "$kind" "$inline")"
 elif [ "$clean" -gt 0 ] && [ "$clean" -eq "$summaries" ]; then
-	status=0
-	submit APPROVE "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")" || status=$?
-	if [ "$status" -eq 2 ]; then
-		exit 1
-	elif [ "$status" -ne 0 ]; then
-		echo "::error::could not approve. Check that \"Allow GitHub Actions to create and approve pull requests\" is enabled in Settings > Actions > General (docs/review.md)."
-		exit 1
-	fi
+	approve "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")"
 else
 	submit REQUEST_CHANGES "$(printf '%s\n\nThe summary comment of the Claude %s reports issues. Read the summary comment.' "$marker" "$kind")"
 fi
+finish 0
