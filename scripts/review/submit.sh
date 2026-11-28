@@ -37,14 +37,16 @@ REQUEST_CHANGES) state=CHANGES_REQUESTED ;;
 	;;
 esac
 
-# 同じ判定が既に付与されているか（5xx であっても作成されていた場合）。
+# 同じ判定が既に付与されているか（5xx であっても作成されていた場合）。0 付与されている、1 付与されて
+# いない、2 一覧を取得できなかった（付与されていないとみなして出し直すと、重複しうる）。
 already_posted() {
-	gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
-		jq -s -e --arg user "$reviewer" --arg sha "$HEAD_SHA" --arg state "$state" \
-			--arg body "$body" --arg since "$since" \
-			'[add[] | select(.user.login == $user and .commit_id == $sha and
-				.state == $state and .body == $body and .submitted_at >= $since)]
-			| length > 0' >/dev/null
+	local reviews
+	reviews="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100")" || return 2
+	jq -s -e --arg user "$reviewer" --arg sha "$HEAD_SHA" --arg state "$state" \
+		--arg body "$body" --arg since "$since" \
+		'[add[] | select(.user.login == $user and .commit_id == $sha and
+			.state == $state and .body == $body and .submitted_at >= $since)]
+		| length > 0' <<<"$reviews" >/dev/null
 }
 
 attempt=0
@@ -62,9 +64,14 @@ while true; do
 	# 5xx であっても作成されていることがあるため、出し直す前（最後の 1 回の後も）に確認する。一覧への
 	# 反映を待機するため、間隔を空けてから確認する。
 	sleep "$delay"
-	if already_posted; then
+	posted=0
+	already_posted || posted=$?
+	if [ "$posted" -eq 0 ]; then
 		echo "the API returned 5xx, but the verdict was posted" >&2
 		exit 0
+	elif [ "$posted" -eq 2 ]; then
+		echo "could not check whether the verdict was posted" >&2
+		exit 2
 	fi
 	if [ "$attempt" -ge "$retries" ]; then
 		echo "the API kept returning 5xx after ${retries} retries" >&2

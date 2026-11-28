@@ -15,8 +15,8 @@
 #     最後まで終了しなかった（REVIEW_RESULT が success でない・RESULTS_FILE が無い・ok が false・
 #     コメントが 1 つも無い）      → Request changes（標識なし）・失敗とする
 #     インラインコメント（指摘）あり → Request changes
-#     全てのまとめが「No issues found」を含む → Approve
-#     「No issues found」を含まないまとめがある → Request changes（まとめを確認してもらう）
+#     全てのまとめが指摘なし（issues_found が false） → Approve
+#     指摘ありのまとめがある     → Request changes（まとめを確認してもらう）
 #   MODE が resubmit（判定済みの head の判定が、後の Request changes〈標識なし〉に置き換えられた）
 #                                  VERDICT_STATE（記録された判定）を、標識を付けて出し直す
 #   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
@@ -28,10 +28,10 @@
 # 再実行した場合は試行の番号が異なり、新しいレビューのコメントを全て投稿する）。
 #
 # インラインコメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR への
-# コメントとして投稿する（指摘を失わないため）。それと、インラインコメントの無い実行の「No issues found」の
-# 無いまとめには FINDING_TAG を付ける（次の再レビューが前回の指摘として確認する。review.py の
-# previous_findings。インラインコメントのある実行のまとめは、それらの指摘の要約であるため付けない）。RESULTS_FILE が
-# JSON として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
+# コメントとして投稿する（指摘を失わないため）。それと、インラインコメントの無い実行の指摘ありのまとめ
+# （issues_found が true）には FINDING_TAG を付ける（次の再レビューが前回の指摘として確認する。review.py
+# の previous_findings。インラインコメントのある実行のまとめは、それらの指摘の要約であるため付けない）。
+# RESULTS_FILE が JSON として読み取れない場合（書き込みの途中で停止した場合など）は、無い場合と同様に扱う。
 #
 # 本文の標識 MARKER（status.sh）が「判定まで終了した」ことを示す。終了しなかった場合と取り下げの
 # Request changes には標識を付けない（付けると次の実行が「この head まで確認した」とみなし、確認して
@@ -114,12 +114,13 @@ inline=0
 summaries=0
 clean=0
 if [ -f "${RESULTS_FILE:-}" ] &&
-	jq -e '(.ok | type) == "boolean" and (.inline | type) == "array" and (.summaries | type) == "array"' \
+	jq -e '(.ok | type) == "boolean" and (.inline | type) == "array" and (.summaries | type) == "array"
+		and all(.summaries[]; (.body | type) == "string" and (.issues_found | type) == "boolean")' \
 		"$RESULTS_FILE" >/dev/null 2>&1; then
 	[ "$(jq -r '.ok' "$RESULTS_FILE")" = true ] && ok=true
 	inline="$(jq '.inline | length' "$RESULTS_FILE")"
 	summaries="$(jq '.summaries | length' "$RESULTS_FILE")"
-	clean="$(jq '[.summaries[] | select(contains("No issues found"))] | length' "$RESULTS_FILE")"
+	clean="$(jq '[.summaries[] | select(.issues_found == false)] | length' "$RESULTS_FILE")"
 
 	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
 	# 一覧の取得に失敗した場合は停止する（空とみなして全てを重複して投稿しないため）。
@@ -155,7 +156,7 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		fi
 		jq -r --arg tag "$finding_tag" --arg item "$item" --argjson i "$i" \
 			--argjson inline "$inline" \
-			'.summaries[$i] | (if contains("No issues found") or $inline > 0 then . else "\($tag)\n\(.)" end) + "\n\n" + $item' "$RESULTS_FILE" |
+			'.summaries[$i] | (if .issues_found and $inline == 0 then "\($tag)\n\(.body)" else .body end) + "\n\n" + $item' "$RESULTS_FILE" |
 			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
 			echo "::warning::could not post a summary comment"
 	done
@@ -190,5 +191,5 @@ elif [ "$clean" -gt 0 ] && [ "$clean" -eq "$summaries" ]; then
 		exit 1
 	fi
 else
-	submit REQUEST_CHANGES "$(printf '%s\n\nThe summary comment of the Claude %s does not say "No issues found". Read the summary comment.' "$marker" "$kind")"
+	submit REQUEST_CHANGES "$(printf '%s\n\nThe summary comment of the Claude %s reports issues. Read the summary comment.' "$marker" "$kind")"
 fi

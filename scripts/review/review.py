@@ -33,7 +33,7 @@ ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN（Actions が渡す）。再レビュー�
 RESULTS_FILE には次の JSON を書き込む（途中で失敗した場合も、それまでに集めたものを書き込む）。
 
   {"ok": <最後まで終了したか>, "inline": [<インラインコメントの API の引数>, ...],
-   "summaries": [<まとめのコメントの本文>, ...]}
+   "summaries": [{"body": <まとめのコメントの本文>, "issues_found": <指摘があるか>}, ...]}
 
 手順の 1 を限定するのは、プラグインが「レビューが不要（自明な変更）」「Claude が既にコメントした PR」と
 判断すると、何も書き込まずに終了するためである。その場合は判定（Approve / Request changes）の材料が
@@ -74,7 +74,7 @@ from claude_agent_sdk import (
 MODEL = "opus"
 OIDC_AUDIENCE = "https://api.anthropic.com"
 BOT = "github-actions[bot]"
-# verdict.sh が、インラインコメントにできなかった指摘と「No issues found」の無いまとめに付ける標識。
+# verdict.sh が、インラインコメントにできなかった指摘と指摘ありのまとめに付ける標識。
 FINDING_TAG = "<!-- claude-review-finding -->"
 # 「未修正」として再掲したコメントに含める標識（rereview_prompt の指示）。
 REPOST_TAG = "<!-- claude-review-repost -->"
@@ -111,7 +111,7 @@ OIDC_REQUEST_TOKEN = required("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 
 # 集めたコメント（RESULTS_FILE に書き込む）。
 inline_comments: list[dict[str, Any]] = []
-summary_comments: list[str] = []
+summary_comments: list[dict[str, Any]] = []
 # 集めた本文から除去するトークン（取得した OIDC トークンも加える）。
 secrets: set[str] = {GITHUB_TOKEN, OIDC_REQUEST_TOKEN}
 
@@ -244,6 +244,20 @@ INLINE_COMMENT_SCHEMA = {
 }
 
 
+def relative_path(path: Any) -> bool:
+	"""リポジトリの中の相対パスか（/ で始まらず、.. の要素と制御文字を含まない）。
+
+	ファイルの名前に用いる文字（日本語・括弧など）は制限しない。
+	"""
+	return (
+		isinstance(path, str)
+		and path != ""
+		and not path.startswith("/")
+		and ".." not in path.split("/")
+		and all(ch.isprintable() for ch in path)
+	)
+
+
 def text_result(text: str, is_error: bool = False) -> dict[str, Any]:
 	result: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
 	if is_error:
@@ -273,7 +287,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 		return text_result(
 			"Error creating inline comment: 'side' must be LEFT or RIGHT", is_error=True
 		)
-	if not isinstance(args.get("path"), str) or not GIT_PATH.match(args["path"]):
+	if not relative_path(args.get("path")):
 		return text_result("Error creating inline comment: invalid 'path'", is_error=True)
 	params: dict[str, Any] = {
 		"body": args["body"],
@@ -305,14 +319,27 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	"Post the summary comment of the review on the pull request (instead of `gh pr comment`)",
 	{
 		"type": "object",
-		"properties": {"body": {"type": "string", "description": "The comment text (markdown)"}},
-		"required": ["body"],
+		"properties": {
+			"body": {"type": "string", "description": "The comment text (markdown)"},
+			"issues_found": {
+				"type": "boolean",
+				"description": (
+					"true if the review found any issue (including ones posted as inline comments), "
+					"false only if it found no issues at all"
+				),
+			},
+		},
+		"required": ["body", "issues_found"],
 	},
 )
 async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
-	if not isinstance(args.get("body"), str):
-		return text_result("Error: 'body' must be a string", is_error=True)
-	summary_comments.append(args["body"])
+	# 指摘の有無は本文の文言ではなく issues_found で受け取る（「No issues found in X, but ...」のような
+	# 本文を指摘なしと誤認しないため）。
+	if not isinstance(args.get("body"), str) or not isinstance(args.get("issues_found"), bool):
+		return text_result(
+			"Error: 'body' must be a string and 'issues_found' must be a boolean", is_error=True
+		)
+	summary_comments.append({"body": args["body"], "issues_found": args["issues_found"]})
 	write_results(False)
 	print("collected a summary comment", flush=True)
 	return text_result(json.dumps({"success": True}))
@@ -320,9 +347,8 @@ async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
 
 # git の revision（範囲の a..b・a:path を含む）として受け付けるもの。- で始まるもの（指定）は受け付け
 # ない（--no-index や --output で任意のファイルを読み書きさせないため）。path は -- の後に渡すため指定と
-# 解釈されないが、リポジトリの外を指さないよう、/ で始まるものと .. の要素を含むものを拒否する。
+# 解釈されないが、リポジトリの外を指さないよう relative_path で検証する。
 GIT_REVISION = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.~^/@{}:-]*\Z")
-GIT_PATH = re.compile(r"\A[A-Za-z0-9_.@+][A-Za-z0-9_./ @+-]*\Z")
 GIT_OUTPUT_LIMIT = 200_000
 
 
@@ -356,9 +382,7 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 		return text_result("Error: command must be diff, log, show or blame", is_error=True)
 	if not all(isinstance(r, str) and GIT_REVISION.match(r) for r in revisions):
 		return text_result("Error: invalid revision", is_error=True)
-	if not all(
-		isinstance(p, str) and GIT_PATH.match(p) and ".." not in p.split("/") for p in paths
-	):
+	if not all(relative_path(p) for p in paths):
 		return text_result("Error: invalid path", is_error=True)
 	command = ["git", "--no-pager", args["command"], *revisions, "--", *paths]
 	if args["command"] in ("diff", "show"):
@@ -398,7 +422,7 @@ def write_results(ok: bool) -> None:
 			{k: redact(v) if isinstance(v, str) else v for k, v in c.items()}
 			for c in inline_comments
 		],
-		"summaries": [redact(body) for body in summary_comments],
+		"summaries": [{**s, "body": redact(s["body"])} for s in summary_comments],
 	}
 	temporary = RESULTS_FILE.with_name(RESULTS_FILE.name + ".tmp")
 	temporary.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
@@ -423,12 +447,14 @@ STEP_1 = (
 	"always get one."
 )
 
-# 指摘が無かった場合のまとめのコメント（ワークフローはこれを確認して Approve する）。
+# 指摘が無かった場合のまとめのコメント（ワークフローは issues_found が false であることを確認して
+# Approve する）。
 SUMMARY = (
 	"Use `--comment` behaviour: if no issues are found, post the summary comment in exactly the "
-	'format the procedure gives (containing "## Code review" and "No issues found"). Post it with '
-	"the mcp__github_inline_comment__create_summary_comment tool instead of `gh pr comment`, which "
-	"is not available. Post inline comments with "
+	'format the procedure gives (containing "## Code review" and "No issues found"), with '
+	"issues_found set to false. If you post a summary when issues were found, set issues_found to "
+	"true. Post it with the mcp__github_inline_comment__create_summary_comment tool instead of "
+	"`gh pr comment`, which is not available. Post inline comments with "
 	"mcp__github_inline_comment__create_inline_comment."
 )
 
