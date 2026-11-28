@@ -57,7 +57,8 @@ while true; do
 			'[.[].workflow_runs[] | select(.workflow_id != $self)]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
 			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"
-	pending="$(awk -F '\t' '$2 != "completed" { print "  " $1 " (" $2 ")" }' <<<"$runs")"
+	# runs が空の場合も <<< は空の 1 行を渡すため、空の行（NF が 0）は除く。
+	pending="$(awk -F '\t' 'NF && $2 != "completed" { print "  " $1 " (" $2 ")" }' <<<"$runs")"
 	elapsed=$(($(date +%s) - started))
 
 	if [ -n "$runs" ] && [ -z "$pending" ]; then

@@ -63,9 +63,10 @@ jobs:
     # いずれの場合も、他のワークフローが全て成功してから実行する（scripts/review/wait.sh）。テストが
     # 失敗する変更をレビューしても、修正した後に再度レビューすることになるため。ワークフローを跨ぐ
     # needs は記述できないため、Actions の API で完了を待機する。失敗したものがあればレビューせずに
-    # 終了する（このジョブは成功とする）。失敗したワークフローを再実行して成功した場合は、このジョブも
-    # 再実行する（自動では再実行されない）。待機の間に push された場合（head が進んだ場合）は、
-    # レビューせずに終了する（新しい head の実行がレビューする）。
+    # 終了する（このジョブは成功とする）。この場合、以前の判定が Approve であれば、標識の無い Request
+    # changes を出して取り下げる（確認していない commit に Approve を残さない）。失敗したワーク
+    # フローを再実行して成功した場合は、このジョブも再実行する（自動では再実行されない）。待機の間に
+    # push された場合（head が進んだ場合）は、レビューせずに終了する（新しい head の実行がレビューする）。
     #
     # 再レビューでは、差分の内、PR の差分にも含まれる行のみを確認する（ベースブランチを取り込んだ分は
     # 確認しない）。前回までの指摘が修正されていなければ再度付与する。force push で前回の head が祖先
@@ -81,7 +82,9 @@ jobs:
     # されないため、WIF を使用できない）。
     #
     # PR のイベントでは PR の側のこのワークフローが実行される。すなわち、このジョブを変更する PR も、
-    # 変更した後の内容でレビューされる。
+    # 変更した後の内容でレビューされる。PR の作成者はこのワークフローとスクリプトを PR の中で書き換え
+    # られるため、この Approve は PR の内容を信頼する根拠とならない。ブランチの保護で必須の承認として
+    # 数えない（docs/review.md「安全性」）。
     #
     # 必要な設定（Claude Console の WIF・リポジトリ変数・Approve の許可）は docs/review.md「初回の設定」。
     if: >-
@@ -140,10 +143,25 @@ jobs:
         run: scripts/review/wait.sh
       - name: Find the previous verdict
         id: before
-        if: steps.checks.outputs.result == 'passed'
+        if: steps.checks.outputs.result != 'moved'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/review/status.sh
+      - name: Withdraw the previous approval
+        # 他のワークフローが成功しなかった（failed・timeout）ためにレビューしない場合、以前の判定が
+        # Approve であれば、それが確認していない commit に残り続ける（GitHub は同じレビュアーの最新の
+        # 判定を有効とする）。標識の無い Request changes を出して取り下げる。標識を付けないため、次の
+        # 実行は最後に判定まで終了した head からレビューする。
+        if: >-
+          (steps.checks.outputs.result == 'failed' || steps.checks.outputs.result == 'timeout') &&
+          steps.before.outputs.state == 'open' &&
+          steps.before.outputs.latest_state == 'APPROVED'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          scripts/review/submit.sh REQUEST_CHANGES \
+            "Other workflows did not succeed for ${HEAD_SHA}, so the previous approval is withdrawn (this is not a finding on the code). The review runs again when they succeed (re-run this job after re-running them)."
       - name: Decide what to review
         # mode は review（PR 全体）・rereview（前回の判定からの差分）・none（何もしない）。他の
         # ワークフローが成功しなかった場合と、待機の間に head が進んだ場合は none。再レビューの base は
@@ -196,11 +214,21 @@ jobs:
             echo "base=$base"
           } >> "$GITHUB_OUTPUT"
       - name: Record the start time
-        # この実行で付与されたコメントのみを数えるための基準。GitHub の側の時刻との差を見込んで
-        # 1 分前とする。
+        # この実行で付与されたコメントのみを数えるための基準（status.sh はこれより後のものを数える）。
+        # GitHub の側の時刻との差を見込んで 1 分前とするが、直前の実行の最後のコメント・レビュー
+        # （status.sh の last_activity）より前にはしない。同じ PR の実行は続けて開始されるため、1 分前
+        # のみとすると、直前の実行のコメントをこの実行のものとして数え、確認していない head を判定する。
         id: start
         if: steps.plan.outputs.mode != 'none'
-        run: echo "since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+        env:
+          LAST_ACTIVITY: ${{ steps.before.outputs.last_activity }}
+        run: |
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          # ISO 8601（UTC）の時刻は文字列として比較できる。
+          if [[ "$LAST_ACTIVITY" > "$since" ]]; then
+            since="$LAST_ACTIVITY"
+          fi
+          echo "since=$since" >> "$GITHUB_OUTPUT"
       - name: Install the Agent SDK and the plugin
         # SDK とプラグインは版を固定する（上流で置き場所が変更されると、固定していなければ次の
         # レビューから失敗するため）。SDK は推移的な依存も含めて scripts/review/requirements.txt で

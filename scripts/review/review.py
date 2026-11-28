@@ -205,7 +205,9 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 		span = f"{int(start)}-" if start else ""
 		print(f"posted an inline comment: {args['path']}:{span}{int(line)}", flush=True)
 		return text_result(json.dumps({"success": True, "html_url": result.get("html_url")}))
-	except (RuntimeError, ValueError, KeyError) as error:
+	# 接続の失敗と時間切れ（urllib は OSError の派生を送出する）も、Claude が読み取れるツールの
+	# エラーとして返す（ツールの外へ例外を伝播させない）。
+	except (RuntimeError, ValueError, KeyError, OSError) as error:
 		return text_result(f"Error creating inline comment: {error}", is_error=True)
 
 
@@ -260,7 +262,12 @@ def previous_findings() -> list[dict[str, Any]]:
 		if len(batch) < 100:
 			break
 		page += 1
-	return [c for c in comments if c["user"]["login"] == BOT and c.get("in_reply_to_id") is None]
+	# 削除されたアカウントのコメントは user が null となるため、空の辞書として扱う。
+	return [
+		c
+		for c in comments
+		if (c.get("user") or {}).get("login") == BOT and c.get("in_reply_to_id") is None
+	]
 
 
 def rereview_prompt() -> str:
