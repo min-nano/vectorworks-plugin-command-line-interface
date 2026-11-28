@@ -11,13 +11,14 @@ claude-code-action を使用しないのは、その実体が Claude Code であ
   点）のみである。他の手順と、指摘を絞り込む基準はプラグインの通りとする
 - インラインコメントのツール（mcp__github_inline_comment__create_inline_comment）。アクションの同名の
   ツールと同じ引数を受け付け、GitHub の API で付与する
-- GitHub の OIDC トークンの取得。起動時に 1 回のみ取得し、環境変数 ANTHROPIC_IDENTITY_TOKEN として
-  CLI に渡す（ファイルには書き込まない）
+- GitHub の OIDC トークンの取得。ファイル（ANTHROPIC_IDENTITY_TOKEN_FILE）に書き込んで CLI に渡し、
+  TOKEN_REFRESH_SECONDS ごとに取得し直して書き換える
 
-環境変数は起動時に確定するため、トークンを取得し直すことはできない。Anthropic のアクセストークンの
-寿命は「GitHub の OIDC トークンの残りの寿命の 2 倍」まで（OIDC トークンは約 5 分であるため、約 10 分）
-であり、それを経過すると CLI は同じ OIDC トークンで交換し直そうとして拒否される。すなわち、レビューが
-約 10 分を超えると途中で失敗する。
+Anthropic のアクセストークンの寿命は「GitHub の OIDC トークンの残りの寿命の 2 倍」まで（OIDC トークンは
+約 5 分であるため、約 10 分）であり、CLI は失効の前に OIDC トークンで交換し直す。環境変数
+（ANTHROPIC_IDENTITY_TOKEN）で渡すと途中で差し替えられず、交換し直しが拒否されて、約 10 分を超える
+レビューが失敗する。そのため、OIDC トークンの寿命より短い間隔でファイルを書き換える。ファイルは
+ワークスペースの外の、このプロセスのみが読み書きできる一時ディレクトリに配置する。
 
 認証は環境変数の WIF（ANTHROPIC_FEDERATION_RULE_ID など）に委ねる。コメントは GITHUB_TOKEN
 （github-actions[bot]）の名義で付与される。
@@ -41,6 +42,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -113,11 +115,36 @@ def github(method: str, path: str, body: Any = None) -> Any:
 # --- GitHub の OIDC トークン -----------------------------------------------------------------------
 
 
+# 取得し直すための値。起動時に読み取り、CLI に渡す前にこのプロセスの環境から除去する（main）。
+OIDC_REQUEST_URL = required("ACTIONS_ID_TOKEN_REQUEST_URL")
+OIDC_REQUEST_TOKEN = required("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+# OIDC トークンの寿命（約 5 分）より短くする。
+TOKEN_REFRESH_SECONDS = 240
+
+
 def fetch_identity_token() -> str:
-	url = required("ACTIONS_ID_TOKEN_REQUEST_URL")
-	token = required("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	audience = urllib.parse.quote(OIDC_AUDIENCE, safe="")
-	return request(f"{url}&audience={audience}", token)["value"]
+	return request(f"{OIDC_REQUEST_URL}&audience={audience}", OIDC_REQUEST_TOKEN)["value"]
+
+
+def write_identity_token(path: Path) -> None:
+	"""OIDC トークンを取得して path に書き込む。
+
+	書き込みの途中の内容を CLI が読み取らないよう、同じディレクトリの別のファイルに書き込んでから置き換える。
+	"""
+	temporary = path.with_name(path.name + ".tmp")
+	temporary.write_text(fetch_identity_token(), encoding="utf-8")
+	os.replace(temporary, path)
+
+
+async def refresh_identity_token(path: Path) -> None:
+	while True:
+		await asyncio.sleep(TOKEN_REFRESH_SECONDS)
+		try:
+			await asyncio.to_thread(write_identity_token, path)
+		# 1 回の失敗では停止しない（前回のトークンの寿命が残っており、次の回で取得し直せるため）。
+		except (RuntimeError, OSError, KeyError) as error:
+			print(f"failed to refresh the OIDC token: {error}", flush=True)
 
 
 # --- インラインコメントのツール ------------------------------------------------------------------
@@ -140,14 +167,14 @@ INLINE_COMMENT_SCHEMA = {
 		},
 		"line": {
 			"type": "number",
-			"minimum": 0,
+			"minimum": 1,
 			"description": (
 				"Line number for single-line comments, or the end line of a multi-line comment"
 			),
 		},
 		"startLine": {
 			"type": "number",
-			"minimum": 0,
+			"minimum": 1,
 			"description": "Start line for multi-line comments (use with line for the end line)",
 		},
 		"side": {
@@ -286,7 +313,9 @@ def rereview_prompt() -> str:
 			f"Review only the changes made since the previous review: "
 			f"`git diff {REVIEW_BASE} {HEAD_SHA}`. Only flag issues on lines that are part of that "
 			"diff and also part of the pull request diff (`gh pr diff`), so that changes merged in "
-			"from the base branch are not reviewed."
+			"from the base branch are not reviewed. The earlier findings in item 3 are the only "
+			"exception: check them wherever they are in the pull request diff, even on lines that "
+			"this diff does not touch."
 		)
 	else:
 		scope = (
@@ -322,14 +351,17 @@ async def main() -> int:
 	# 指示は OIDC トークンより先に組み立てる（トークンの寿命をレビューに充てる）。
 	prompt = rereview_prompt() if REREVIEW else review_prompt()
 
-	identity_token = fetch_identity_token()
+	# mkdtemp は作成したディレクトリを作成者のみが読み書きできるものとする。
+	token_file = Path(tempfile.mkdtemp(prefix="claude-review-oidc-")) / "token"
+	write_identity_token(token_file)
 	# OIDC トークンを取得するための値を、このプロセスの環境から除去する（Claude が別のトークンを
 	# 取得できないように）。Python の SDK は ClaudeAgentOptions.env を、このプロセスの環境に重ねて
-	# CLI に渡すため、env から除くだけでは除去されない。
+	# CLI に渡すため、env から除くだけでは除去されない。ANTHROPIC_IDENTITY_TOKEN は、ファイルより
+	# 優先されうるため除去する。
 	for name in (
 		"ACTIONS_ID_TOKEN_REQUEST_URL",
 		"ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-		"ANTHROPIC_IDENTITY_TOKEN_FILE",
+		"ANTHROPIC_IDENTITY_TOKEN",
 	):
 		os.environ.pop(name, None)
 
@@ -357,7 +389,7 @@ async def main() -> int:
 
 	options = ClaudeAgentOptions(
 		model=MODEL,
-		env={"ANTHROPIC_IDENTITY_TOKEN": identity_token},
+		env={"ANTHROPIC_IDENTITY_TOKEN_FILE": str(token_file)},
 		mcp_servers={
 			"github_inline_comment": create_sdk_mcp_server(
 				name="github_inline_comment",
@@ -372,6 +404,14 @@ async def main() -> int:
 		setting_sources=[],
 	)
 
+	refresher = asyncio.create_task(refresh_identity_token(token_file))
+	try:
+		return await run(prompt, options)
+	finally:
+		refresher.cancel()
+
+
+async def run(prompt: str, options: ClaudeAgentOptions) -> int:
 	ok = False
 	async for message in query(prompt=prompt, options=options):
 		if isinstance(message, AssistantMessage):

@@ -35,7 +35,9 @@
 #   state          open / draft / closed
 #   verdict        true / false（MARKER を含む判定があるか）
 #   verdict_sha    最後の判定を出した時点の PR の head（再レビューの起点）
-#   latest_state   VERDICT_AUTHOR の最新のレビューの状態（MARKER の有無を問わない。APPROVED など）
+#   latest_state   VERDICT_AUTHOR の最新の判定の状態（MARKER の有無を問わない。APPROVED・
+#                  CHANGES_REQUESTED。インラインコメントが作成する COMMENTED と、却下された DISMISSED は
+#                  GitHub が有効とする判定ではないため除く）
 #   last_activity  REVIEWER のコメントと VERDICT_AUTHOR のレビューの内、最も新しいものの時刻（次の
 #                  実行の SINCE の下限。直前の実行のコメントを、この実行のものとして数えないため）
 #   inline・summary・clean  件数
@@ -80,7 +82,8 @@ verdicts="$(printf '%s' "$verdict_shas" | grep -c . || true)"
 verdict_sha="$(printf '%s\n' "$verdict_shas" | tail -n 1)"
 
 latest_state="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
-	jq -s -r --arg user "$verdict_author" '[add[] | select(.user.login == $user)] | last | .state // ""')"
+	jq -s -r --arg user "$verdict_author" \
+		'[add[] | select(.user.login == $user and .state != "COMMENTED" and .state != "DISMISSED")] | last | .state // ""')"
 
 # ISO 8601（UTC）の時刻は文字列として比較できるため、文字列の最大値を最も新しい時刻とする。
 last_activity="$(

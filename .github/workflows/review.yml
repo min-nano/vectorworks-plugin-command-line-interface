@@ -6,7 +6,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-# 既定は plugin ジョブに必要な最小限とする。review ジョブは PR へのレビューのために pull-requests: write
+# 既定は setup ジョブに必要な最小限とする。review ジョブは PR へのレビューのために pull-requests: write
 # を、他のワークフローの状況の取得のために actions: read を、Anthropic への WIF のために
 # id-token: write を追加で持つ。
 permissions:
@@ -14,10 +14,12 @@ permissions:
 
 # Claude による PR の自動レビュー（docs/review.md）。portal リポジトリの方式を踏襲する。
 #
-#   plugin
-#       review ジョブが使用する code-review プラグインを、固定した commit から取り出せるかのみを
-#       確認する（Claude は実行しない）。Dependabot がプラグインの固定（submodule）を更新する PR では
-#       review ジョブが実行されないため、置き場所が変更された commit に更新したことをここで検出する。
+#   setup
+#       review ジョブが使用する Agent SDK（scripts/review/requirements.txt）をインストールして読み込める
+#       かと、code-review プラグインを固定した commit から取り出せるかのみを確認する（Claude は実行
+#       しない）。Dependabot が SDK やプラグインの固定（submodule）を更新する PR では review ジョブが
+#       実行されないため、解決できない版の組み合わせや、置き場所が変更された commit に更新したことを
+#       ここで検出する。
 #
 #   review
 #       レビュー準備完了の PR のみ。他のワークフロー（テスト・ビルド・整形・検査）が全て成功してから、
@@ -26,13 +28,22 @@ permissions:
 #       終了しなかった（その場合は Request changes を出してある）か、判定を出せなかったことを示し、
 #       テストの失敗を示すものではない。
 jobs:
-  plugin:
+  setup:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: scripts/review/plugin.sh "$RUNNER_TEMP/plugins"
+      - name: Install the Agent SDK
+        # review ジョブと同じ手順でインストールし、読み込めることを確認する。
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check \
+            -r scripts/review/requirements.txt
+          "$RUNNER_TEMP/venv/bin/pip" check
+          "$RUNNER_TEMP/venv/bin/python" -I -c 'import claude_agent_sdk'
+      - name: Fetch the pinned code-review plugin
+        run: scripts/review/plugin.sh "$RUNNER_TEMP/plugins"
 
   review:
     # レビューの内容は Anthropic の公式の code-review プラグイン（`/code-review:code-review`）の手順に
@@ -92,7 +103,7 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # 他のワークフローの待機（wait.sh の LIMIT。90 分）とレビュー（約 10 分まで）を含める。
+    # 他のワークフローの待機（wait.sh の LIMIT。90 分）とレビューを含める。
     timeout-minutes: 120
     # 同じ PR のレビューは 1 つずつ実行する。実行中のものは停止しない（途中で停止すると、コメントを
     # 一部のみ付与して判定の無い状態が残る）。後から来た実行は待機し、前の実行の判定より後の変更のみを
@@ -275,6 +286,19 @@ jobs:
           SINCE: ${{ steps.start.outputs.since }}
           RETRIES: '5'
         run: scripts/review/status.sh
+      - name: Request changes when the posted review could not be checked
+        # 確認の段（status.sh）が GitHub の API の失敗などで停止した場合は、件数が無いため判定の段が
+        # 実行されない。その場合も判定の無いまま（以前の Approve が残ったまま）としないよう、標識の
+        # 無い Request changes を出してジョブを失敗させる（次の実行が再度レビューする）。
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && steps.plan.outputs.mode != 'none' && steps.after.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          scripts/review/submit.sh REQUEST_CHANGES \
+            "Could not check the posted Claude review, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the job."
+          echo "::error::could not check the posted review of PR #${PR}. Requested changes; check the log and re-run this job."
+          exit 1
       - name: Submit the review verdict
         # 判定は必ず出す（実行の間に下書きへ戻された・閉じられた PR は、レビュー準備完了ではないため
         # 出さない）:
