@@ -260,7 +260,7 @@ func TestSyncHelpersReportErrors(t *testing.T) {
 }
 
 // mkdirAllSynced は、作成した段の親のディレクトリを全て Sync する（作成した直後のフォルダへ移動したものが、電源断の
-// 後にフォルダごと失われないように）。既に存在すれば Sync しない。作成できなければ、その誤りを返す。
+// 後にフォルダごと失われないように）。既に存在すれば Sync しない。作成・Sync できなければ、その誤りを返す。
 func TestMkdirAllSyncedSyncsTheParentsOfWhatItMakes(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "a", "b", "c")
@@ -283,13 +283,9 @@ func TestMkdirAllSyncedSyncsTheParentsOfWhatItMakes(t *testing.T) {
 	if len(again.dirs) != 0 {
 		t.Errorf("synced %v for a folder that was already there", again.dirs)
 	}
-	// 親の Sync に失敗しても、作成は完了しているため成功とする（mkdirAll のみで成功していた場面を失敗にしない）。
 	recordSyncs(t, func(string) error { return errInjected })
-	if err := mkdirAllSynced(filepath.Join(dir, "d"), 0o700); err != nil {
+	if err := mkdirAllSynced(filepath.Join(dir, "d"), 0o700); !errors.Is(err, errInjected) {
 		t.Errorf("sync: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "d")); err != nil {
-		t.Error(err)
 	}
 	failMkdirAll(t, filepath.Join(dir, "e"))
 	if err := mkdirAllSynced(filepath.Join(dir, "e"), 0o700); !errors.Is(err, errInjected) {
@@ -341,7 +337,7 @@ func TestInstallSyncsAfterDeletingAStaleMarker(t *testing.T) {
 		return nil
 	})
 	before := snapshot(t, h.plugins)
-	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "nothing else is changed") {
+	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "is deleted") {
 		t.Fatal(err)
 	}
 	sameSnapshot(t, before, snapshot(t, h.plugins))
@@ -391,5 +387,27 @@ func TestInstallSyncsTheOldFolderWithoutAMarker(t *testing.T) {
 	})
 	if _, err := h.install("cli", "c2"); err != nil || !swapped {
 		t.Fatal(err, swapped)
+	}
+}
+
+// discard は、前の版を構築の場所へ移動した後、移動先・移動元を Sync してから削除する。Sync できなければ削除せずに
+// 構築の場所に残し（次回が削除する）、失敗とはしない。
+func TestDiscardSyncsBeforeDeleting(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.mustInstall(release{name: "cli", tag: "c2"})
+	stage := filepath.Join(h.work, "staging")
+	recordSyncs(t, func(path string) error {
+		if path == stage {
+			return errInjected
+		}
+		return nil
+	})
+	o, stderr := h.capturing()
+	if _, err := Uninstall(o, "cli"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "cannot be deleted yet") || !exists(filepath.Join(stage, "cli")) {
+		t.Fatalf("stderr %q", stderr.String())
 	}
 }

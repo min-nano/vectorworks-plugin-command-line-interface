@@ -242,6 +242,8 @@ func (o *Options) settleOld(p places, name, again, advice string) (string, error
 	if err := rename(p.oldDir, kept); err != nil {
 		return "", renameError(p.oldDir, err, again)
 	}
+	// 移動したことを残す（durable.go）。
+	syncMoves(p.old)
 	fmt.Fprintf(o.stderr(), edition.Command+": the previous folder of %s has no valid record or module, so it is kept in %s "+
 		"(it may hold your files); delete it when it is no longer needed\n", name, kept)
 	return kept, nil
@@ -265,7 +267,17 @@ func (o *Options) discard(p places, name, command string) error {
 	if err := rename(p.oldDir, p.stageDir); err != nil {
 		return renameError(p.oldDir, err, command)
 	}
-	if err := removeAll(p.stageDir); err != nil {
+	// 削除を始める前に、移動したことを残す（移動が永続化される前に記録が削除され、電源断の後に記録の無い半分の
+	// フォルダが old に戻らないように。durable.go）。Sync できなければ削除せずに残す（構築の場所に残ったものは、次の
+	// install・uninstall が削除する）。
+	err := syncDir(p.staging)
+	if err == nil {
+		err = syncDir(p.old)
+	}
+	if err == nil {
+		err = removeAll(p.stageDir)
+	}
+	if err != nil {
 		fmt.Fprintf(o.stderr(), edition.Command+": %s cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
 			p.stageDir, err, name)
 	}

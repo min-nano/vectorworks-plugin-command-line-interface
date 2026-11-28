@@ -223,13 +223,15 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// 共に戻らないように。durable.go）。前回が削除した後に Sync できずに停止した場合にも備え、標識の有無によらず、
 	// <Work>/old が存在すれば Sync する。Sync できなければ（受け付けない場合を除く）、他は何も変更せずに失敗とする
 	// （再試行の回にも同じ検証を行う）。
-	if installed != nil {
-		_ = removeFile(p.marker)
-	}
+	removed := installed != nil && removeFile(p.marker) == nil
 	if installed != nil && exists(p.old) {
 		if err := syncDir(p.old); err != nil {
-			return nil, fmt.Errorf("cannot sync %s (%w); nothing else is changed (%s, left by an earlier uninstall, "+
-				"may be deleted), run %s again", p.old, err, p.marker, installCommand(name, result.Tag))
+			deleted := ""
+			if removed {
+				deleted = fmt.Sprintf(" except that %s, left by an earlier uninstall, is deleted", p.marker)
+			}
+			return nil, fmt.Errorf("cannot sync %s (%w); nothing is changed%s, run %s again", p.old, err, deleted,
+				installCommand(name, result.Tag))
 		}
 	}
 	if upToDate {

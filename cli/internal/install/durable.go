@@ -46,7 +46,8 @@ func writeSynced(name string, data []byte, perm fs.FileMode) error {
 
 // mkdirAllSynced は mkdirAll と同じく作成し、作成した段の項目も、親のディレクトリを Sync して残す（作成した直後の
 // フォルダへ移動したものが、電源断の後にフォルダごと失われないように。内容は、移動する側が Sync する）。
-// 親の Sync は、失敗しても続行する（作成は完了しており、mkdirAll のみで成功していた場面を失敗にしないため）。
+// 親の Sync に失敗すれば（受け付けない場合を除く）、その誤りを返す（作成した直後のフォルダへの移動が、電源断に
+// 備えられない状態で進まないように）。
 func mkdirAllSynced(path string, perm fs.FileMode) error {
 	path = filepath.Clean(path)
 	// 作成する前に、存在しない段のうち最上位を求める。存在しない以外の理由で確認できない段に達したら、そこで
@@ -62,7 +63,9 @@ func mkdirAllSynced(path string, perm fs.FileMode) error {
 		return err
 	}
 	for current := path; first != ""; current = filepath.Dir(current) {
-		_ = syncDir(filepath.Dir(current))
+		if err := syncDir(filepath.Dir(current)); err != nil {
+			return err
+		}
 		if current == first {
 			break
 		}
