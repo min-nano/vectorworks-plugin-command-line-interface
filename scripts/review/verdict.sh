@@ -15,8 +15,8 @@
 #     最後まで終了しなかった（REVIEW_RESULT が success でない・RESULTS_FILE が無い・ok が false・
 #     コメントが 1 つも無い）      → Request changes（標識なし）・失敗とする
 #     インラインコメント（指摘）あり → Request changes
-#     「No issues found」のまとめのみ → Approve
-#     まとめはあるが「No issues found」が無い → Request changes（まとめを確認してもらう）
+#     全てのまとめが「No issues found」を含む → Approve
+#     「No issues found」を含まないまとめがある → Request changes（まとめを確認してもらう）
 #   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
@@ -105,12 +105,10 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 	clean="$(jq '[.summaries[] | select(contains("No issues found"))] | length' "$RESULTS_FILE")"
 
 	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
-	posted="$(
-		{
-			gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body'
-			gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq '.[].body'
-		} | grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}\.${REVIEW_ATTEMPT:-0}-[a-z]*[0-9]* -->" || true
-	)"
+	# 一覧の取得に失敗した場合は停止する（空とみなして全てを重複して投稿しないため）。
+	bodies="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body')"
+	bodies+=$'\n'"$(gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq '.[].body')"
+	posted="$(grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}\.${REVIEW_ATTEMPT:-0}-[a-z]*[0-9]* -->" <<<"$bodies" || true)"
 	# インラインコメントを投稿する。付与できなければ、PR へのコメントとして投稿する。
 	for i in $(seq 0 $((inline - 1))); do
 		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}.${REVIEW_ATTEMPT:-0}-inline$i -->"
@@ -118,7 +116,14 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			continue
 		fi
 		comment="$(jq -c --arg item "$item" --argjson i "$i" '.inline[$i] | .body += "\n\n" + $item' "$RESULTS_FILE")"
-		if ! gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment"; then
+		if ! err="$(gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment" 2>&1)"; then
+			echo "$err" >&2
+			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
+			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
+			if ! grep -q 'HTTP 422' <<<"$err"; then
+				echo "::warning::could not post an inline comment: $err"
+				continue
+			fi
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
@@ -157,7 +162,7 @@ if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 fi
 if [ "$inline" -gt 0 ]; then
 	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the inline comments.' "$marker" "$kind" "$inline")"
-elif [ "$clean" -gt 0 ]; then
+elif [ "$clean" -gt 0 ] && [ "$clean" -eq "$summaries" ]; then
 	status=0
 	submit APPROVE "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")" || status=$?
 	if [ "$status" -eq 2 ]; then

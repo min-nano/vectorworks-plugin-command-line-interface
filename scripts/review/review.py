@@ -219,7 +219,7 @@ INLINE_COMMENT_SCHEMA = {
 		},
 		"commit_id": {
 			"type": "string",
-			"description": "Commit SHA to comment on (defaults to the reviewed head)",
+			"description": "Ignored: comments are always attached to the reviewed head",
 		},
 		"confirmed": {
 			"type": "boolean",
@@ -254,6 +254,8 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 			"Error creating inline comment: 'line' is required (the end line for multi-line comments)",
 			is_error=True,
 		)
+	if not isinstance(args.get("body"), str):
+		return text_result("Error creating inline comment: 'body' must be a string", is_error=True)
 	side = args.get("side", "RIGHT")
 	if side not in ("LEFT", "RIGHT"):
 		return text_result(
@@ -265,16 +267,19 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 		"body": args["body"],
 		"path": args["path"],
 		"side": side,
-		"commit_id": args.get("commit_id") or HEAD_SHA,
+		# 行番号は Claude が読み取る head のものであるため、常にレビューする head に付与する（commit_id の
+		# 指定は、アクションの同名のツールとの互換のために受け付けるが用いない）。
+		"commit_id": HEAD_SHA,
 		"line": int(line),
 	}
 	start = args.get("startLine")
-	if (
-		not isinstance(start, bool)
-		and isinstance(start, (int, float))
-		# 開始の行は終了の行より前とする（GitHub の API が拒否するため）。
-		and 1 <= start < line
-	):
+	if start is not None and start != line:
+		# 開始の行は終了の行より前とする（GitHub の API が拒否するため）。黙って 1 行のコメントに変えると、
+		# 範囲を置き換える suggestion が最後の行のみを置き換えるため、誤りとして返す。
+		if isinstance(start, bool) or not isinstance(start, (int, float)) or not 1 <= start < line:
+			return text_result(
+				"Error creating inline comment: 'startLine' must be less than 'line'", is_error=True
+			)
 		params.update(start_line=int(start), start_side=side)
 	inline_comments.append(params)
 	write_results(False)
@@ -293,6 +298,8 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	},
 )
 async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
+	if not isinstance(args.get("body"), str):
+		return text_result("Error: 'body' must be a string", is_error=True)
 	summary_comments.append(args["body"])
 	write_results(False)
 	print("collected a summary comment", flush=True)
@@ -517,9 +524,15 @@ def previous_findings() -> list[dict[str, Any]]:
 		for c in list_all(f"/issues/{PR_NUMBER}/comments")
 		if by_bot(c) and FINDING_TAG in (c.get("body") or "")
 	]
+	findings = inline + issue
+	# 再掲を退けた場合は、再掲が示す元の指摘も退けたものとする（GitHub が新しいスレッドを示すため、
+	# 利用者は再掲の方を解決済みにすることが多い）。
+	for c in findings:
+		if REPOST_TAG in (c.get("body") or "") and c["html_url"] in dismissed:
+			dismissed.update(f["html_url"] for f in findings if f["html_url"] in c["body"])
 	return [
 		c
-		for c in inline + issue
+		for c in findings
 		if REPOST_TAG not in (c.get("body") or "") and c["html_url"] not in dismissed
 	]
 
@@ -652,6 +665,10 @@ async def review() -> bool:
 			"Read(//proc/**)",
 			"Grep(//proc/**)",
 			"Glob(//proc/**)",
+			# /dev/fd などは /proc を指すシンボリックリンクであるため、併せて拒否する。
+			"Read(//dev/**)",
+			"Grep(//dev/**)",
+			"Glob(//dev/**)",
 			"Bash(gh pr comment:*)",
 			"Bash(git:*)",
 		],
