@@ -6,15 +6,16 @@
 # フローが成功してからレビューする。テストは複数のワークフローに分かれており、ワークフローを跨ぐ
 # needs は記述できないため、ここで Actions の API から実行の状況を取得する。
 #
-# 対象は、HEAD_SHA に対する pull_request のイベントの実行の内、このワークフロー（review.yml）以外の
-# ものである。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
+# 対象は、HEAD_SHA に対する pull_request のイベントの実行の内、このワークフロー（review.yml）と
+# EXCLUDE（空白で区切ったワークフローのパス）以外のものである。PR が閉じられた場合に実行される
+# cleanup-dev-release.yml は、テストではなく、再オープンした PR の同じ head にも残るため除く。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
 # ready_for_review では他のワークフローは起動しないため、直前の push の実行を参照する。
 #
 # 待機の間に PR の head が変化した場合は moved とする（新しい head の実行がレビューする）。実行の作成を
 # 待機するため、GRACE 秒が経過するまでは、全てが完了していても passed としない（実行が 1 つも見つから
 # ない場合も同様）。
 #
-# 環境変数: GH_TOKEN・PR・HEAD_SHA（必須）、INTERVAL（秒。既定は 30）・LIMIT（秒。既定は 5400）・
+# 環境変数: GH_TOKEN・PR・HEAD_SHA（必須）、EXCLUDE・INTERVAL（秒。既定は 30）・LIMIT（秒。既定は 5400）・
 # GRACE（秒。既定は 120）
 #
 # 結果は GITHUB_OUTPUT に result として渡す。
@@ -32,6 +33,7 @@ run_id="${GITHUB_RUN_ID:?}"
 interval="${INTERVAL:-30}"
 limit="${LIMIT:-5400}"
 grace="${GRACE:-120}"
+exclude="$(jq -cn --arg paths "${EXCLUDE:-}" '$paths | split(" ") | map(select(. != ""))')"
 
 result() {
 	echo "result=$1"
@@ -41,21 +43,26 @@ result() {
 	exit 0
 }
 
-workflow_id="$(gh api "repos/$repo/actions/runs/$run_id" --jq .workflow_id)"
-started="$(date +%s)"
-
-while true; do
+# PR の head が HEAD_SHA から変化していれば moved として終了する。
+check_head() {
 	current="$(gh api "repos/$repo/pulls/$PR" --jq .head.sha)"
 	if [ "$current" != "$HEAD_SHA" ]; then
 		echo "::notice::the head of PR #${PR} moved from ${HEAD_SHA} to ${current};" \
 			"the run for the new head reviews it"
 		result moved
 	fi
+}
+
+workflow_id="$(gh api "repos/$repo/actions/runs/$run_id" --jq .workflow_id)"
+started="$(date +%s)"
+
+while true; do
+	check_head
 
 	# ワークフローごとに最も新しい実行を 1 つずつ取り出し、名前・状態・結論を 1 行ずつ出力する。
 	runs="$(gh api --paginate "repos/$repo/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
-		jq -s -r --argjson self "$workflow_id" \
-			'[.[].workflow_runs[] | select(.workflow_id != $self)]
+		jq -s -r --argjson self "$workflow_id" --argjson exclude "$exclude" \
+			'[.[].workflow_runs[] | select(.workflow_id != $self and (.path | IN($exclude[]) | not))]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
 			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"
 	# runs が空の場合も <<< は空の 1 行を渡すため、空の行（NF が 0）は除く。
@@ -67,6 +74,9 @@ while true; do
 	if [ -n "$runs" ] && [ -z "$pending" ] && [ "$elapsed" -ge "$grace" ]; then
 		failed="$(awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 " (" $3 ")" }' <<<"$runs")"
 		if [ -n "$failed" ]; then
+			# 取得の間に push された場合、古い head の実行は取り消される（cancelled）。失敗ではなく
+			# moved とするため、head を確認し直す。
+			check_head
 			echo "::notice::workflows for ${HEAD_SHA} did not succeed:" \
 				"$(paste -sd ',' <<<"$failed"); the review is skipped"
 			result failed

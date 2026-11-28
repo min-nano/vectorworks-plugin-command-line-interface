@@ -7,24 +7,33 @@ claude-code-action を使用しないのは、その実体が Claude Code であ
 プラグインが必要とするもののみをここで実装する。
 
 - プラグインのコマンドの本文（commands/code-review.md）を渡す。追記するのは、手順の 1（レビューする
-  か否かの判断）で停止してよい場合を「閉じている・下書き」に限定すること（と、再レビューで変更する
-  点）のみである。他の手順と、指摘を絞り込む基準はプラグインの通りとする
-- インラインコメントのツール（mcp__github_inline_comment__create_inline_comment）。アクションの同名の
-  ツールと同じ引数を受け付け、GitHub の API で付与する
+  か否かの判断）で停止してよい場合を「閉じている・下書き」に限定すること、コメントを専用のツールで
+  付与すること（と、再レビューで変更する点）のみである。他の手順と、指摘を絞り込む基準はプラグインの
+  通りとする
+- インラインコメントのツール（mcp__github_inline_comment__create_inline_comment。アクションの同名の
+  ツールと同じ引数を受け付ける）と、まとめのコメントのツール（create_summary_comment）
 - GitHub の OIDC トークンの取得。ファイル（ANTHROPIC_IDENTITY_TOKEN_FILE）に書き込んで CLI に渡し、
-  TOKEN_REFRESH_SECONDS ごとに取得し直して書き換える
+  定期的に取得し直して書き換える
+
+**このスクリプトと Claude は PR に何も書き込まない。** ツールはコメントを RESULTS_FILE に集めるのみで、
+投稿と判定は書き込みの権限を持つ別のジョブ（review.yml の verdict ジョブ。scripts/review/verdict.sh）が、
+このジョブの終了後に行う。Claude は PR のコメント（第三者が書き込めるもの）を読み取るため、その内容に
+誘導されても PR へ書き込めず、環境にあるのはこのジョブの読み取りの権限のみを持つ GITHUB_TOKEN（ジョブの
+終了とともに失効する）のみとするためである。集めた本文からは、このプロセスが扱ったトークンを除去する。
 
 Anthropic のアクセストークンの寿命は「GitHub の OIDC トークンの残りの寿命の 2 倍」まで（OIDC トークンは
 約 5 分であるため、約 10 分）であり、CLI は失効の前に OIDC トークンで交換し直す。環境変数
 （ANTHROPIC_IDENTITY_TOKEN）で渡すと途中で差し替えられず、交換し直しが拒否されて、約 10 分を超える
 レビューが失敗する。そのため、OIDC トークンの寿命より短い間隔でファイルを書き換える。ファイルは
-ワークスペースの外の、このプロセスのみが読み書きできる一時ディレクトリに配置する。
+ワークスペースの外の、このプロセスのみが読み書きできる一時ディレクトリに配置し、Claude の Read を拒否する。
 
-認証は環境変数の WIF（ANTHROPIC_FEDERATION_RULE_ID など）に委ねる。コメントは GITHUB_TOKEN
-（github-actions[bot]）の名義で付与される。
-
-環境変数: GITHUB_REPOSITORY・GH_TOKEN・PR_NUMBER・PR_URL・PLUGIN_DIR・HEAD_SHA・
+環境変数: GITHUB_REPOSITORY・GH_TOKEN・PR_NUMBER・PR_URL・PLUGIN_DIR・HEAD_SHA・RESULTS_FILE・
 ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN（Actions が渡す）。再レビューでは PREVIOUS_SHA・REVIEW_BASE。
+
+RESULTS_FILE には次の JSON を書き込む（途中で失敗した場合も、それまでに集めたものを書き込む）。
+
+  {"ok": <最後まで終了したか>, "inline": [<インラインコメントの API の引数>, ...],
+   "summaries": [<まとめのコメントの本文>, ...]}
 
 手順の 1 を限定するのは、プラグインが「レビューが不要（自明な変更）」「Claude が既にコメントした PR」と
 判断すると、何も書き込まずに終了するためである。その場合は判定（Approve / Request changes）の材料が
@@ -64,6 +73,10 @@ from claude_agent_sdk import (
 MODEL = "opus"
 OIDC_AUDIENCE = "https://api.anthropic.com"
 BOT = "github-actions[bot]"
+# OIDC トークンの寿命（約 5 分）より短くする。
+TOKEN_REFRESH_SECONDS = 240
+# 取得し直しに失敗した場合の再試行の間隔。前回のトークンは約 1 分で失効するため、短くする。
+TOKEN_RETRY_SECONDS = 15
 
 
 def required(name: str) -> str:
@@ -78,24 +91,31 @@ GITHUB_TOKEN = required("GH_TOKEN")
 PR_NUMBER = int(required("PR_NUMBER"))
 PR_URL = required("PR_URL")
 PLUGIN_DIR = Path(required("PLUGIN_DIR"))
+RESULTS_FILE = Path(required("RESULTS_FILE"))
 # レビューする commit。インラインコメントの既定の付与先にもする（付与する時点の head とすると、
 # レビューの間に push された commit に付与されるため）。
 HEAD_SHA = required("HEAD_SHA")
 PREVIOUS_SHA = os.environ.get("PREVIOUS_SHA", "")
 REREVIEW = PREVIOUS_SHA != ""
 REVIEW_BASE = os.environ.get("REVIEW_BASE", "")
+# 取得し直すための値。起動時に読み取り、CLI に渡す前にこのプロセスの環境から除去する（main）。
+OIDC_REQUEST_URL = required("ACTIONS_ID_TOKEN_REQUEST_URL")
+OIDC_REQUEST_TOKEN = required("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+
+# 集めたコメント（RESULTS_FILE に書き込む）。
+inline_comments: list[dict[str, Any]] = []
+summary_comments: list[str] = []
+# 集めた本文から除去するトークン（取得した OIDC トークンも加える）。
+secrets: set[str] = {GITHUB_TOKEN, OIDC_REQUEST_TOKEN}
 
 # --- HTTP ----------------------------------------------------------------------------------------
 
 
-def request(url: str, token: str, method: str = "GET", body: Any = None) -> Any:
-	data = None if body is None else json.dumps(body).encode()
-	req = urllib.request.Request(url, data=data, method=method)
+def request(url: str, token: str) -> Any:
+	req = urllib.request.Request(url)
 	req.add_header("Authorization", f"Bearer {token}")
 	req.add_header("Accept", "application/vnd.github+json")
 	req.add_header("X-GitHub-Api-Version", "2022-11-28")
-	if data is not None:
-		req.add_header("Content-Type", "application/json")
 	try:
 		with urllib.request.urlopen(req, timeout=60) as res:
 			return json.load(res)
@@ -106,26 +126,14 @@ def request(url: str, token: str, method: str = "GET", body: Any = None) -> Any:
 		except ValueError:
 			payload = None
 		message = payload.get("message", "") if isinstance(payload, dict) else ""
-		raise RuntimeError(f"{method} {url}: HTTP {error.code} {message}") from error
+		raise RuntimeError(f"GET {url}: HTTP {error.code} {message}") from error
 
 
-def github(method: str, path: str, body: Any = None) -> Any:
-	return request(f"https://api.github.com/repos/{REPO}{path}", GITHUB_TOKEN, method, body)
+def github(path: str) -> Any:
+	return request(f"https://api.github.com/repos/{REPO}{path}", GITHUB_TOKEN)
 
 
 # --- GitHub の OIDC トークン -----------------------------------------------------------------------
-
-
-# 取得し直すための値。起動時に読み取り、CLI に渡す前にこのプロセスの環境から除去する（main）。
-OIDC_REQUEST_URL = required("ACTIONS_ID_TOKEN_REQUEST_URL")
-OIDC_REQUEST_TOKEN = required("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-# OIDC トークンの寿命（約 5 分）より短くする。
-TOKEN_REFRESH_SECONDS = 240
-
-
-def fetch_identity_token() -> str:
-	audience = urllib.parse.quote(OIDC_AUDIENCE, safe="")
-	return request(f"{OIDC_REQUEST_URL}&audience={audience}", OIDC_REQUEST_TOKEN)["value"]
 
 
 def write_identity_token(path: Path) -> None:
@@ -133,24 +141,30 @@ def write_identity_token(path: Path) -> None:
 
 	書き込みの途中の内容を CLI が読み取らないよう、同じディレクトリの別のファイルに書き込んでから置き換える。
 	"""
+	audience = urllib.parse.quote(OIDC_AUDIENCE, safe="")
+	token = request(f"{OIDC_REQUEST_URL}&audience={audience}", OIDC_REQUEST_TOKEN)["value"]
+	secrets.add(token)
 	temporary = path.with_name(path.name + ".tmp")
-	temporary.write_text(fetch_identity_token(), encoding="utf-8")
+	temporary.write_text(token, encoding="utf-8")
 	os.replace(temporary, path)
 
 
 async def refresh_identity_token(path: Path) -> None:
+	delay = TOKEN_REFRESH_SECONDS
 	while True:
-		await asyncio.sleep(TOKEN_REFRESH_SECONDS)
+		await asyncio.sleep(delay)
 		try:
 			await asyncio.to_thread(write_identity_token, path)
-		# 1 回の失敗では停止しない（前回のトークンの寿命が残っており、次の回で取得し直せるため）。
-		# 応答の形式が想定と異なる場合（JSON でない本文〈ValueError〉・value の無い本文〈KeyError・
-		# TypeError・AttributeError〉など）も含め、更新を継続する。
+			delay = TOKEN_REFRESH_SECONDS
+		# 失敗しても停止せず、短い間隔で再試行する（前回のトークンは約 1 分で失効するため）。応答の
+		# 形式が想定と異なる場合（JSON でない本文〈ValueError〉・value の無い本文〈KeyError・TypeError・
+		# AttributeError〉など）も同様とする。
 		except (RuntimeError, OSError, KeyError, ValueError, TypeError, AttributeError) as error:
 			print(f"failed to refresh the OIDC token: {error}", flush=True)
+			delay = TOKEN_RETRY_SECONDS
 
 
-# --- インラインコメントのツール ------------------------------------------------------------------
+# --- コメントのツール ----------------------------------------------------------------------------
 
 INLINE_COMMENT_SCHEMA = {
 	"type": "object",
@@ -215,30 +229,58 @@ def text_result(text: str, is_error: bool = False) -> dict[str, Any]:
 async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	if args.get("confirmed") is False:
 		return text_result("Not posted (confirmed=false).")
-	try:
-		line = args.get("line")
-		if not line:
-			raise ValueError("'line' is required (the end line for multi-line comments)")
-		side = args.get("side", "RIGHT")
-		params: dict[str, Any] = {
-			"body": args["body"],
-			"path": args["path"],
-			"side": side,
-			"commit_id": args.get("commit_id") or HEAD_SHA,
-			"line": int(line),
-		}
-		start = args.get("startLine")
-		if start and start != line:
-			params.update(start_line=int(start), start_side=side)
-		# urllib は同期的に待機するため、別のスレッドで実行する（SDK のイベントループを止めない）。
-		result = await asyncio.to_thread(github, "POST", f"/pulls/{PR_NUMBER}/comments", params)
-		span = f"{int(start)}-" if start and start != line else ""
-		print(f"posted an inline comment: {args['path']}:{span}{int(line)}", flush=True)
-		return text_result(json.dumps({"success": True, "html_url": result.get("html_url")}))
-	# 接続の失敗と時間切れ（urllib は OSError の派生を送出する）も、Claude が読み取れるツールの
-	# エラーとして返す（ツールの外へ例外を伝播させない）。
-	except (RuntimeError, ValueError, KeyError, OSError) as error:
-		return text_result(f"Error creating inline comment: {error}", is_error=True)
+	line = args.get("line")
+	if not isinstance(line, (int, float)) or line < 1:
+		return text_result(
+			"Error creating inline comment: 'line' is required (the end line for multi-line comments)",
+			is_error=True,
+		)
+	side = args.get("side", "RIGHT")
+	params: dict[str, Any] = {
+		"body": args["body"],
+		"path": args["path"],
+		"side": side,
+		"commit_id": args.get("commit_id") or HEAD_SHA,
+		"line": int(line),
+	}
+	start = args.get("startLine")
+	if isinstance(start, (int, float)) and start >= 1 and start != line:
+		params.update(start_line=int(start), start_side=side)
+	inline_comments.append(params)
+	span = f"{params['start_line']}-" if "start_line" in params else ""
+	print(f"collected an inline comment: {params['path']}:{span}{params['line']}", flush=True)
+	return text_result(json.dumps({"success": True}))
+
+
+@tool(
+	"create_summary_comment",
+	"Post the summary comment of the review on the pull request (instead of `gh pr comment`)",
+	{
+		"type": "object",
+		"properties": {"body": {"type": "string", "description": "The comment text (markdown)"}},
+		"required": ["body"],
+	},
+)
+async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
+	summary_comments.append(args["body"])
+	print("collected a summary comment", flush=True)
+	return text_result(json.dumps({"success": True}))
+
+
+def redact(text: str) -> str:
+	for secret in secrets:
+		if secret:
+			text = text.replace(secret, "[redacted]")
+	return text
+
+
+def write_results(ok: bool) -> None:
+	results = {
+		"ok": ok,
+		"inline": [{**c, "body": redact(c["body"])} for c in inline_comments],
+		"summaries": [redact(body) for body in summary_comments],
+	}
+	RESULTS_FILE.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
 
 
 # --- レビューの指示 ------------------------------------------------------------------------------
@@ -262,7 +304,10 @@ STEP_1 = (
 # 指摘が無かった場合のまとめのコメント（ワークフローはこれを確認して Approve する）。
 SUMMARY = (
 	"Use `--comment` behaviour: if no issues are found, post the summary comment in exactly the "
-	'format the procedure gives (starting with "## Code review" and containing "No issues found").'
+	'format the procedure gives (containing "## Code review" and "No issues found"). Post it with '
+	"the mcp__github_inline_comment__create_summary_comment tool instead of `gh pr comment`, which "
+	"is not available. Post inline comments with "
+	"mcp__github_inline_comment__create_inline_comment."
 )
 
 
@@ -280,14 +325,11 @@ subagent that they affect (the first one to the step 1 agent):
 
 
 def previous_findings() -> list[dict[str, Any]]:
-	"""前回までに付与した指摘（インラインコメントの内、スレッドの起点のもの。返信は除く）。
-
-	起動時に取得するため、この実行で付与するものは含まない。
-	"""
+	"""前回までに付与した指摘（インラインコメントの内、スレッドの起点のもの。返信は除く）。"""
 	comments: list[dict[str, Any]] = []
 	page = 1
 	while True:
-		batch = github("GET", f"/pulls/{PR_NUMBER}/comments?per_page=100&page={page}")
+		batch = github(f"/pulls/{PR_NUMBER}/comments?per_page=100&page={page}")
 		comments.extend(batch)
 		if len(batch) < 100:
 			break
@@ -357,11 +399,21 @@ the pull request merged into its base branch, with full history (the current hea
 
 
 async def main() -> int:
+	ok = False
+	try:
+		ok = await review()
+	finally:
+		write_results(ok)
+	return 0 if ok else 1
+
+
+async def review() -> bool:
 	# 指示は OIDC トークンより先に組み立てる（トークンの寿命をレビューに充てる）。
 	prompt = rereview_prompt() if REREVIEW else review_prompt()
 
 	# mkdtemp は作成したディレクトリを作成者のみが読み書きできるものとする。
-	token_file = Path(tempfile.mkdtemp(prefix="claude-review-oidc-")) / "token"
+	token_dir = Path(tempfile.mkdtemp(prefix="claude-review-oidc-"))
+	token_file = token_dir / "token"
 	write_identity_token(token_file)
 	# OIDC トークンを取得するための値を、このプロセスの環境から除去する（Claude が別のトークンを
 	# 取得できないように）。Python の SDK は ClaudeAgentOptions.env を、このプロセスの環境に重ねて
@@ -374,8 +426,9 @@ async def main() -> int:
 	):
 		os.environ.pop(name, None)
 
-	# プラグインのコマンドが宣言しているもの（gh と、インラインコメント）に、サブエージェントの起動と
-	# 読み取りを加えたもの。他のものは確認せずに拒否する。
+	# プラグインのコマンドが宣言しているもの（gh の読み取りと、コメントのツール）に、サブエージェントの
+	# 起動と読み取りを加えたもの。他のものは確認せずに拒否する。gh pr comment は許可せず、まとめの
+	# コメントもツールで集める（PR に書き込ませない）。
 	allowed_tools = [
 		"Agent",
 		"Task",
@@ -385,12 +438,12 @@ async def main() -> int:
 		"Grep",
 		"Bash(gh pr view:*)",
 		"Bash(gh pr diff:*)",
-		"Bash(gh pr comment:*)",
 		"Bash(gh pr list:*)",
 		"Bash(gh issue view:*)",
 		"Bash(gh issue list:*)",
 		"Bash(gh search:*)",
 		"mcp__github_inline_comment__create_inline_comment",
+		"mcp__github_inline_comment__create_summary_comment",
 	]
 	if REREVIEW:
 		# 再レビューで前回からの差分を確認するため。
@@ -403,10 +456,12 @@ async def main() -> int:
 			"github_inline_comment": create_sdk_mcp_server(
 				name="github_inline_comment",
 				version="1.0.0",
-				tools=[create_inline_comment],
+				tools=[create_inline_comment, create_summary_comment],
 			),
 		},
 		allowed_tools=allowed_tools,
+		# OIDC トークンのファイルを読み取らせない（絶対パスは // で始めて指定する）。
+		disallowed_tools=[f"Read(/{token_dir}/**)", "Bash(gh pr comment:*)"],
 		permission_mode="dontAsk",
 		# PR のチェックアウトにある .claude/ の設定（フックなど）は読み込まない。PR の側で書き換え
 		# られるため。CLAUDE.md はプラグインがファイルとして読み込む。
@@ -420,7 +475,7 @@ async def main() -> int:
 		refresher.cancel()
 
 
-async def run(prompt: str, options: ClaudeAgentOptions) -> int:
+async def run(prompt: str, options: ClaudeAgentOptions) -> bool:
 	ok = False
 	async for message in query(prompt=prompt, options=options):
 		if isinstance(message, AssistantMessage):
@@ -439,7 +494,7 @@ async def run(prompt: str, options: ClaudeAgentOptions) -> int:
 			}
 			print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
 			ok = not message.is_error
-	return 0 if ok else 1
+	return ok
 
 
 if __name__ == "__main__":

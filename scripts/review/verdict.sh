@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# 自動レビュー（docs/review.md）の結果を PR に投稿し、判定（Approve / Request changes）を出す。
+#
+# review.yml の verdict ジョブが、review ジョブの終了後に使用する。review ジョブ（Claude）は PR に
+# 書き込まず、コメントを RESULTS_FILE に集めるのみである（scripts/review/review.py）。書き込みの権限は
+# このジョブのみが持つ。
+#
+# 判定は必ず出す（レビュー準備完了ではない PR には出さない）:
+#
+#   MODE が none（レビューしなかった）
+#     CHECKS が failed・timeout    以前の判定が Approve であれば、標識の無い Request changes で取り下げる
+#                                  （確認していない commit に Approve を残さない）。timeout は失敗とする
+#     それ以外（moved・判定済み）  何もしない
+#   MODE が review・rereview
+#     最後まで終了しなかった（REVIEW_RESULT が success でない・RESULTS_FILE が無い・ok が false・
+#     コメントが 1 つも無い）      → Request changes（標識なし）・失敗とする
+#     インラインコメント（指摘）あり → Request changes
+#     「No issues found」のまとめのみ → Approve
+#     まとめはあるが「No issues found」が無い → Request changes（まとめを確認してもらう）
+#   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
+#
+# 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。インライン
+# コメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR へのコメントと
+# して投稿する（指摘を失わないため）。
+#
+# 本文の標識 MARKER（status.sh）が「判定まで終了した」ことを示す。終了しなかった場合と取り下げの
+# Request changes には標識を付けない（付けると次の実行が「この head まで確認した」とみなし、確認して
+# いない変更を省略する）。判定はレビューした commit（HEAD_SHA）に付与する。
+#
+# 環境変数: GH_TOKEN・PR・HEAD_SHA・MODE・CHECKS・REVIEW_RESULT・RESULTS_FILE・STATE・LATEST_STATE
+# （STATE・LATEST_STATE は status.sh の state・latest_state）
+set -euo pipefail
+
+: "${PR:?}" "${HEAD_SHA:?}"
+repo="${GITHUB_REPOSITORY:?}"
+marker="${MARKER:-<!-- claude-review-verdict -->}"
+mode="${MODE:-}"
+kind=review
+[ "$mode" = rereview ] && kind=re-review
+
+# 終了コード 2 は 5xx が継続した場合（submit.sh）。設定の問題ではないため、その旨を出力する。
+submit() {
+	local status=0
+	scripts/review/submit.sh "$1" "$2" || status=$?
+	if [ "$status" -eq 2 ]; then
+		echo "::error::could not submit the verdict ($1): the GitHub API kept returning 5xx. Re-run this job later."
+	fi
+	return "$status"
+}
+
+# 以前の判定が Approve であれば、標識の無い Request changes で取り下げる。
+withdraw() {
+	if [ "${STATE:-}" = open ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
+		submit REQUEST_CHANGES "$1 The previous approval is withdrawn (this is not a finding on the code)."
+	fi
+}
+
+case "$mode" in
+none)
+	case "${CHECKS:-}" in
+	failed)
+		withdraw "Other workflows did not succeed for ${HEAD_SHA}, so it was not reviewed. Re-run this job after re-running them."
+		;;
+	timeout)
+		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run this job when they complete."
+		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run this job when they complete"
+		exit 1
+		;;
+	esac
+	exit 0
+	;;
+review | rereview) ;;
+*)
+	withdraw "The review job of ${HEAD_SHA} failed before the review."
+	echo "::error::the review job failed before deciding what to review; check its log and re-run the workflow"
+	exit 1
+	;;
+esac
+
+ok=false
+inline=0
+summaries=0
+clean=0
+if [ -f "${RESULTS_FILE:-}" ]; then
+	[ "$(jq -r '.ok' "$RESULTS_FILE")" = true ] && ok=true
+	inline="$(jq '.inline | length' "$RESULTS_FILE")"
+	summaries="$(jq '.summaries | length' "$RESULTS_FILE")"
+	clean="$(jq '[.summaries[] | select(contains("No issues found"))] | length' "$RESULTS_FILE")"
+
+	# インラインコメントを投稿する。付与できなければ、PR へのコメントとして投稿する。
+	for i in $(seq 0 $((inline - 1))); do
+		comment="$(jq -c ".inline[$i]" "$RESULTS_FILE")"
+		if ! gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment"; then
+			fallback="$(jq -r '"**`\(.path):\(.line)`**\n\n\(.body)"' <<<"$comment")"
+			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
+			gh api "repos/$repo/issues/$PR/comments" --silent -f body="$fallback" ||
+				echo "::warning::could not post an inline comment on $(jq -r '"\(.path):\(.line)"' <<<"$comment")"
+		fi
+	done
+	for i in $(seq 0 $((summaries - 1))); do
+		jq -r ".summaries[$i]" "$RESULTS_FILE" |
+			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
+			echo "::warning::could not post a summary comment"
+	done
+fi
+echo "PR #$PR ($kind of $HEAD_SHA): result=${REVIEW_RESULT:-} ok=$ok inline=$inline summaries=$summaries clean=$clean state=${STATE:-}"
+
+# 実行の間に下書きへ戻された・閉じられた PR には判定を出さない。下書きへ戻された場合は、以前の
+# Approve を取り下げる（確認していない commit に残さない）。
+if [ "${STATE:-}" != open ]; then
+	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
+		STATE=open withdraw "The pull request was converted to a draft during the ${kind} of ${HEAD_SHA}."
+	fi
+	exit 0
+fi
+
+if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
+	{ [ "$inline" -eq 0 ] && [ "$summaries" -eq 0 ]; }; then
+	submit REQUEST_CHANGES \
+		"The Claude ${kind} did not finish, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow."
+	echo "::error::the ${kind} of PR #${PR} did not finish (review job: ${REVIEW_RESULT:-}, ok: ${ok}, inline: ${inline}, summaries: ${summaries}). Requested changes; check the log and re-run the workflow."
+	exit 1
+fi
+if [ "$inline" -gt 0 ]; then
+	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the inline comments.' "$marker" "$kind" "$inline")"
+elif [ "$clean" -gt 0 ]; then
+	status=0
+	submit APPROVE "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")" || status=$?
+	if [ "$status" -eq 2 ]; then
+		exit 1
+	elif [ "$status" -ne 0 ]; then
+		echo "::error::could not approve. Check that \"Allow GitHub Actions to create and approve pull requests\" is enabled in Settings > Actions > General (docs/review.md)."
+		exit 1
+	fi
+else
+	submit REQUEST_CHANGES "$(printf '%s\n\nThe summary comment of the Claude %s does not say "No issues found". Read the summary comment.' "$marker" "$kind")"
+fi
