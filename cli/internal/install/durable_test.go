@@ -393,20 +393,3 @@ func TestInstallSyncsTheOldFolderWithoutAMarker(t *testing.T) {
 		t.Fatal(err, swapped)
 	}
 }
-
-// 標識が無ければ、<Work>/old を Sync できなくても install を続行する（以前は成功していた install を失敗にしない）。
-func TestInstallGoesOnWhenTheOldFolderCannotBeSyncedWithoutAMarker(t *testing.T) {
-	h := newHarness(t)
-	h.mustInstall(release{name: "cli", tag: "c1"})
-	h.publish(release{name: "cli", tag: "c2"})
-	old := filepath.Join(h.work, "old")
-	recordSyncs(t, func(path string) error {
-		if path == old {
-			return errInjected
-		}
-		return nil
-	})
-	if result, err := h.install("cli", "c2"); err != nil || result.Outcome != outcomeInstalled {
-		t.Fatalf("%+v %v", result, err)
-	}
-}

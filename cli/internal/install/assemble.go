@@ -302,7 +302,7 @@ func writeEntry(file *zip.File, path string) error {
 	_, err = io.Copy(out, in)
 	// 置換で公開する前にデータの書き出しを完了する（durable.go）。
 	if err == nil {
-		err = syncEntry(out)
+		err = ignoreUnsupported(syncEntry(out))
 	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr

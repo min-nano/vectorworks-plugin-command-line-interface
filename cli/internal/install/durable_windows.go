@@ -5,3 +5,8 @@ package install
 func syncDirectory(string) error {
 	return nil
 }
+
+// ignoreUnsupported は err をそのまま返す（Windows のファイルの Sync には、受け付けないことを示す誤りを区別しない）。
+func ignoreUnsupported(err error) error {
+	return err
+}

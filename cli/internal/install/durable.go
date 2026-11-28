@@ -36,7 +36,7 @@ func writeSynced(name string, data []byte, perm fs.FileMode) error {
 	}
 	_, err = file.Write(data)
 	if err == nil {
-		err = syncFile(file)
+		err = ignoreUnsupported(syncFile(file))
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -68,6 +68,15 @@ func mkdirAllSynced(path string, perm fs.FileMode) error {
 		}
 	}
 	return nil
+}
+
+// syncMoves は、名前の変更の後に、移動先・移動元の親のディレクトリを dirs の順に Sync する（移動先を先に並べ、
+// 移動元から消えたことのみが残らないようにする）。失敗しても移動は完了しており、巻き戻す理由にならないため、
+// 誤りは無視する。
+func syncMoves(dirs ...string) {
+	for _, dir := range dirs {
+		_ = syncDir(dir)
+	}
 }
 
 // syncTree は root とその下の全てのディレクトリを syncDir する（展開したプラグインを置換で公開する前に、

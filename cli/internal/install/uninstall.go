@@ -74,6 +74,8 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 		if renameErr := rename(p.oldDir, p.dest); renameErr != nil {
 			return nil, fmt.Errorf("%w; %s cannot be put back (%v): move it back to %s by hand", err, p.oldDir, renameErr, p.dest)
 		}
+		// 戻したことも残す（durable.go）。
+		syncMoves(p.plugins, p.old)
 		_ = removeFile(p.marker)
 		return nil, fmt.Errorf("%w; %s is put back", err, p.dest)
 	}
@@ -155,8 +157,7 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（install の置換の後と同じく、移動先を先に
 		// Sync する）。失敗しても移動は完了しており、電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから
 		// 実行する。
-		_ = syncDir(p.old)
-		_ = syncDir(p.plugins)
+		syncMoves(p.old, p.plugins)
 		return record, false, nil
 	case exists(p.oldDir):
 		// 前の uninstall が、フォルダを移動した後で停止した。標識が無ければ、install が差し替えの

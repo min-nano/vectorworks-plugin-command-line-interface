@@ -68,9 +68,7 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 	// <Work>/old へ、<Work>/staging から <Plug-Ins> へ）の移動先を、移動元より先に Sync する（移動元から消えたこと
 	// のみが残らないように）。失敗しても置換は完了しており、巻き戻す理由にならないため、誤りは無視する（電源断で
 	// 置換の前に戻っても、次の install が old から続行する）。
-	_ = syncDir(p.old)
-	_ = syncDir(p.plugins)
-	_ = syncDir(p.staging)
+	syncMoves(p.old, p.plugins, p.staging)
 
 	hook, err := o.runHook("install", record.Hooks.Install, hookEnv{
 		name: name, tag: tag, previous: previous, target: o.Target, pluginDir: p.dest, installDir: p.dest,
@@ -137,6 +135,8 @@ func undoSwap(p places, hadOld bool, moved *movedCLI, cause error) error {
 			return fmt.Errorf("cannot put %s into %s (%v), nor put the previous version back (%v); "+
 				"move %s back to %s by hand%s", p.stageDir, p.dest, cause, err, p.oldDir, p.dest, moved.where())
 		}
+		// 戻したことも残す（durable.go）。
+		syncMoves(p.plugins, p.old)
 	}
 	note := moved.restore()
 	_ = removeStaging(p)
@@ -179,6 +179,8 @@ func undoHook(p places, hadOld bool, moved *movedCLI, again string, cause error)
 				cause, err, p.oldDir, p.dest, moved.where())
 		}
 	}
+	// 戻したことも残す（フックが外部のものを変更した後であっても、前の版の状態が残るように。durable.go）。
+	syncMoves(p.staging, p.plugins, p.old)
 	note := moved.restore()
 	_ = removeStaging(p)
 	if note != "" {
@@ -257,7 +259,7 @@ func (o *Options) discard(p places, name, command string) error {
 		return fmt.Errorf("%w; run %s again", err, command)
 	}
 	// uninstall は空の <Work>/staging を削除するため、いずれの経路から来ても、ここで作成する。
-	if err := mkdirAll(p.staging, 0o700); err != nil {
+	if err := mkdirAllSynced(p.staging, 0o700); err != nil {
 		return fmt.Errorf("%w; run %s again", err, command)
 	}
 	if err := rename(p.oldDir, p.stageDir); err != nil {
