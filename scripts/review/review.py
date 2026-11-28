@@ -257,6 +257,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	):
 		params.update(start_line=int(start), start_side=side)
 	inline_comments.append(params)
+	write_results(False)
 	span = f"{params['start_line']}-" if "start_line" in params else ""
 	print(f"collected an inline comment: {params['path']}:{span}{params['line']}", flush=True)
 	return text_result(json.dumps({"success": True}))
@@ -273,6 +274,7 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
 	summary_comments.append(args["body"])
+	write_results(False)
 	print("collected a summary comment", flush=True)
 	return text_result(json.dumps({"success": True}))
 
@@ -333,19 +335,28 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def redact(text: str) -> str:
-	for secret in secrets:
+	# トークンの更新のスレッドが secrets に追加しうるため、複製を走査する。
+	for secret in secrets.copy():
 		if secret:
 			text = text.replace(secret, "[redacted]")
 	return text
 
 
 def write_results(ok: bool) -> None:
+	"""集めたコメントを RESULTS_FILE に書き込む。
+
+	コメントを集めるたびに ok を false として書き込み、最後に結果を書き込む（時間切れなどで finally に
+	至らずに停止した場合も、集めた分を引き渡すため）。書き込みの途中の内容を残さないよう、別のファイルに
+	書き込んでから置き換える。
+	"""
 	results = {
 		"ok": ok,
 		"inline": [{**c, "body": redact(c["body"])} for c in inline_comments],
 		"summaries": [redact(body) for body in summary_comments],
 	}
-	RESULTS_FILE.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+	temporary = RESULTS_FILE.with_name(RESULTS_FILE.name + ".tmp")
+	temporary.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+	os.replace(temporary, RESULTS_FILE)
 
 
 # --- レビューの指示 ------------------------------------------------------------------------------
@@ -430,7 +441,9 @@ def previous_findings() -> list[dict[str, Any]]:
 def location(comment: dict[str, Any]) -> str:
 	if "path" not in comment:
 		return "a comment on the pull request"
-	line = f":{comment['line']}" if comment.get("line") else ""
+	# 古くなった（outdated）コメントは line が null となるため、元の行（original_line）を用いる。
+	number = comment.get("line") or comment.get("original_line")
+	line = f":{number}" if number else ""
 	return f"{comment['path']}{line}, commit {comment.get('original_commit_id', '')}"
 
 
@@ -547,10 +560,15 @@ async def review() -> bool:
 		},
 		allowed_tools=allowed_tools,
 		# OIDC トークンのファイルと、プロセスの環境（/proc の environ。除去する前の値が残る）を読み取らせ
-		# ない（絶対パスは // で始めて指定する）。git は引数を検証するツールでのみ実行させる。
+		# ない（絶対パスは // で始めて指定する）。Read の規則が Grep・Glob に及ぶことに依存しないよう、
+		# それぞれに指定する。git は引数を検証するツールでのみ実行させる。
 		disallowed_tools=[
 			f"Read(/{token_dir}/**)",
+			f"Grep(/{token_dir}/**)",
+			f"Glob(/{token_dir}/**)",
 			"Read(//proc/**)",
+			"Grep(//proc/**)",
+			"Glob(//proc/**)",
 			"Bash(gh pr comment:*)",
 			"Bash(git:*)",
 		],

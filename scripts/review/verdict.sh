@@ -20,7 +20,9 @@
 #   MODE が draft（下書きの PR に push された） 以前の判定が Approve であれば取り下げる
 #   MODE が空（review ジョブが判断の前に失敗した） 以前の Approve を取り下げ、失敗とする
 #
-# 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。インライン
+# 集めたコメントは、判定の前に全て投稿する（終了しなかった場合も、集めた分は投稿する）。各コメントには
+# 実行の ID と番号の標識（claude-review-item）を付け、既に投稿したものは投稿しない（このジョブを再実行
+# した場合に重複させないため）。インライン
 # コメントを付与できなかった場合（行が差分に含まれないなど）は、ファイルと行を示して PR へのコメントと
 # して投稿する（指摘を失わないため）。それと「No issues found」の無いまとめには FINDING_TAG を付ける
 # （次の再レビューが前回の指摘として確認する。review.py の previous_findings）。RESULTS_FILE が JSON
@@ -63,11 +65,11 @@ case "$mode" in
 none)
 	case "${CHECKS:-}" in
 	failed)
-		withdraw "Other workflows did not succeed for ${HEAD_SHA}, so it was not reviewed. Re-run this job after re-running them."
+		withdraw "Other workflows did not succeed for ${HEAD_SHA}, so it was not reviewed. Re-run the review workflow (all jobs) after re-running them."
 		;;
 	timeout)
-		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run this job when they complete."
-		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run this job when they complete"
+		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run the review workflow (all jobs) when they complete."
+		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run the review workflow (all jobs) when they complete"
 		exit 1
 		;;
 	esac
@@ -99,19 +101,35 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 	summaries="$(jq '.summaries | length' "$RESULTS_FILE")"
 	clean="$(jq '[.summaries[] | select(contains("No issues found"))] | length' "$RESULTS_FILE")"
 
+	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
+	posted="$(
+		{
+			gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq '.[].body'
+			gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq '.[].body'
+		} | grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-[a-z]*[0-9]* -->" || true
+	)"
 	# インラインコメントを投稿する。付与できなければ、PR へのコメントとして投稿する。
 	for i in $(seq 0 $((inline - 1))); do
-		comment="$(jq -c ".inline[$i]" "$RESULTS_FILE")"
+		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-inline$i -->"
+		if grep -qxF "$item" <<<"$posted"; then
+			continue
+		fi
+		comment="$(jq -c --arg item "$item" --argjson i "$i" '.inline[$i] | .body += "\n\n" + $item' "$RESULTS_FILE")"
 		if ! gh api "repos/$repo/pulls/$PR/comments" --silent --input - <<<"$comment"; then
-			fallback="$(jq -r --arg tag "$finding_tag" '"\($tag)\n**`\(.path):\(.line)`**\n\n\(.body)"' <<<"$comment")"
+			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)"' <<<"$comment")"
+			fallback="$(jq -r --arg tag "$finding_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
 			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
 			gh api "repos/$repo/issues/$PR/comments" --silent -f body="$fallback" ||
-				echo "::warning::could not post an inline comment on $(jq -r '"\(.path):\(.line)"' <<<"$comment")"
+				echo "::warning::could not post an inline comment on $where"
 		fi
 	done
 	for i in $(seq 0 $((summaries - 1))); do
-		jq -r --arg tag "$finding_tag" --argjson i "$i" \
-			'.summaries[$i] | if contains("No issues found") then . else "\($tag)\n\(.)" end' "$RESULTS_FILE" |
+		item="<!-- claude-review-item: ${GITHUB_RUN_ID:-0}-summary$i -->"
+		if grep -qxF "$item" <<<"$posted"; then
+			continue
+		fi
+		jq -r --arg tag "$finding_tag" --arg item "$item" --argjson i "$i" \
+			'.summaries[$i] | (if contains("No issues found") then . else "\($tag)\n\(.)" end) + "\n\n" + $item' "$RESULTS_FILE" |
 			gh api "repos/$repo/issues/$PR/comments" --silent -F body=@- ||
 			echo "::warning::could not post a summary comment"
 	done
