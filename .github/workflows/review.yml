@@ -355,6 +355,12 @@ jobs:
           failure() && steps.post.outputs.decided != 'true' &&
           (needs.review.outputs.mode != 'none' || needs.review.outputs.checks == 'failed' || needs.review.outputs.checks == 'timeout')
         run: |
+          # 閉じられた・下書きの PR には出さない（verdict.sh と同様。状態を確認できない場合は出す）。
+          state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end' || true)"
+          if [ "$state" = closed ] || [ "$state" = draft ]; then
+            echo "::error::the verdict could not be decided; the pull request is $state"
+            exit 1
+          fi
           scripts/review/submit.sh REQUEST_CHANGES \
             "The verdict for ${HEAD_SHA} could not be decided because of an error, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow." ||
             echo "::error::could not submit the Request changes either"

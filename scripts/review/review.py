@@ -701,14 +701,17 @@ async def review() -> bool:
 
 	# プラグインのコマンドが宣言しているもの（gh の読み取りと、コメントのツール）に、サブエージェントの
 	# 起動と読み取りを加えたもの。他のものは確認せずに拒否する。gh pr comment は許可せず、まとめの
-	# コメントもツールで集める（PR に書き込ませない）。
+	# コメントもツールで集める（PR に書き込ませない）。ファイルの読み取り（Read・Glob・Grep）は
+	# ワークスペース（作業ディレクトリ。PR の head のチェックアウト）の中に限る。拒否する場所を列挙する
+	# 方式では、上位のディレクトリ（/ など）を起点とする Grep・Glob が、拒否した場所（OIDC トークンの
+	# ファイル・/proc）に及ぶため。
 	allowed_tools = [
 		"Agent",
 		"Task",
 		"TodoWrite",
-		"Read",
-		"Glob",
-		"Grep",
+		"Read(./**)",
+		"Glob(./**)",
+		"Grep(./**)",
 		"Bash(gh pr view:*)",
 		"Bash(gh pr diff:*)",
 		"Bash(gh pr list:*)",
@@ -732,9 +735,9 @@ async def review() -> bool:
 			),
 		},
 		allowed_tools=allowed_tools,
-		# OIDC トークンのファイルと、プロセスの環境（/proc の environ。除去する前の値が残る）を読み取らせ
-		# ない（絶対パスは // で始めて指定する）。Read の規則が Grep・Glob に及ぶことに依存しないよう、
-		# それぞれに指定する。git は引数を検証するツールでのみ実行させる。
+		# 読み取りはワークスペースの中に限るが（allowed_tools）、念のため、OIDC トークンのファイルと、
+		# プロセスの環境（/proc の environ。除去する前の値が残る）も明示的に拒否する（絶対パスは // で
+		# 始めて指定する）。git は引数を検証するツールでのみ実行させる。
 		disallowed_tools=[
 			f"Read(/{token_dir}/**)",
 			f"Grep(/{token_dir}/**)",
@@ -750,6 +753,8 @@ async def review() -> bool:
 			"Bash(git:*)",
 		],
 		permission_mode="dontAsk",
+		# 読み取りを許可する範囲（./**）の起点。
+		cwd=str(Path.cwd()),
 		# PR のチェックアウトにある .claude/ の設定（フックなど）は読み込まない。PR の側で書き換え
 		# られるため。CLAUDE.md はプラグインがファイルとして読み込む。
 		setting_sources=[],

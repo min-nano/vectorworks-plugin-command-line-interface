@@ -46,6 +46,8 @@ set -euo pipefail
 : "${PR:?}" "${HEAD_SHA:?}"
 repo="${GITHUB_REPOSITORY:?}"
 marker="${MARKER:-<!-- claude-review-verdict -->}"
+# コメントと判定を出すアカウント（status.sh の VERDICT_AUTHOR・submit.sh の REVIEWER と同じ）。
+bot="${VERDICT_AUTHOR:-github-actions[bot]}"
 finding_tag='<!-- claude-review-finding -->'
 mode="${MODE:-}"
 kind=review
@@ -103,10 +105,14 @@ approve() {
 	# 確認から投稿までの間に下書きへ戻された場合は、review-draft.yml が取り下げる前に Approve が出ている
 	# ことがあるため、出した後に確認し直して取り下げる。
 	# review-draft.yml が既に取り下げていれば（最新の判定が Approve でなければ）、重ねて取り下げない。
+	# 確認に失敗した場合は、Approve は既にレビュー準備完了の PR に出しているため、警告にとどめる。
 	local current latest
-	current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"
-	latest="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
-		jq -s -r '[add[] | select(.user.login == "github-actions[bot]" and .state != "COMMENTED")] | last | .state // ""')"
+	if ! current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')" ||
+		! latest="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
+			jq -s -r --arg bot "$bot" '[add[] | select(.user.login == $bot and .state != "COMMENTED")] | last | .state // ""')"; then
+		echo "::warning::could not check the pull request again after approving"
+		return 0
+	fi
 	if [ "$current" = draft ] && [ "$latest" = APPROVED ]; then
 		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)."
 	fi
@@ -183,9 +189,9 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 
 	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
 	# 一覧の取得に失敗した場合は停止する（空とみなして全てを重複して投稿しないため）。
-	# 標識は github-actions[bot] のコメントのもののみとする（第三者が標識を書き込んで投稿を抑止できない
+	# 標識は bot のコメントのもののみとする（第三者が標識を書き込んで投稿を抑止できない
 	# ように）。
-	mine='.[] | select(.user.login == "github-actions[bot]") | .body'
+	mine=".[] | select(.user.login == \"$bot\") | .body"
 	bodies="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"
 	bodies+=$'\n'"$(gh api --paginate "repos/$repo/issues/$PR/comments?per_page=100" --jq "$mine")"
 	posted="$(grep -o "<!-- claude-review-item: ${GITHUB_RUN_ID:-0}\.${REVIEW_ATTEMPT:-0}-[a-z]*[0-9]* -->" <<<"$bodies" || true)"

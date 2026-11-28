@@ -45,7 +45,7 @@ PSScriptAnalyzer でも選択できるためです。これにより YAML と Ma
 | Go | gofmt | なし（設定できない） | `tools/go.mod` の Go の gofmt（PATH のものは使用しない） |
 | sh | shfmt | `.editorconfig` を読み込む。フラグで上書きしない | `tools/go.mod` |
 | C++ / Objective-C++ | clang-format | `.clang-format`（LLVM の既定から変更する項目と理由は、その先頭の注釈。ブレースは既定の `Attach`） | `tools/requirements.txt`（pip の `clang-format==X`。3 OS で同一の出力。clang-tidy と同じ版にする。[検査](lint.md)） |
-| Python | `ruff format` | `ruff.toml`（ruff は `.editorconfig` を読み込まないため、既定と異なるタブと 100 桁のみを記述する） | `tools/requirements.txt`（pip の `ruff==X`） |
+| Python | `ruff format` | `ruff.toml`（ruff は `.editorconfig` を読み込まないため、既定と異なるタブと 100 桁のみを記述する。`.clang-format`・`PSScriptAnalyzerSettings.psd1` と同様に、ツールが `.editorconfig` を読み込まない場合の例外） | `tools/requirements.txt`（pip の `ruff==X`） |
 | PowerShell | `Invoke-Formatter`（PSScriptAnalyzer） | `PSScriptAnalyzerSettings.psd1`（`CodeFormatting` と同じ規則で、インデントのみタブ） | `scripts/powershell.ps1` の `$version`（`-Mode Install` でインストールされる） |
 
 対象は、Go は `cli/`、sh は `scripts/` と `tests/hooks/`、Python は git が追跡するファイル（チェックアウトの中の venv を含めないため）、C++ と PowerShell は git が追跡し、無視しないファイル

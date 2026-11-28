@@ -67,13 +67,18 @@ while true; do
 	sleep "$delay"
 	posted=0
 	already_posted || posted=$?
-	if [ "$posted" -eq 0 ]; then
+	# 0・1 以外（一覧を取得できない・JSON として読み取れない）は、確認できなかったものとする。
+	case "$posted" in
+	0)
 		echo "the API returned 5xx, but the verdict was posted" >&2
 		exit 0
-	elif [ "$posted" -eq 2 ]; then
+		;;
+	1) ;;
+	*)
 		echo "could not check whether the verdict was posted" >&2
 		exit 2
-	fi
+		;;
+	esac
 	if [ "$attempt" -ge "$retries" ]; then
 		echo "the API kept returning 5xx after ${retries} retries" >&2
 		exit 2
