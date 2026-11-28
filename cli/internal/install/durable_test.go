@@ -240,6 +240,25 @@ func TestUninstallGoesOnWhenTheOldFolderCannotBeSynced(t *testing.T) {
 	}
 }
 
+// 標識を Sync できなければ、何も移動せずに失敗とし、作成した標識を残さない。
+func TestUninstallRemovesTheMarkerItCannotSync(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	marker := filepath.Join(h.work, "old", "cli.uninstalling")
+	recordSyncs(t, func(path string) error {
+		if path == marker {
+			return errInjected
+		}
+		return nil
+	})
+	if _, err := Uninstall(h.options(), "cli"); !errors.Is(err, errInjected) {
+		t.Fatal(err)
+	}
+	if exists(marker) || h.installedVersion("cli") != "c1" {
+		t.Error("left the marker or moved the plugin")
+	}
+}
+
 // writeSynced は、書けない・Sync できないときに誤りを返す。syncDirectory は、開けないディレクトリで誤りを返す
 // （Windows では何もしない）。
 func TestSyncHelpersReportErrors(t *testing.T) {
@@ -263,8 +282,8 @@ func TestSyncHelpersReportErrors(t *testing.T) {
 	syncTree(filepath.Join(dir, "missing"))
 }
 
-// mkdirAllSynced は、作成した段の親のディレクトリを全て Sync する（作成した直後のフォルダへ移動したものが、電源断の
-// 後にフォルダごと失われないように）。既に存在すれば Sync しない。作成・Sync できなければ、その誤りを返す。
+// mkdirAllSynced は、作成した段の親のディレクトリを全て Sync する（最善の努力。作成した直後のフォルダへ移動した
+// ものが、電源断の後にフォルダごと失われにくいように）。既に存在すれば Sync しない。作成の誤りのみを返す。
 func TestMkdirAllSyncedSyncsTheParentsOfWhatItMakes(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "a", "b", "c")

@@ -143,6 +143,9 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// 続きから実行できる。<Work>/old の Sync は最善の努力で、電源断の後に移動したことのみが残りにくいように。
 		// durable.go）。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
+			// 書き込みか Sync に失敗した標識（自身が作成したもの）を残さない（次の uninstall が、中断した
+			// uninstall と誤認しないように）。
+			_ = removeFile(p.marker)
 			return nil, false, fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again", p.marker, err,
 				uninstallCommand(name))
 		}

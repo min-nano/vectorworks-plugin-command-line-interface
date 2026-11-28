@@ -277,7 +277,7 @@ func (o *Options) discard(p places, name, command string) error {
 	// 削除を始める前に、removeStaging が移動したことを残す。Sync・削除できなければ構築の場所に残す（次の
 	// install・uninstall が、Sync してから削除する）。
 	if err := removeStaging(p); err != nil {
-		fmt.Fprintf(o.stderr(), edition.Command+": %s cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
+		fmt.Fprintf(o.stderr(), edition.Command+": %s (or its .zip) cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
 			p.stageDir, err, name)
 	}
 	return nil
