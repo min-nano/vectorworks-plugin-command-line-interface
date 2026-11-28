@@ -2,7 +2,8 @@
 # PR に判定のレビュー（Approve / Request changes）を出す。GitHub の API が 5xx を返した場合は、
 # 間隔を空けて出し直す。
 #
-# review.yml の verdict ジョブ（scripts/review/verdict.sh）が使用する。5xx は GitHub 側の一時的な失敗であり、出し直せば
+# review.yml の verdict ジョブ（scripts/review/verdict.sh と、判定を決定できなかった場合の段）と
+# review-draft.yml が使用する。5xx は GitHub 側の一時的な失敗であり、出し直せば
 # 成功することが多い。4xx（権限が無い・内容が不正）は出し直しても変化しないため、直ちに失敗とする。
 #
 # 5xx であっても、GitHub 側ではレビューが作成されていることがある。そのまま出し直すと同じ判定が

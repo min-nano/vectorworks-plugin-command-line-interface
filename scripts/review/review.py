@@ -591,9 +591,13 @@ def previous_findings() -> list[dict[str, Any]]:
 			url = parent[url]
 		return url
 
+	# 結び付けるのは、インラインコメント（1 つの指摘）のみとする。PR へのコメント（まとめ）は複数の指摘を
+	# 含みうるため、それを示す再掲同士を 1 つの指摘としてまとめない（別々の指摘を失わないため。まとめは
+	# 独立した前回の指摘として列挙を続ける）。
+	inline_urls = {c["html_url"] for c in inline}
 	for c in findings:
 		if REPOST_TAG in (c.get("body") or ""):
-			for linked in set(URL.findall(c["body"])) & by_url.keys():
+			for linked in set(URL.findall(c["body"])) & inline_urls:
 				parent[root(linked)] = root(c["html_url"])
 	groups: dict[str, list[dict[str, Any]]] = {}
 	for c in findings:

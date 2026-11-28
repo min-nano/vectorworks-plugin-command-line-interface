@@ -113,8 +113,11 @@ approve() {
 		echo "::warning::could not check the pull request again after approving"
 		return 0
 	fi
+	# 取り下げに失敗した場合は、判定を決定しなかったものとして終了する（ワークフローの後の段が、下書きの
+	# PR でも最新の判定が Approve であれば取り下げる）。
 	if [ "$current" = draft ] && [ "$latest" = APPROVED ]; then
-		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)."
+		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)." ||
+			exit 1
 	fi
 }
 
