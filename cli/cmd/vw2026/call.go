@@ -11,8 +11,8 @@ import (
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
 
-// maxStdinBytes は、call が標準入力から読む引数の上限。要求の上限（空白を詰めた後の大きさ）より大きく取る
-// （整形した JSON の字下げと改行の分）。終わらない入力でメモリを使い切らないための歯止め。
+// maxStdinBytes は、call が標準入力から読み取る引数の上限。要求の上限（空白を除いた後の大きさ）より大きく設定する
+// （整形した JSON の字下げと改行の分）。終了しない入力によってメモリを使い尽くさないための上限。
 const maxStdinBytes = 16 * spool.MaxRequestBytes
 
 type callCmd struct {
@@ -32,9 +32,10 @@ the plug-in as it is and reserves no names of its own.
 The arguments are a JSON object. "-" reads them from the standard input.
 Without them, the tool is called with no arguments. Call does not check the
 arguments against the tool; the plug-in does. Call only refuses a request
-that the plug-in would not read (over 1 MiB once its spaces and line breaks
-are removed, or nested deeper than 64): it exits with 2 for it, before it looks
-at the bridge. It reads at most 16 MiB of the standard input.
+that the plug-in would not read: the whole request (the tool, the arguments
+and the session, with the spaces and line breaks outside the JSON strings
+removed) over 1 MiB, or nested deeper than 64. It exits with 2 for it, before
+it looks at the bridge. It reads at most 16 MiB of the standard input.
 
 	${cmd} call layers '{"include_sheets":false}'
 	echo '{"layer":"1F"}' | ${cmd} call layer_objects -
@@ -106,8 +107,8 @@ func (c *callCmd) run(e *env) int {
 	if c.Args != "" {
 		text := c.Args
 		if text == "-" {
-			// 読むのは maxStdinBytes まで（終わらない入力を渡されても読み続けない）。大きすぎるかは、空白を
-			// 詰めた要求で下の確かめが決める（整形した JSON は、詰めれば上限に収まることがあるため）。
+			// 読み取るのは maxStdinBytes まで（終了しない入力を渡されても読み取り続けない）。大きすぎるか否かは、
+			// 空白を除いた要求で下の検証が判定する（整形した JSON は、空白を除けば上限に収まることがあるため）。
 			data, err := io.ReadAll(io.LimitReader(e.stdin, maxStdinBytes+1))
 			if err != nil {
 				fmt.Fprintf(e.stderr, edition.Command+": read stdin: %v\n", err)
@@ -130,8 +131,8 @@ func (c *callCmd) run(e *env) int {
 		}
 		payload = json.RawMessage(strings.TrimSpace(text))
 	}
-	// プラグインが読まない要求（大きすぎる・入れ子が深すぎる）は、ブリッジを見る前に使い方の誤りにする（Call も
-	// 同じ確かめで断るが、ブリッジが止まっていると 5 が先に返り、引数を直せば良いことが分からないため）。
+	// プラグインが読み取らない要求（大きすぎる・入れ子が深すぎる）は、ブリッジを確認する前に使用方法の誤りとする
+	// （Call も同じ検証で拒否するが、ブリッジが停止していると 5 が先に返り、引数を修正すべきことが判別できないため）。
 	if _, err := spool.EncodeRequest(c.Tool, payload, c.Session); err != nil {
 		fmt.Fprintf(e.stderr, edition.Command+": %v\n", err)
 		return codeFor(err)

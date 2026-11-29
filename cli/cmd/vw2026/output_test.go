@@ -14,9 +14,9 @@ import (
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
 
-// 待つ上限は 0 から time.Duration に収まる秒数までの有限の数だけを受け、それ以外（負・NaN・無限大・大きすぎる・
-// 数でない）は、指定でも環境変数でも使い方の誤り（2）にする（time.Duration に直すと負になり、すぐに待つのを
-// やめてしまうため）。どのコマンドも同じ型を使う。
+// 待機の上限は 0 から time.Duration で表現できる秒数までの有限の数値のみを受け付け、それ以外（負・NaN・無限大・
+// 大きすぎる値・数値でないもの）は、指定でも環境変数でも使用方法の誤り（2）とする（time.Duration に変換すると負になり、
+// 直ちに待機を終了するため）。全てのコマンドが同じ型を使用する。
 func TestTimeoutMustBeInRange(t *testing.T) {
 	commands := []struct {
 		args []string
@@ -38,7 +38,7 @@ func TestTimeoutMustBeInRange(t *testing.T) {
 				t.Errorf("%v with %s=%s: %+v", command.args, command.env, value, r)
 			}
 		}
-		// 範囲の両端は受ける（ブリッジが無いので 5 で終わる）。
+		// 範囲の両端は受け付ける（ブリッジが存在しないため 5 で終了する）。
 		for _, value := range []string{"0", "9223372036"} {
 			if r := invoke(t, opts{}, append(append([]string{}, command.args...), "--timeout", value)...); r.code != exitDown {
 				t.Errorf("%v --timeout %s: %+v", command.args, value, r)
@@ -47,8 +47,8 @@ func TestTimeoutMustBeInRange(t *testing.T) {
 	}
 }
 
-// answerRaw は、ロックを掴んだスプール dir に置かれた要求を 1 つ受け取り、text をそのまま応答として書く（偽の
-// プラグインは詰めた JSON しか書かないので、空白や改行のある応答を真似る）。
+// answerRaw は、ロックを取得したスプール dir に配置された要求を 1 つ受け取り、text をそのまま応答として書き込む
+// （擬似プラグインは空白を除いた JSON のみを書き込むため、空白や改行を含む応答を再現する）。
 func answerRaw(t *testing.T, dir, text string) {
 	t.Helper()
 	done := make(chan struct{})
@@ -67,8 +67,8 @@ func answerRaw(t *testing.T, dir, text string) {
 	}()
 }
 
-// 応答に空白や改行があっても、出力は 1 行の JSON にする。文字列の < > & と数の綴りは、--raw の有無に依らず
-// そのまま出す。
+// 応答に空白や改行が含まれていても、出力は 1 行の JSON とする。文字列の < > & と数値の表記は、--raw の有無に
+// 依らずそのまま出力する。
 func TestCallPrintsOneLine(t *testing.T) {
 	response := "{\"ok\": true,\n \"result\": {\n  \"text\": \"x<y&z>\",\n  \"n\": 1.50\n }\n}"
 	for _, c := range []struct {
@@ -86,7 +86,7 @@ func TestCallPrintsOneLine(t *testing.T) {
 	}
 }
 
-// infiniteReader は終わらない標準入力（yes | vw2026 call x - のような誤り）。
+// infiniteReader は終了しない標準入力（yes | vw2026 call x - のような誤り）。
 type infiniteReader struct{}
 
 func (infiniteReader) Read(p []byte) (int, error) {
@@ -96,8 +96,8 @@ func (infiniteReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// プラグインが読まない要求（大きすぎる・入れ子が深すぎる）は、ブリッジを見る前に使い方の誤り（2）にし、要求を
-// 置かない。終わらない標準入力も、上限を超えたところで読むのをやめて 2 にする。
+// プラグインが読み取らない要求（大きすぎる・入れ子が深すぎる）は、ブリッジを確認する前に使用方法の誤り（2）とし、
+// 要求を配置しない。終了しない標準入力も、上限を超えた時点で読み取りを終了して 2 とする。
 func TestCallRefusesUnreadableRequests(t *testing.T) {
 	deep := strings.Repeat(`{"a":`, spool.MaxNestingDepth) + "1" + strings.Repeat("}", spool.MaxNestingDepth)
 	large := `{"a":"` + strings.Repeat("x", spool.MaxRequestBytes) + `"}`
@@ -112,14 +112,14 @@ func TestCallRefusesUnreadableRequests(t *testing.T) {
 		{"large stdin", []string{"call", "x", "-"}, strings.NewReader(large), "too large"},
 		{"endless stdin", []string{"call", "x", "-"}, infiniteReader{}, "too large"},
 	} {
-		// ブリッジが無くても 5 ではなく 2 にする（引数を直せば良いと分かるように）。
+		// ブリッジが存在しなくても 5 ではなく 2 とする（引数を修正すべきことが判別できるように）。
 		if r := invoke(t, opts{stdin: c.stdin}, c.args...); r.code != exitUsage || r.stdout != "" ||
 			!strings.Contains(r.stderr, c.want) {
 			t.Errorf("%s without the bridge: code %d, stderr %q", c.name, r.code, r.stderr)
 		}
 	}
-	// 大きすぎるかは空白を詰めた要求で決める（整形した JSON は、生の大きさが上限を超えても詰めれば収まる）。
-	// ブリッジが無いので 5 で終わる（2 ではない）。
+	// 大きすぎるか否かは空白を除いた要求で判定する（整形した JSON は、元の大きさが上限を超えても空白を除けば収まる）。
+	// ブリッジが存在しないため 5 で終了する（2 ではない）。
 	pretty := "{\n" + strings.Repeat(" ", spool.MaxRequestBytes) + "\"a\": 1\n}"
 	for _, args := range [][]string{{"call", "x", pretty}, {"call", "x", "-"}} {
 		if r := invoke(t, opts{stdin: strings.NewReader(pretty)}, args...); r.code != exitDown {
@@ -141,8 +141,8 @@ func TestCallRefusesUnreadableRequests(t *testing.T) {
 	}
 }
 
-// 出力を JSON にできなければ（emit が NaN を受けた・emitRaw が JSON でないものを受けた）、標準出力に何も書かずに
-// 失敗（1）にする（呼ぶ側に壊れた 1 行を渡さない）。
+// 出力を JSON にできなければ（emit が NaN を受け取った・emitRaw が JSON でないものを受け取った）、標準出力に何も
+// 書き込まずに失敗（1）とする（呼び出し元に不正な 1 行を渡さない）。
 func TestEmitRefusesWhatIsNotJSON(t *testing.T) {
 	for name, write := range map[string]func(e *env) int{
 		"emit":    func(e *env) int { return emit(e, math.NaN()) },

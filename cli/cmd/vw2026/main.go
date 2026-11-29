@@ -312,8 +312,8 @@ func open(e *env) *spool.Bridge {
 	return spool.Open(dir)
 }
 
-// emit は値を JSON 1 行で標準出力へ書き込む。< > & を \u003c などに書き換えない（HTML に埋め込む出力では
-// なく、--raw の有無で同じ値の表記が変わらないように）。
+// emit は値を JSON 1 行で標準出力へ書き込む。< > & を \u003c などに置換しない（HTML に埋め込む出力では
+// なく、--raw の有無によって同じ値の表記が変化しないように）。
 func emit(e *env, value any) int {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
@@ -325,8 +325,8 @@ func emit(e *env, value any) int {
 	return emitRaw(e, bytes.TrimSuffix(buffer.Bytes(), []byte("\n")))
 }
 
-// emitRaw は JSON の data を詰めて（空白と改行を除いて）1 行で書き込む。通信規則は応答を詰めて書き込むとは
-// 定めていないため、プラグインが改行を入れても出力を 1 行に保つ（数や文字列の表記は変えない）。
+// emitRaw は JSON の data を、空白と改行を除いて 1 行で書き込む。通信規則は応答の空白を除くことを定めていない
+// ため、プラグインが改行を含めても出力を 1 行に保つ（数値や文字列の表記は変更しない）。
 // 書き込めなければ（ディスクが一杯など）失敗の終了コードを返す（呼び出し元のスクリプトが、空や途中までの出力を
 // 正しいものとして扱わないように）。読み取る側が閉じたパイプへの書き込みは、macOS と Linux では Go の既定の通り
 // SIGPIPE で終了し、ここへは到達しない（Windows では誤りとして到達する）。

@@ -14,8 +14,8 @@ import (
 	. "github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
 
-// ロックが FIFO・リンクなら、開いて待たずに、調べられないという誤りを返す。Open は止まっていると判定し、理由を
-// Reason に載せる（FIFO を O_NONBLOCK なしで開くと、書き手を待って status も call も止まる）。
+// ロックが FIFO・リンクであれば、開いて待機せずに、調査できないという誤りを返す。Open は停止していると判定し、
+// 理由を Reason に記載する（FIFO を O_NONBLOCK なしで開くと、書き込み側を待機して status も call も停止する）。
 func TestLockThatIsNotARegularFile(t *testing.T) {
 	for _, kind := range []string{"fifo", "link"} {
 		t.Run(kind, func(t *testing.T) {
