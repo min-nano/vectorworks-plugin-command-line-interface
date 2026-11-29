@@ -6,11 +6,12 @@ on:
 permissions:
   contents: read
 
-# CLI（cli/）の Go のテストとビルドの検証。C++ のテストは test-cpp.yml が実行する。
+# CLI（cli/）の Go のテストとファジング。C++ のテストは test-cpp.yml が実行する。配布する実行ファイルの
+# ビルドは build.yml が行う（ビルドできることもそこで確認する）。
 # 整形と go vet は format.yml・lint.yml が行う（docs/format.md・docs/lint.md）。
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       # Vectorworks の対応 OS (darwin・windows) でのみテストする。
@@ -70,29 +71,3 @@ jobs:
         with:
           name: fuzz-crashers
           path: cli/internal/spool/testdata/fuzz/
-
-  # 配布する 3 つのターゲットへ cgo なしでビルドできるかを、SDK を取得せずに確認する。配布する
-  # 実行ファイルは build.yml が作成するため、ここの出力はアップロードしない。
-  cross-build:
-    name: cross-build
-    needs: test
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: cli
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
-      - name: build
-        run: |
-          set -eu
-          for target in darwin/arm64 darwin/amd64 windows/amd64; do
-            os="${target%/*}"; arch="${target#*/}"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -o "$RUNNER_TEMP/vw2026-${os}-${arch}" ./cmd/vw2026
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -tags vw2025 -o "$RUNNER_TEMP/vw2025-${os}-${arch}" ./cmd/vw2026
-          done

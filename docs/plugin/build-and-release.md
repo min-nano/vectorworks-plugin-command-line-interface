@@ -100,7 +100,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 | ワークフロー | 内容 |
 | --- | --- |
-| `test-go.yml` | Go のテスト（mac・Windows）と、配布する 3 つのターゲットへのビルドの検証（出力はアップロードしない）。テストとビルドは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
+| `test-go.yml` | Go のテスト（mac・Windows）。テストは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。配布する 3 つのターゲットへのビルドは `build.yml` が行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
 | `format.yml` | `scripts/format.sh`（[整形](../format.md)） |
 | `test-cpp.yml` | 無 SDK の単体テストと通信規則のフィクスチャの照合を mac・Windows・ubuntu で実行する。mac と Windows でカバレッジを測定し、共通部（`src/core`）の分を Codecov へ送信する（フラグ `cpp`）。ubuntu の clang で `core/Json` のファジングを 120 秒実行する。サニタイザの付与の方法とカバレッジの測定方法は `test-cpp.yml` の注釈 |
 | `lint.yml` | `scripts/lint.sh`（[検査](../lint.md)） |
@@ -116,7 +116,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 | `review-draft.yml` | 下書きに戻された PR・下書きの PR への push | 自動レビューの以前の Approve を取り下げる（[自動レビュー](../review.md)） |
 | `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`ci.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
 
-**チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`test-go / test (macos-latest)`・
+**チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`test-go / macos-latest`・
 `build / build-mac`・`release / verify-result`・`format / format` など）。必須のチェックはこの名前で指定します。ジョブの ID・名前を変更する
 場合は、ルールセットの必須のチェックも同時に変更します（変更しないと、必須のチェックが報告されず、マージキューが
 進行しないため）。

@@ -12,7 +12,7 @@ permissions:
 # テストは test-go.yml が実行する。
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       # Vectorworks の対応 OS（darwin・windows）でテストする。MSVC には
