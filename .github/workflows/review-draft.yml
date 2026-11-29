@@ -72,6 +72,6 @@ jobs:
             exit 1
           fi
           scripts/review/submit.sh REQUEST_CHANGES \
-            "Could not check the verdict of the draft pull request (${HEAD_SHA}) because of an error. This review withdraws any previous approval (this is not a finding on the code)." ||
+            "誤りにより下書きの PR（${HEAD_SHA}）の判定を確認できなかったため、以前の Approve があれば取り下げます（コードへの指摘ではありません）。" ||
             echo "::error::could not submit the Request changes either"
           exit 1

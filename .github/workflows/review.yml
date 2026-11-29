@@ -373,7 +373,7 @@ jobs:
             exit 1
           fi
           scripts/review/submit.sh REQUEST_CHANGES \
-            "The verdict for ${HEAD_SHA} could not be decided because of an error, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow." ||
+            "誤りにより ${HEAD_SHA} の判定を決定できなかったため、承認しません（コードへの指摘ではありません）。Actions のログを確認し、ワークフローを再実行してください。" ||
             echo "::error::could not submit the Request changes either"
           echo "::error::the verdict could not be decided; check the log and re-run the workflow"
           exit 1

@@ -476,14 +476,16 @@ STEP_1 = (
 )
 
 # 指摘が無かった場合のまとめのコメント（ワークフローは issues_found が false であることを確認して
-# Approve する）。
+# Approve する）と、コメントの言語（日本語。利用者が読むため）。
 SUMMARY = (
 	"Use `--comment` behaviour: if no issues are found, post the summary comment in exactly the "
 	'format the procedure gives (containing "## Code review" and "No issues found"), with '
 	"issues_found set to false. If you post a summary when issues were found, set issues_found to "
 	"true. Post it with the mcp__github_inline_comment__create_summary_comment tool instead of "
 	"`gh pr comment`, which is not available. Post inline comments with "
-	"mcp__github_inline_comment__create_inline_comment."
+	"mcp__github_inline_comment__create_inline_comment. Write the text of every comment you post "
+	"(inline comments and the summary) in Japanese, in the formal style of the repository's "
+	"documents; keep code, identifiers, file paths, URLs and the `## Code review` heading as they are."
 )
 
 

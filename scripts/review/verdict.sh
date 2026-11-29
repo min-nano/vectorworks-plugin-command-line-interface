@@ -52,8 +52,11 @@ finding_tag='<!-- claude-review-finding -->'
 # インラインコメントにできなかった指摘（1 つの指摘）の標識（review.py の FALLBACK_TAG）。
 fallback_tag='<!-- claude-review-fallback -->'
 mode="${MODE:-}"
+# PR に投稿する文言は日本語とする（利用者が読むため。ログの文言は英語）。
 kind=review
 [ "$mode" = rereview ] && kind=re-review
+kind_ja=レビュー
+[ "$mode" = rereview ] && kind_ja=再レビュー
 
 # 判定まで決定して終了したか（GITHUB_OUTPUT の decided）。予期しない失敗（GitHub の API の失敗による
 # set -e での停止など）では false のまま終了し、ワークフローの後の段が標識の無い Request changes を出す
@@ -136,7 +139,7 @@ approve() {
 	# 取り下げに失敗した場合は、判定を決定しなかったものとして終了する（ワークフローの後の段が、下書きの
 	# PR でも最新の判定が Approve であれば取り下げる）。
 	if [ "$current" = draft ] && [ "$latest" = APPROVED ]; then
-		submit REQUEST_CHANGES "The pull request was converted to a draft while it was being approved (${HEAD_SHA}). The approval is withdrawn (this is not a finding on the code)." ||
+		submit REQUEST_CHANGES "Approve を出す間に PR が下書きに戻されたため（${HEAD_SHA}）、Approve を取り下げます（コードへの指摘ではありません）。" ||
 			exit 1
 	fi
 }
@@ -166,7 +169,7 @@ post() {
 # 以前の判定が Approve であれば、標識の無い Request changes で取り下げる。
 withdraw() {
 	if [ "${STATE:-}" = open ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
-		submit REQUEST_CHANGES "$1 The previous approval is withdrawn (this is not a finding on the code)."
+		submit REQUEST_CHANGES "$1以前の Approve を取り下げます（コードへの指摘ではありません）。"
 	fi
 }
 
@@ -174,10 +177,10 @@ case "$mode" in
 none)
 	case "${CHECKS:-}" in
 	failed)
-		withdraw "Other workflows did not succeed for ${HEAD_SHA}, so it was not reviewed. Re-run the review workflow (all jobs) after re-running them."
+		withdraw "${HEAD_SHA} の他のワークフローが成功しなかったため、レビューしていません。それらを再実行して成功した後に、review のワークフロー（全てのジョブ）を再実行してください。"
 		;;
 	timeout)
-		withdraw "Other workflows did not complete for ${HEAD_SHA} in time, so it was not reviewed. Re-run the review workflow (all jobs) when they complete."
+		withdraw "${HEAD_SHA} の他のワークフローが時間内に完了しなかったため、レビューしていません。それらが完了した後に、review のワークフロー（全てのジョブ）を再実行してください。"
 		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run the review workflow (all jobs) when they complete"
 		finish 1
 		;;
@@ -190,10 +193,10 @@ resubmit)
 	fi
 	case "${VERDICT_STATE:-}" in
 	APPROVED)
-		approve "$(printf '%s\n\n%s was reviewed earlier by Claude with no issues found; the verdict is submitted again.' "$marker" "$HEAD_SHA")"
+		approve "$(printf '%s\n\n%s は以前に Claude がレビューし、指摘はありませんでした。判定を出し直します。' "$marker" "$HEAD_SHA")"
 		;;
 	*)
-		submit REQUEST_CHANGES "$(printf '%s\n\n%s was reviewed earlier by Claude with issues found; the verdict is submitted again. See the earlier comments.' "$marker" "$HEAD_SHA")"
+		submit REQUEST_CHANGES "$(printf '%s\n\n%s は以前に Claude がレビューし、指摘がありました。判定を出し直します。以前のコメントを確認してください。' "$marker" "$HEAD_SHA")"
 		;;
 	esac
 	finish 0
@@ -201,13 +204,13 @@ resubmit)
 draft)
 	# 待機の間にレビュー準備完了に戻された場合は取り下げない（その実行がレビューする）。
 	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
-		STATE=open withdraw "The pull request is a draft (${HEAD_SHA}); its changes are reviewed again when it is ready for review."
+		STATE=open withdraw "PR が下書きであるため（${HEAD_SHA}）、レビュー準備完了の状態に変更した際に再度レビューします。"
 	fi
 	finish 0
 	;;
 review | rereview) ;;
 *)
-	withdraw "The review job of ${HEAD_SHA} failed before the review."
+	withdraw "${HEAD_SHA} の review ジョブがレビューの前に失敗しました。"
 	echo "::error::the review job failed before deciding what to review; check its log and re-run the workflow"
 	finish 1
 	;;
@@ -285,8 +288,8 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				echo "::error::could not post an inline comment (or check that it was posted): $err; re-run this job later"
 				exit 1
 			fi
-			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
-			fallback="$(jq -r --arg tag "$finding_tag $fallback_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
+			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then "（ベースの側）" else "" end)"' <<<"$comment")"
+			fallback="$(jq -r --arg tag "$finding_tag $fallback_tag" --arg where "$where" '"\($tag)\n**`\($where)`**（インラインコメントにできなかった指摘）\n\n\(.body)"' <<<"$comment")"
 			# 投稿できなければ、判定を決定しなかったものとして終了する（指摘を失ったまま判定を出さない）。
 			if ! post "repos/$repo/issues/$PR/comments" -F body=@- <<<"$fallback"; then
 				echo "::error::could not post the finding on $where; re-run this job later"
@@ -317,15 +320,15 @@ if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 		finish 0
 	fi
 	submit REQUEST_CHANGES \
-		"The Claude ${kind} did not finish, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow."
+		"Claude の${kind_ja}が最後まで終了しなかったため、承認しません（コードへの指摘ではありません）。Actions のログを確認し、ワークフローを再実行してください。"
 	echo "::error::the ${kind} of PR #${PR} did not finish (review job: ${REVIEW_RESULT:-}, ok: ${ok}, inline: ${inline}, summaries: ${summaries}). Requested changes; check the log and re-run the workflow."
 	finish 1
 fi
 if [ "$inline" -gt 0 ]; then
-	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the comments.' "$marker" "$kind" "$inline")"
+	submit REQUEST_CHANGES "$(printf '%s\n\nClaude の%sで指摘が %s 件ありました。コメントを確認してください。' "$marker" "$kind_ja" "$inline")"
 elif [ "$clean" -gt 0 ] && [ "$clean" -eq "$summaries" ]; then
-	approve "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")"
+	approve "$(printf '%s\n\nClaude の%sで指摘はありませんでした。' "$marker" "$kind_ja")"
 else
-	submit REQUEST_CHANGES "$(printf '%s\n\nThe summary comment of the Claude %s reports issues. Read the summary comment.' "$marker" "$kind")"
+	submit REQUEST_CHANGES "$(printf '%s\n\nClaude の%sのまとめのコメントに指摘があります。まとめのコメントを確認してください。' "$marker" "$kind_ja")"
 fi
 finish 0
