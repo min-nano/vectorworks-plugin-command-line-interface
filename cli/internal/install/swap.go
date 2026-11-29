@@ -25,7 +25,7 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 	// 構築しない。
 	again := installCommand(name, tag)
 	stillOld := "nothing is changed; quit Vectorworks, then run " + again + " again"
-	if _, err := o.settleOld(p, name, again, stillOld); err != nil {
+	if _, err := o.settleOld(p, name, again, "nothing is changed", stillOld); err != nil {
 		return nil, err
 	}
 	if err := removeStaging(p); err != nil {
@@ -50,7 +50,12 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 		_ = removeStaging(p)
 		return nil, err
 	}
-	hadOld := exists(p.dest)
+	hadOld, err := present(p.dest)
+	if err != nil {
+		note := moved.restore()
+		_ = removeStaging(p)
+		return nil, fmt.Errorf("%w%s", checkError(p.dest, err, again), note)
+	}
 	if hadOld {
 		if err := rename(p.dest, p.oldDir); err != nil {
 			note := moved.restore()
@@ -106,10 +111,14 @@ func (o *Options) finishInstall(p places, name, tag string, moved *movedCLI, had
 	} else {
 		cleanUp := "the new version is installed; quit Vectorworks, then run " + again +
 			" again to clean it up"
-		keptDir, kept = o.settleOld(p, name, again, cleanUp)
+		keptDir, kept = o.settleOld(p, name, again, "the new version is installed", cleanUp)
 	}
-	if kept != nil && hadOld && exists(p.oldDir) {
-		keptDir = p.oldDir
+	// 前の版が残存しているかを確認できなければ、残存しているものとして扱う（存在しないとみなすと、前の版へ戻すべき
+	// 退避した CLI を cleanOldCLIs が削除し、前の版から CLI が欠落する）。
+	if kept != nil && hadOld {
+		if there, err := present(p.oldDir); there || err != nil {
+			keptDir = p.oldDir
+		}
 	}
 	note := ""
 	if hadOld && keptDir != "" {
@@ -223,15 +232,31 @@ func removeStaging(p places) error {
 // again は、再実行するコマンド（install <name>@<tag>。整理できない場合の案内に使用する）。
 // advice は、Vectorworks が使用しているかもしれないため残置する場合に付記する、
 // 次に行うこと（呼び出し元が決定する。差し替えの前は何も変更していない、差し替えの後は新しい版が
-// インストールされている）。
-func (o *Options) settleOld(p places, name, again, advice string) (string, error) {
-	switch {
-	case !exists(p.oldDir):
+// インストールされている）。state は、その状態のみ（確認できずに整理しない場合に付記する）。
+func (o *Options) settleOld(p places, name, again, state, advice string) (string, error) {
+	// 判定に使用するものを確認できなければ、何も変更せずに失敗とする（存在しないとみなすと、唯一の版である可能性の
+	// ある old を削除しうる）。確認するのは、その判定に必要なもののみ（old が存在しなければ、何も整理しないため他は
+	// 確認しない）。
+	oldThere, err := present(p.oldDir)
+	if err != nil {
+		return "", fmt.Errorf("%w; %s", checkError(p.oldDir, err, again), state)
+	}
+	if !oldThere {
 		return "", nil
-	case !exists(p.dest) && exists(p.marker):
-		return "", fmt.Errorf("%s was left by an uninstall that stopped halfway; run uninstall %s again to finish it",
-			p.oldDir, name)
-	case !exists(p.dest):
+	}
+	destThere, err := present(p.dest)
+	if err != nil {
+		return "", fmt.Errorf("%w; %s", checkError(p.dest, err, again), state)
+	}
+	if !destThere {
+		markerThere, err := present(p.marker)
+		if err != nil {
+			return "", fmt.Errorf("%w; %s", checkError(p.marker, err, again), state)
+		}
+		if markerThere {
+			return "", fmt.Errorf("%s was left by an uninstall that stopped halfway; run uninstall %s again to finish it",
+				p.oldDir, name)
+		}
 		return "", fmt.Errorf("%s was left by an install or uninstall that stopped halfway; "+
 			"it may be the only copy of %s. Move it back to %s or delete it, then run %s again",
 			p.oldDir, name, p.dest, again)
@@ -293,7 +318,28 @@ func renameError(dir string, err error, command string) error {
 		dir, err, command)
 }
 
+// exists は path が存在するか（確認できなければ偽）。確認できない場合を区別しない判定に使用する。削除・移動の可否の
+// 判定は present を使用する。
 func exists(path string) bool {
-	_, err := os.Lstat(path)
+	_, err := lstat(path)
 	return err == nil
+}
+
+// present は path が存在するか。存在しない以外の理由で確認できなければ（権限・到達できない共有）、その誤りを返す
+// （存在しないとみなして続行すると、唯一の版である可能性のある <Work>/old/<name>/ を見落とし、削除・移動の判定を誤る
+// ため。遵守事項 9 の制約）。
+func present(path string) (bool, error) {
+	_, err := lstat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	}
+	return false, err
+}
+
+// checkError は、present が確認できなかった場合の文言。command（再実行するコマンド）を案内する。
+func checkError(path string, err error, command string) error {
+	return fmt.Errorf("cannot check whether %s is there (%w); run %s again once it can be checked", path, err, command)
 }

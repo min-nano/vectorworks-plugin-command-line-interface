@@ -174,4 +174,5 @@ var (
 	mkdirAll   = os.MkdirAll
 	writeFile  = writeSynced
 	openFile   = os.OpenFile
+	lstat      = os.Lstat
 )

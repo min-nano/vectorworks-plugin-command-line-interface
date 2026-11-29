@@ -134,6 +134,13 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	if err != nil {
 		return nil, err
 	}
+	// 作業領域を検証する（ロックの調査もその下を参照するため、先に行う）。作業領域の誤りは vectorworks_running より
+	// 優先する（Vectorworks の終了を待機しても解消しないため）。--check は作業領域を変更しないため検証しない。
+	if !check {
+		if err := p.plainWork(); err != nil {
+			return nil, err
+		}
+	}
 	// ネットワークの不要な検証を、レジストリを取得する前に行う（cli の無い <Plug-Ins> ならば、
 	// 取得せずに拒否する）。--registry の記法の誤りは、それより先に使用方法の誤りとする。
 	if err := CheckRegistries(o.Registries); err != nil {
@@ -219,10 +226,20 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// （uninstall は移動してから停止するため、その場合は <Plug-Ins>/<name>/ が存在しない）。
 	// いずれの経路でも先に削除する（残置すると、この後の install が差し替えの途中で停止した場合に、
 	// 次の uninstall がそれを中断した uninstall とみなし、唯一残存した old/<name>/ を削除する）。
+	// 削除できなければ（ウイルス対策ソフトが開いている場合など）、差し替える経路は何も変更せずに失敗とする
+	// （標識を残置したまま差し替えへ進まない）。差し替えない経路（upToDate。フックのみを実行する）は、
+	// 標識が危険となる差し替えの途中の停止が生じないため、通知して続行する（以後の install・uninstall が再度削除する）。
 	// 削除した後、差し替えの前に <Work>/old を Sync する（最善の努力。電源断の後に、削除した標識が差し替えの途中の
 	// 状態と共に戻りにくいように。durable.go）。
 	if installed != nil {
-		_ = removeFile(p.marker)
+		if err := removeFile(p.marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if !upToDate {
+				return nil, fmt.Errorf("cannot delete %s, left by an earlier uninstall (%v); nothing is changed. Close "+
+					"what has it open (antivirus software), then run %s again", p.marker, err, installCommand(name, result.Tag))
+			}
+			fmt.Fprintf(o.stderr(), edition.Command+": cannot delete %s, left by an earlier uninstall (%v); it is left. "+
+				"Installing another tag of %s fails until it can be deleted (close what has it open)\n", p.marker, err, name)
+		}
 		if exists(p.old) {
 			syncMoves(p.old)
 		}
@@ -330,7 +347,7 @@ func previousTag(p places, name string, installed *Record) string {
 // その誤りを返す（存在しないとみなして進行しない）。install と uninstall はいずれもこれのみで
 // 決定する（遵守事項 9 の制約）。
 func pluginFolder(dest string) (bool, error) {
-	info, err := os.Lstat(dest)
+	info, err := lstat(dest)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return false, nil
