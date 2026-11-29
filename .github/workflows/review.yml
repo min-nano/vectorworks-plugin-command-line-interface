@@ -8,7 +8,8 @@ on:
 
 # 既定は setup ジョブに必要な最小限とする。review ジョブは PR・issue の読み取りのために
 # pull-requests: read・issues: read を、他のワークフローの状況の取得のために actions: read を、
-# Anthropic への WIF のために id-token: write を追加で持つ（PR への書き込みの権限は持たない）。PR への書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
+# Anthropic への WIF のために id-token: write を追加で持つ（PR への書き込みの権限は持たない）。PR への
+# 書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
 permissions:
   contents: read
 
@@ -181,8 +182,8 @@ jobs:
       - name: Decide what to review
         # mode は review（PR 全体）・rereview（前回の判定からの差分）・resubmit（この head の判定を出し
         # 直す）・none（何もしない）。他のワークフローが成功しなかった場合と、待機の間に head が進んだ場合は
-        # none（verdict ジョブが checks の結果に従って処理する）。再レビューの base は差分の起点であり、前回の head が現在の
-        # head の祖先でなければ空（PR 全体を確認する）。
+        # none（verdict ジョブが checks の結果に従って処理する）。再レビューの base は差分の起点であり、
+        # 前回の head が現在の head の祖先でなければ空（PR 全体を確認する）。
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}

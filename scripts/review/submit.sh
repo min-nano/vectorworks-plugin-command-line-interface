@@ -61,7 +61,8 @@ while true; do
 	# gh は、本文が JSON ならば「gh: <message> (HTTP 422)」、そうでなければ（ロードバランサの HTML
 	# など）「gh: HTTP 502」と出力する。4xx（権限が無い・内容が不正）は出し直しても変化しないため直ちに
 	# 失敗とし、それ以外（5xx と、HTTP の状態の無い接続の失敗）は出し直す。但し、レート制限（429・
-	# rate limit を示す 403・submitted too quickly を示す 422）は一時的なものであるため、長い間隔（RATE_LIMIT_DELAY）を空けて出し直す
+	# rate limit を示す 403・submitted too quickly を示す 422）は一時的なものであるため、長い間隔
+	# （RATE_LIMIT_DELAY）を空けて出し直す
 	# （多数のコメントを続けて投稿した直後に、二次的なレート制限に達することがあるため）。
 	wait="$delay"
 	limited=false

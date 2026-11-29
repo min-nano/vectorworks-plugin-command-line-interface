@@ -97,6 +97,17 @@ submit() {
 	return "$status"
 }
 
+# PR の head が HEAD_SHA から進んでいれば、その旨を出力してコード 0 で戻る（確認できない場合は 1）。
+head_moved() {
+	local head
+	head="$(gh api "repos/$repo/pulls/$PR" --jq .head.sha)" || return 1
+	if [ -n "$head" ] && [ "$head" != "$HEAD_SHA" ]; then
+		echo "::notice::the head of the pull request moved to $head; the review of $HEAD_SHA is not posted"
+		return 0
+	fi
+	return 1
+}
+
 # Approve を出す。失敗した場合は原因を示し、判定を決定しなかったものとして終了する（ワークフローの後の段が、
 # 標識の無い Request changes を出す。以前の Approve を残したまま、判定の無い状態としない）。
 approve() {
@@ -221,6 +232,11 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 	summaries="$(jq '.summaries | length' "$RESULTS_FILE")"
 	clean="$(jq '[.summaries[] | select(.issues_found == false)] | length' "$RESULTS_FILE")"
 
+	# head が進んでいれば投稿しない（HEAD_SHA が PR から外れると、インラインコメントが 422 で拒否され、
+	# 古い commit への指摘が PR へのコメントとして投稿されるため。新しい head の実行がレビューする）。
+	if head_moved; then
+		finish 0
+	fi
 	# この実行で既に投稿したコメントの標識（このジョブを再実行した場合）。
 	# 一覧の取得に失敗した場合は停止する（空とみなして全てを重複して投稿しないため）。
 	# 標識は bot のコメントのもののみとする（第三者が標識を書き込んで投稿を抑止できない
@@ -243,6 +259,10 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 			if grep -qiE 'HTTP 429|rate limit|too quickly' <<<"$err"; then
 				echo "::error::could not post an inline comment because of the GitHub API rate limit; re-run this job later"
 				exit 1
+			fi
+			# 422 は head が進んだ場合にも返される。その場合は投稿を止める（上記と同じ理由）。
+			if grep -q 'HTTP 422' <<<"$err" && head_moved; then
+				finish 0
 			fi
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗（5xx・
 			# 接続の失敗。作成されていることがある）では、作成されていれば次へ進み、そうでなければ判定を決定
@@ -298,7 +318,7 @@ if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 	finish 1
 fi
 if [ "$inline" -gt 0 ]; then
-	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the inline comments.' "$marker" "$kind" "$inline")"
+	submit REQUEST_CHANGES "$(printf '%s\n\nThe Claude %s found %s issue(s). See the comments.' "$marker" "$kind" "$inline")"
 elif [ "$clean" -gt 0 ] && [ "$clean" -eq "$summaries" ]; then
 	approve "$(printf '%s\n\nThe Claude %s found no issues.' "$marker" "$kind")"
 else
