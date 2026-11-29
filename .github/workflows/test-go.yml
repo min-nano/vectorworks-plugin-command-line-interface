@@ -1,22 +1,17 @@
-name: go
+name: test-go
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
 
-# CLI（cli/）の Go のテストとビルド。C++ のテストは cpp.yml が実行する。
+# CLI（cli/）の Go のテストとファジング。C++ のテストは test-cpp.yml が実行する。配布する実行ファイルの
+# ビルドは build.yml が行う（ビルドできることもそこで確認する）。
 # 整形と go vet は format.yml・lint.yml が行う（docs/format.md・docs/lint.md）。
 jobs:
   test:
-    # ジョブ名に go を付与する。cpp.yml と同じ名前ではチェックの名前が重複し、必須の
-    # チェックがいずれのジョブを指すか区別できないため（fuzz も同様。build も、build.yml のビルドと
-    # 区別できるように付与する）。
-    name: go test (${{ matrix.os }})
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       # Vectorworks の対応 OS (darwin・windows) でのみテストする。
@@ -43,7 +38,7 @@ jobs:
         shell: bash
       # OS ごとに分岐するコード（launch など）があるため、全 OS の結果を送信する（Codecov で
       # 統合される）。
-      # C++（cpp.yml の cpp）と区別して参照できるように、go のフラグを付与する。
+      # C++（test-cpp.yml の cpp）と区別して参照できるように、go のフラグを付与する。
       # 第三者の Action であるためコミットに固定する（更新するのは Dependabot）。
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
@@ -55,7 +50,7 @@ jobs:
   # NestingDepth のファジング（cli/internal/spool/fuzz_test.go）。OS に依存しない
   # 純粋な関数であるため ubuntu でのみ実行する。test の go test はシードのみを検証する。
   fuzz:
-    name: go fuzz
+    name: fuzz
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -76,29 +71,3 @@ jobs:
         with:
           name: fuzz-crashers
           path: cli/internal/spool/testdata/fuzz/
-
-  # 配布する 3 つのターゲットへ cgo なしでビルドできるかを、SDK を取得せずに確認する。配布する
-  # 実行ファイルは build.yml が作成するため、ここの出力はアップロードしない。
-  build:
-    name: go build
-    needs: test
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: cli
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
-      - name: build
-        run: |
-          set -eu
-          for target in darwin/arm64 darwin/amd64 windows/amd64; do
-            os="${target%/*}"; arch="${target#*/}"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -o "$RUNNER_TEMP/vw2026-${os}-${arch}" ./cmd/vw2026
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -tags vw2025 -o "$RUNNER_TEMP/vw2025-${os}-${arch}" ./cmd/vw2026
-          done

@@ -7,7 +7,7 @@
 # 除去したもの（タグを 128 文字の上限に収めるため）。別のブランチが同一の slug になりうる
 # （claude/foo と claude-foo、日本語のみの名前）ため、一意にするのは PR 番号と sha。slug が空ならば
 # dev-<PR 番号>-<短い sha>。タグを生成するのはこのスクリプトのみで、build.yml が使用する
-# （cleanup-dev-release.yml と build.yml の release の下書きの整理は、この形式の末尾の
+# （cleanup-dev-release.yml と release.yml の release の下書きの整理は、この形式の末尾の
 # -<PR 番号>-<短い sha> で PR のタグを識別する）。
 #
 #   scripts/dev-tag.sh <branch> <PR 番号> <短い sha>
@@ -23,7 +23,7 @@ case "$pr" in
 	exit 1
 	;;
 esac
-# 短い sha は小文字の 16 進 7 桁（cleanup-dev-release.yml と build.yml が同じ形式で識別する）。
+# 短い sha は小文字の 16 進 7 桁（cleanup-dev-release.yml と release.yml が同じ形式で識別する）。
 case "$sha" in
 [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
 *)

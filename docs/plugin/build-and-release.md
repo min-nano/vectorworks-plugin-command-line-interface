@@ -44,7 +44,7 @@ SDK のリンクとバンドルの構成は、SDK リファレンスの実機確
 ubuntu（CMake 3.28・clang 18）で、テストの構成（`-DVW_BUILD_PLUGIN=OFF`）の
 `compile_commands.json` とリンクの指定が 3.20 と 3.24 の既定で同一であること、OBJCXX を有効にした
 最小の構成で上記の版の指定が同一であることを確認しています。プラグインの構成（SDK が必要）は
-CI の `build.yml` と実機で検証します。
+CI の `build.yml`・`release.yml` と実機で検証します。
 
 ### ローカル環境でのビルド
 
@@ -91,15 +91,40 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 ## CI
 
+`ci.yml` が起点のワークフローです（push（main）/ PR（作成・push・再オープン・レビュー準備完了への変更）/
+マージキュー / 手動）。次の各ワークフローを呼び出し（`workflow_call`）、それらの結果を `result`（必須のチェック）に
+集約し、PR では `result` が終了した後に自動レビュー（`review.yml`）を呼び出します（`needs`）。1 つのワークフローとするのは、ワークフローを跨ぐ
+`needs` は記述できず、自動レビューがテスト・ビルドの完了を待機できないためです。呼び出すのは `ci.yml` のみとし、
+呼び出されたワークフローは他を呼び出しません（構成を 1 段に保つ）。同じ PR の実行の扱い（新しい push での停止・
+`cleanup-dev-release.yml` との関係）は `ci.yml` の `concurrency` の注釈にあります。
+
+| ワークフロー | 内容 |
+| --- | --- |
+| `test-go.yml` | Go のテスト（mac・Windows）。テストは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。配布する 3 つのターゲットへのビルドは `build.yml` が行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
+| `format.yml` | `scripts/format.sh`（[整形](../format.md)） |
+| `test-cpp.yml` | 無 SDK の単体テストと通信規則のフィクスチャの照合を mac・Windows・ubuntu で実行する。mac と Windows でカバレッジを測定し、共通部（`src/core`）の分を Codecov へ送信する（フラグ `cpp`）。ubuntu の clang で `core/Json` のファジングを 120 秒実行する。サニタイザの付与の方法とカバレッジの測定方法は `test-cpp.yml` の注釈 |
+| `lint.yml` | `scripts/lint.sh`（[検査](../lint.md)） |
+| `build.yml` | mac と Windows のビルドと梱包（下記）。公開先と刻印を `release.yml` に渡す |
+| `release.yml` | `build.yml` の後に実行する。ビルドした zip の公開と、公開した資産の検証（下記） |
+| `test-hooks.yml` | `cli` のフック（`scripts/hooks/`）のテスト。mac で `tests/hooks/hooks_test.sh`（`sh`）、Windows で `tests/hooks/Hooks.Tests.ps1`（Pester。Windows PowerShell 5.1）を実行する（[インストール「テスト」](install-and-update.md#テスト)） |
+| `review.yml` | PR のみ。Claude による自動レビューと判定。レビュー準備完了の PR のみ、上の全てが成功した場合に `review` ジョブがレビューし（PR に書き込まない）、`verdict` ジョブが投稿と判定を行う。`setup` ジョブは、固定した Agent SDK をインストールでき、固定した code-review プラグインを取り出せるかを毎回確認する（[自動レビュー](../review.md)） |
+
+次のワークフローは `ci.yml` とは別に起動します。
+
 | ワークフロー | 起動 | 内容 |
 | --- | --- | --- |
-| `go.yml` | push / PR・マージキュー | Go のテスト（mac・Windows）と、配布する 3 つのターゲットへのビルドの検証（出力はアップロードしない）。テストとビルドは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
-| `format.yml` | push / PR・マージキュー | `scripts/format.sh`（[整形](../format.md)） |
-| `cpp.yml` | push / PR・マージキュー | 無 SDK の単体テストと通信規則のフィクスチャの照合を mac・Windows・ubuntu で実行する。mac と Windows でカバレッジを測定し、共通部（`src/core`）の分を Codecov へ送信する（フラグ `cpp`）。ubuntu の clang で `core/Json` のファジングを 120 秒実行する。サニタイザの付与の方法とカバレッジの測定方法は `cpp.yml` の注釈 |
-| `lint.yml` | push / PR・マージキュー | `scripts/lint.sh`（[検査](../lint.md)） |
-| `build.yml` | push（main）/ PR・マージキュー / 手動 | mac と Windows のビルド・梱包・リリースと、公開した資産の検証（下記） |
-| `hooks.yml` | push / PR・マージキュー | `cli` のフック（`scripts/hooks/`）のテスト。mac で `tests/hooks/hooks_test.sh`（`sh`）、Windows で `tests/hooks/Hooks.Tests.ps1`（Pester。Windows PowerShell 5.1）を実行する（[インストール「テスト」](install-and-update.md#テスト)） |
-| `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`build.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
+| `review-draft.yml` | 下書きに戻された PR・下書きの PR への push | 自動レビューの以前の Approve を取り下げる（[自動レビュー](../review.md)） |
+| `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`ci.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
+
+**チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`test-go / macos-latest`・
+`build / build-mac`・`release / release`・`format / format` など）。
+
+**必須のチェック**は、`ci.yml` の `result` と `codecov/patch` の 2 件のみです。`result` は、呼び出した全てのワークフロー
+（`test-go`・`test-cpp`・`test-hooks`・`format`・`lint`・`build`・`release`）の結果を 1 つに集約し、全てが成功した
+場合のみ成功します（公開しない場合は、`release` がスキップされたことも成功として扱う）。前のジョブが失敗・中止した場合も `result` は実行され、失敗を報告します。個々のジョブを必須と
+しないのは、ジョブの ID・名前を変更するたびにルールセットを変更する必要があり（変更しないと、必須のチェックが
+報告されず、マージキューが進行しない）、行列のジョブやスキップされうるジョブはそのままでは必須にできないためです。
+`ci.yml` にワークフローの呼び出しを追加した場合は、`result` の `needs` にも追加します。
 
 `build.yml` のジョブ:
 
@@ -108,15 +133,19 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 | `meta` | ビルドする sha・刻印・公開先のタグ（`0.0.0-<短い sha>` / `dev-<slug>-<PR 番号>-<短い sha>` / 公開しない）を決定し、`build.json` を書き出す（mac と Windows の zip に同じものを格納する） |
 | `build-mac` | `macos-15`・Xcode 16.2（SDK リファレンスの `plugin/` と同じ）。プラグインのビルドとアドホック署名、Go の arm64 と amd64 を `lipo` で universal に統合、zip。版の行列で実行する（ジョブの名前と版ごとの違いは[版「ビルド」](editions.md#ビルド)） |
 | `build-windows` | `windows-latest`・MSVC。プラグインのビルド、Go の amd64、zip。版の行列で実行する（同上） |
+
+`release.yml` のジョブ:
+
+| ジョブ | 内容 |
+| --- | --- |
 | `release` | 公開する場合のみ。版ごとにマニフェスト（`vw2026.json`・`vw2025.json`。[レジストリ「マニフェスト」](../registry.md#マニフェストvw2026json)）を書き出し、**下書きのリリース**に zip・マニフェスト・初回スクリプトをアップロードし終えてから公開する（下書きは利用者の URL から参照できないので、資産が揃っていない間の状態を見せない）。同じタグのリリースが既にある場合の扱いは[リリースの構成](#リリースの構成) |
 | `verify` | 公開した資産を利用者と同じ経路（既定のレジストリの `cli` の規則が指すマニフェスト → その `asset`）で、mac と Windows で版ごとに取得して、マニフェスト・zip の構成・`build.json` と CLI の版を検証する。mac では、公開した初回スクリプトで一時の `<Plug-Ins>` にインストールしてアンインストールする。`--latest` を付けて公開した場合は、`latest` の規則でも取得する |
-| `verify-result` | `verify` の結果を 1 つのチェックに集約する（行列のジョブは、スキップされると必須のチェックにできないため） |
-| `install-windows` | PR のプレリリースを公開した場合のみ。`windows-latest` で、公開した PR のビルドを実物の exe とレジストリで置換・アンインストールする（手順は[インストール「テスト」](install-and-update.md#テスト)の「実物の exe の置換」）。版の行列のジョブ `install-windows-editions` の結果を、必須のチェック `install-windows` が集約する（`verify-result` と同じ理由） |
+| `install-windows` | PR のプレリリースを公開した場合のみ。`windows-latest` で、公開した PR のビルドを実物の exe とレジストリで置換・アンインストールする（手順は[インストール「テスト」](install-and-update.md#テスト)の「実物の exe の置換」）。版の行列で実行する |
 
-各ジョブの検証事項の詳細は `build.yml` の注釈にあります。
+各ジョブの検証事項の詳細は `build.yml`・`release.yml` の注釈にあります。
 
-必須のチェックとなるワークフローには `merge_group` を付与します（付与しないとキューの中で
-チェックが開始されず、マージが進行しないため）。又 `paths` で絞り込みません。必須のチェックはパスごとに
+必須のチェックとなる `ci.yml` には `merge_group` を付与します（付与しないとキューの中で
+チェックが開始されず、マージが進行しないため。自動レビューはマージキューでは実行されない）。又 `paths` で絞り込みません。必須のチェックはパスごとに
 必須かどうかを区別できないため、絞り込むと対象外の変更のみの PR（文書のみなど）でチェックが報告されず、
 マージできなくなります。
 
@@ -135,7 +164,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 - **SDK のキャッシュのキーは、配布されている SDK の版から決定します**（`scripts/vw-sdk-cache-key.sh`。
   URL が `latest` で SDK が差し替わっても変化しないため。版を読み取れない場合の扱いは同じスクリプトの注釈）。
 - リリースは `GITHUB_TOKEN`（`contents: write`）で行います。
-- 自動レビューは設けません（設ける場合は Secrets に `CLAUDE_CODE_OAUTH_TOKEN` が必要です）。
+- 自動レビューは `ci.yml` から呼び出される `review.yml` が行います（[自動レビュー](../review.md)。WIF を使用するため Secrets は不要です）。
 - 署名はアドホック（`codesign --force --deep --sign -`）です。Developer ID と公証は行いません。
 
 ## 梱包
@@ -173,7 +202,7 @@ PATH のみを設定します（[インストール「CLI とスプールの配�
 
 - main: main への push ごとに `0.0.0-<短い sha>` のリリースを作成します。タイトルは `0.0.0 (<sha>)` です。
   `latest`（`cli@latest`）はこれを指します。`--latest` を付けるのは、ビルドしたコミットが公開する時点の
-  `main` の先頭である場合のみです（理由は `build.yml` の注釈）。タグの形式は[名前と識別子](identifiers.md)にあります。
+  `main` の先頭である場合のみです（理由は `release.yml` の注釈）。タグの形式は[名前と識別子](identifiers.md)にあります。
   `install` はタグの大小を比較しない（異なればインストールする）ので、版の付け方を変更しても `install` は変わりません。
 - PR: 同じリポジトリの PR で、**変更後のコードでビルドしたもの**を push ごとに
   `dev-<slug>-<PR 番号>-<短い sha>`（slug は[名前と識別子](identifiers.md)）としてプレリリースします。
@@ -204,6 +233,6 @@ PATH のみを設定します（[インストール「CLI とスプールの配�
   初回スクリプトはビルドしたコミットの雛形 `scripts/get-vw.{sh,ps1}` の `@VW_TAG@` を当該リリースのタグに、`@VW_YEAR@` を
   版に置換してアップロードします（いずれのリリースから取得したスクリプトも、当該リリースの当該版の `cli` を
   インストール・アンインストールする。[インストール「初回スクリプト」](install-and-update.md#初回スクリプトget-vw2026sh--ps1)）。
-  PowerShell のものは ASCII のみで記述し、BOM を除去してアップロードします（理由は `build.yml` の注釈）。本文に
+  PowerShell のものは ASCII のみで記述し、BOM を除去してアップロードします（理由は `release.yml` の注釈）。本文に
   機械が読み取る情報は載せません（インストールに必要な情報はマニフェストが保持する）。CLI 単体の資産は設けません
   （zip の `bin/` にあり、初回スクリプトもそこから取り出す）。
