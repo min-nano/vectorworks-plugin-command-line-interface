@@ -814,11 +814,11 @@ PR を閉じると削除されるので、標準エラーには `latest` の初�
   ものはそのまま起こし、OS の失敗（権限・ディスクの誤り）でしか起きないものは、パッケージの中のファイルの操作を
   差し替えて起こします。**`install` / `uninstall` のコードは、全ての分岐をテストで通します。** テストから通せないのは、
   `main()` と、実行する OS でしか通らない分岐（`places_*.go`・`powershell` のフック）のみで、後者は mac と Windows の
-  `go.yml` で通ります。何を検証するかはテストの名前とコメントにあり、ここには複製しません。
+  `test-go.yml` で通ります。何を検証するかはテストの名前とコメントにあり、ここには複製しません。
 - **コマンドのテストでの場所の差し替え**: コマンド（`cli/cmd/vw2026`）のテストは、スプール・`<Work>`・既定の
   `<Plug-Ins>`・実行している CLI の場所を、いずれも既定で一時ディレクトリにします（`CLAUDE.md`「Go」。テストが場所を
   渡し忘れても、開発者の計算機の本物の `<Plug-Ins>`・`<Work>`・スプールに触れないため）。
-- **`cli` のフック**: CI の `hooks.yml`（[ビルド「CI」](build-and-release.md#ci)）で、フックが実行されるのと同一のもの
+- **`cli` のフック**: CI の `test-hooks.yml`（[ビルド「CI」](build-and-release.md#ci)）で、フックが実行されるのと同一のもの
   （mac の `/bin/sh`・Windows PowerShell 5.1）で検証します。いずれも一時ディレクトリを `HOME`・`VW2026_HOOK_*` に
   渡し（Windows は利用者の `Path` を擬似の配置場所に替える）、利用者の場所に触れません。版ごと（`VW2026_HOOK_*` と
   `VW2025_HOOK_*`）に全てを実行します。
@@ -827,8 +827,8 @@ PR を閉じると削除されるので、標準エラーには `latest` の初�
     Windows に同梱の Pester 3.4 は使用しない）。
   - いずれのフックも、標準出力が UTF-8 の JSON のオブジェクト 1 つのみであること（日本語を含むパスでも）と、
     `uninstall` のフックが外のものを削除し始めた後は失敗しないことを検証します。
-- **実物の exe の置換**: PR の `build.yml` の `install-windows`（版ごとのジョブ `install-windows-editions`）で、
-  `release` が PR のプレリリースを公開した後に検証します。手順は `build.yml` の各手順のコメントにあります。
+- **実物の exe の置換**: PR の `release.yml` の `install-windows`（版ごとに実行する）で、
+  `release` が PR のプレリリースを公開した後に検証します。手順は `release.yml` の各手順のコメントにあります。
   - **実行中の CLI を退避するのが、その PR の Go のコードになる順序にします**（PR で[実行中の CLI の退避](#実行中の-cli-の退避)を
     破損させたら、このジョブが失敗するように）。PR の CLI を `<Plug-Ins>\cli\bin\` に格納してから、その CLI に置換
     （記録のタグを異なるものにしてからの `install` と、`install cli@latest`）を行わせます。
@@ -841,5 +841,5 @@ PR を閉じると削除されるので、標準エラーには `latest` の初�
     終了し、解放されると `call` も終了する）。ランナーは使い捨てなので既定の場所（`<Plug-Ins>`・`<Work>`）を
     使用しますが、利用者の場所に触れるので `go test` には含めません。
 - **初回スクリプト**: shellcheck・PSScriptAnalyzer。取得して `install` を実行するのみなので、公開した
-  スクリプトでインストールしてアンインストールすることを CI（mac は `build.yml` の `verify`、Windows は上記の `install-windows`）と実機の確認で
+  スクリプトでインストールしてアンインストールすることを CI（mac は `release.yml` の `verify`、Windows は上記の `install-windows`）と実機の確認で
   押さえます。

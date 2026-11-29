@@ -1,10 +1,7 @@
 name: format
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Go・clang-format・PSScriptAnalyzer（lint.yml と同じ準備。shellcheck もインストールされるが、
+      # Go・clang-format・ruff・PSScriptAnalyzer（lint.yml と同じ準備。shellcheck もインストールされるが、
       # format.sh は使用しない）。
       - uses: ./.github/actions/setup-checks
       - run: scripts/format.sh
