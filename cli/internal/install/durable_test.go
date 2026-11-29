@@ -2,10 +2,12 @@ package install
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,18 @@ type syncLog struct {
 	// 呼んだファイルを呼んだ順に並べる。
 	full    []string
 	entries []string
+	// attempts は、syncDir を試みたディレクトリを試みた順に並べる（fail で失敗させたものを含む）。
+	attempts []string
+}
+
+// lastDirs は、最後に syncDir を試みた n 個のディレクトリ（試みた順）。
+func (l *syncLog) lastDirs(n int) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.attempts) < n {
+		return append([]string(nil), l.attempts...)
+	}
+	return append([]string(nil), l.attempts[len(l.attempts)-n:]...)
 }
 
 func (l *syncLog) file(path string) bool {
@@ -58,6 +72,9 @@ func recordSyncs(t *testing.T, fail func(path string) error) *syncLog {
 	swap(t, &syncFile, logFile(originalFile, &log.full))
 	swap(t, &syncEntry, logFile(originalEntry, &log.entries))
 	swap(t, &syncDir, func(dir string) error {
+		log.mu.Lock()
+		log.attempts = append(log.attempts, dir)
+		log.mu.Unlock()
 		if err := fail(dir); err != nil {
 			return err
 		}
@@ -316,7 +333,7 @@ func TestUninstallSaysWhenTheMarkerIsLeft(t *testing.T) {
 		return nil
 	})
 	_, err := Uninstall(h.options(), "cli")
-	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), marker+" is left") {
+	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "before that, delete "+marker) {
 		t.Fatal(err)
 	}
 }
@@ -478,32 +495,37 @@ func TestInstallSyncsTheOldFolderWithoutAMarker(t *testing.T) {
 // （最善の努力）。Sync できなくても削除して続行する。
 func TestRemoveStagingSyncsBeforeDeleting(t *testing.T) {
 	for _, fails := range []bool{false, true} {
-		h := newHarness(t)
-		h.mustInstall(release{name: "cli", tag: "c1"})
-		h.publish(release{name: "cli", tag: "c2"})
-		staging := filepath.Join(h.work, "staging")
-		leftover := filepath.Join(staging, "cli")
-		if err := os.MkdirAll(leftover, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		log := recordSyncs(t, func(path string) error {
-			if fails && path == staging {
-				return errInjected
+		t.Run(fmt.Sprint("fails=", fails), func(t *testing.T) {
+			h := newHarness(t)
+			h.mustInstall(release{name: "cli", tag: "c1"})
+			h.publish(release{name: "cli", tag: "c2"})
+			staging := filepath.Join(h.work, "staging")
+			old := filepath.Join(h.work, "old")
+			leftover := filepath.Join(staging, "cli")
+			if err := os.MkdirAll(leftover, 0o700); err != nil {
+				t.Fatal(err)
 			}
-			return nil
-		})
-		synced := false
-		pathOpWhen(t, &removeAll, func(path string) error {
-			if path == leftover && !synced {
-				synced = log.dir(filepath.Join(h.work, "old"))
+			log := recordSyncs(t, func(path string) error {
+				if fails && path == staging {
+					return errInjected
+				}
+				return nil
+			})
+			// 最初に残存物を削除する直前に試みた Sync が、removeStaging の <Work>/staging・<Work>/old であること
+			// （それ以前の Sync で代替されないように、直前の 2 つを確認する）。
+			var before []string
+			pathOpWhen(t, &removeAll, func(path string) error {
+				if path == leftover && before == nil {
+					before = log.lastDirs(2)
+				}
+				return nil
+			})
+			if result, err := h.install("cli", "c2"); err != nil || result.Outcome != outcomeInstalled {
+				t.Fatalf("%+v %v", result, err)
 			}
-			return nil
+			if !slices.Equal(before, []string{staging, old}) {
+				t.Errorf("synced %v right before deleting the leftover", before)
+			}
 		})
-		if result, err := h.install("cli", "c2"); err != nil || result.Outcome != outcomeInstalled {
-			t.Fatalf("fails %v: %+v %v", fails, result, err)
-		}
-		if !synced {
-			t.Errorf("fails %v: deleted the leftover before syncing", fails)
-		}
 	}
 }

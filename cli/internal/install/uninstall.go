@@ -169,17 +169,17 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		_, statErr := os.Lstat(p.marker)
 		created := errors.Is(statErr, fs.ErrNotExist)
 		// 書き込みか名前の変更に失敗した標識を残さない（次の uninstall が、中断した uninstall と誤認しないように）。
-		// 削除できなければ、その場所を示す。
+		// 削除できなければ、再実行の案内の前に削除するよう示す（案内と矛盾しないように、続く手順として付記する）。
 		leftMarker := func(err error) error {
 			if created && removeFile(p.marker) != nil && exists(p.marker) {
-				return fmt.Errorf("%w; %s is left, delete it before running %s again", err, p.marker,
-					uninstallCommand(name))
+				return fmt.Errorf("%w; before that, delete %s (it is left)", err, p.marker)
 			}
 			return err
 		}
+		// 誤り（OpenFile・Sync の *fs.PathError）は標識のパスを含むため、パスを重ねない。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			return nil, false, leftMarker(fmt.Errorf("cannot write %s (%w); nothing is removed, run %s again",
-				p.marker, err, uninstallCommand(name)))
+			return nil, false, leftMarker(fmt.Errorf("cannot write the marker (%w); nothing is removed, run %s again",
+				err, uninstallCommand(name)))
 		}
 		syncMoves(p.old)
 		if err := rename(p.dest, p.oldDir); err != nil {
