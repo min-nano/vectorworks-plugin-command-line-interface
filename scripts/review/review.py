@@ -415,12 +415,23 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 CONTROL_TAGS = re.compile(r"<!--\s*claude-review-(?:item:[^>]*|finding|fallback|verdict)\s*-->")
 
 
+def strip_tags(text: str) -> str:
+	# 入れ子にした標識は、内側を除去すると外側が標識として残るため、変化しなくなるまで繰り返す。
+	while True:
+		stripped = CONTROL_TAGS.sub("", text)
+		if stripped == text:
+			return text
+		text = stripped
+
+
 def redact(text: str) -> str:
+	# 標識を先に除去する（トークンの間に標識を挟むと、トークンの除去を逃れ、標識の除去で元に戻るため）。
+	text = strip_tags(text)
 	# トークンの更新のスレッドが secrets に追加しうるため、複製を走査する。
 	for secret in secrets.copy():
 		if secret:
 			text = text.replace(secret, "[redacted]")
-	return CONTROL_TAGS.sub("", text)
+	return text
 
 
 def write_results(ok: bool) -> None:
@@ -646,7 +657,7 @@ def rereview_prompt() -> str:
 		listed = "\n".join(
 			f"- {c['html_url']} ({location(c)})\n"
 			# 引用する本文からワークフローの標識を除く（Claude が新しいコメントへ転記しないように）。
-			+ re.sub(r"^", "  > ", CONTROL_TAGS.sub("", c["body"]), flags=re.MULTILINE)
+			+ re.sub(r"^", "  > ", strip_tags(c["body"]), flags=re.MULTILINE)
 			for c in findings
 		)
 	else:
