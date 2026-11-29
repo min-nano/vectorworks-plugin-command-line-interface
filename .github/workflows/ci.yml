@@ -2,7 +2,8 @@ name: ci
 
 # テスト・整形・検査・ビルド・リリースと、PR の自動レビューの起点（docs/plugin/build-and-release.md
 # 「CI」）。各ワークフロー（test-go.yml・test-cpp.yml・test-hooks.yml・format.yml・lint.yml・build.yml・
-# release.yml）を呼び出し、PR ではそれらが全て終了した後に自動レビュー（review.yml）を呼び出す（needs）。
+# release.yml）を呼び出し、それらの結果を result（必須のチェック）に集約する。PR では result が終了した
+# 後に自動レビュー（review.yml）を呼び出す（needs）。
 # 1 つのワークフローとするのは、ワークフローを跨ぐ needs は記述できず、自動レビューがテスト・ビルドの完了を
 # 待機するために Actions の API を繰り返し取得する必要があったためである（docs/review.md）。呼び出すのは
 # このワークフローのみとし、呼び出されたワークフローは他を呼び出さない（構成を 1 段に保つ）。
@@ -78,10 +79,11 @@ jobs:
 
   # 上の全ての結果を 1 つのチェックに集約する（必須のチェックは、これと codecov/patch のみとする。
   # 呼び出したワークフローのジョブを個別に必須とすると、名前を変えるたびにルールセットを変更する必要が
-  # あり、行列のジョブやスキップされうるジョブは、そのままでは必須にできないため）。呼び出したワーク
-  # フローの結果は、その中のジョブが全て成功・スキップであれば success となる（公開しない場合の release
-  # など）。always() にするのは、前のジョブが失敗・中止した場合に、このジョブまでスキップされて成功として
-  # 扱われないようにするため。
+  # あり、行列のジョブやスキップされうるジョブは、そのままでは必須にできないため）。全てが success で
+  # あることを確認する。但し公開しない場合（マージキュー・fork の PR）は release.yml の中のジョブが全て
+  # スキップされ、release の結果が skipped と報告されうるため、その場合のみ release の skipped を
+  # 許容する（build が成功しなかった場合の skipped は許容しない）。always() にするのは、前のジョブが
+  # 失敗・中止した場合に、このジョブまでスキップされて成功として扱われないようにするため。
   result:
     needs: [test-go, test-cpp, test-hooks, format, lint, build, release]
     if: always()
@@ -91,7 +93,12 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" > /dev/null
+          jq -e '
+            .build.outputs.publish as $publish
+            | .build.result == "success"
+            and all(to_entries[]; .value.result == "success"
+              or (.key == "release" and .value.result == "skipped" and $publish != "true"))
+          ' <<<"$RESULTS" > /dev/null
 
   review:
     # PR のみ。テスト・ビルド・リリースの成否（result）に関わらず呼び出し（成功しなかった場合は、以前の
