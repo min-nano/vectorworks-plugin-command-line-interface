@@ -39,10 +39,10 @@ public:
 	bool remnantsStick = false;
 	// 後処理の最中に開く図面。一覧が空の場合の CloseDocument の間に、一覧へ追加される。
 	std::optional<core::OpenDocument> opensWhileClearing;
-	// この回目（1 から数える）の一覧の読み出しで投げる。0 なら投げない。
-	// パスを読めない・確保できないことを真似る。投げた回も calls に残す。
+	// この回目（1 から数える）の一覧の読み出しで例外を送出する。0 ならば送出しない。
+	// パスを読み取れない・メモリを確保できない場合を再現する。送出した回も calls に記録する。
 	int listThrowsAt = 0;
-	// listThrowsAt の回より後の読み出しでも投げ続ける（前面を戻すための読み直しも失敗する場合）。
+	// listThrowsAt の回より後の読み出しでも送出し続ける（前面を戻すための読み直しも失敗する場合）。
 	bool listKeepsThrowing = false;
 
 	// count は name の呼び出しの回数（"list" など）。

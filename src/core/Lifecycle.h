@@ -21,14 +21,12 @@ public:
 	// 呼び出す（以後も通知されるが、設定したまま解除しない。docs/plugin/tools.md「quit」）。
 	void markStarted() { started_ = true; }
 
-	// markNotificationRegistered は、その通知を登録できた場合に呼び出す。
-	void markNotificationRegistered() { notificationRegistered_ = true; }
-
 	bool notificationRegistered() const { return notificationRegistered_; }
 
 	// registerNotification は、通知をまだ登録していなければ registerOnce を呼び出す。
 	// registerOnce が真を返したら（登録できたら）フラグを立てる。
-	// 受付処理の途中と終了の依頼の最中は呼び出さない。前者は、ツールの SDK 呼び出しが回す
+	// フラグを立てる経路はこれのみとする（抑止を経由せずに立てないため）。
+	// 受付処理の途中と終了の依頼の最中は呼び出さない。前者は、ツールの SDK 呼び出しが処理する
 	// イベントから再入した周期処理。いずれも SDK の呼び出しの途中で SDK を呼び出さないため
 	// （docs/plugin/architecture.md「受付処理の流れ」）。呼び出さなかった回は、次の周期処理で再試行する。
 	template <typename Register>
