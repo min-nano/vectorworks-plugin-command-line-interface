@@ -36,12 +36,15 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 		return nil, err
 	}
 	// インストールされていなくても作業領域を整理する（removeStaging・finishUninstall）ため、常に検証する。
+	// precheck より先に検証するため、作業領域の誤りは vectorworks_running より優先する（precheck はロックを
+	// <Work>/old の下でも読み取るため、リンクを経由させない。また、作業領域の誤りは Vectorworks の終了を待機しても
+	// 解消しないため、待機する呼び出し元に 6 を返さない）。
 	if err := p.plainWork(); err != nil {
 		return nil, err
 	}
 	// install と同じ precheck で、cli の記録を Vectorworks が動作しているかより先に検証する。
-	// ErrRunning（何もしていない）を返すのはここのみであり、後で判明した場合は何かを変更した
-	// 後であるため失敗とする。
+	// ErrRunning（何もしていない）を返すのはここのみであり（上の作業領域の検証の後）、後で判明した場合は
+	// 何かを変更した後であるため失敗とする。
 	if err := precheck(p, name, true); errors.Is(err, ErrRunning) {
 		return &UninstallResult{Outcome: outcomeRunning, Name: name, Remaining: []string{}, Left: []string{}}, err
 	} else if err != nil {
@@ -112,12 +115,16 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		return nil, false, fmt.Errorf("%w; nothing is removed", err)
 	}
 	// old も、確認できなければ何も変更せずに失敗とする（存在しないとみなすと、old に残存した唯一の版を見落とす）。
-	oldThere, err := present(p.oldDir)
-	if err != nil {
-		return nil, false, fmt.Errorf("%w; nothing is removed", checkError(p.oldDir, err, uninstallCommand(name)))
+	// 確認するのは、その判定に必要になった時点（found の場合は記録と実行中の CLI の検証の後。その案内を、old を
+	// 確認できない誤りで隠さないため）。
+	checkOld := func() (bool, error) {
+		there, err := present(p.oldDir)
+		if err != nil {
+			return false, fmt.Errorf("%w; nothing is removed", checkError(p.oldDir, err, uninstallCommand(name)))
+		}
+		return there, nil
 	}
-	switch {
-	case found:
+	if found {
 		// 安全弁: 記録の名前がフォルダ名と一致し、記録の module が実在する場合のみ進行する。
 		record, ok := checkedRecord(p.dest, name)
 		if !ok {
@@ -133,6 +140,10 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		// Windows で実行中の自身を削除できずに残置することもない。
 		if _, _, inside := o.runsFrom(p.dest); inside {
 			return nil, false, &RunsInsideError{Dir: p.dest, Tag: record.Tag}
+		}
+		oldThere, err := checkOld()
+		if err != nil {
+			return nil, false, err
 		}
 		if err := mkdirAll(p.old, 0o700); err != nil {
 			return nil, false, err
@@ -156,7 +167,12 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 			return nil, false, renameError(p.dest, err, uninstallCommand(name))
 		}
 		return record, false, nil
-	case oldThere:
+	}
+	oldThere, err := checkOld()
+	if err != nil {
+		return nil, false, err
+	}
+	if oldThere {
 		// 前の uninstall が、フォルダを移動した後で停止した。標識が無ければ、install が差し替えの
 		// 途中で停止したのと区別できない（old が唯一の版かもしれない）。
 		// 標識も、確認できなければ何も変更せずに失敗とする（存在しないとみなしても進まないが、理由を取り違えない）。

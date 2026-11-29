@@ -86,6 +86,20 @@ func TestUncheckableOldChangesNothing(t *testing.T) {
 	}
 }
 
+// <Plug-Ins>/<name>/ が存在すれば、old/<name>/ を確認できなくても、記録と実行中の CLI の検証の誤り（その案内）を
+// 先に返す。
+func TestUncheckableOldDoesNotHideTheRunsInsideError(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	failLstat(t, filepath.Join(h.work, "old", "cli"))
+	o := h.options()
+	o.Executable = h.fakeExecutable()
+	var inside *RunsInsideError
+	if _, err := Uninstall(o, "cli"); !errors.As(err, &inside) {
+		t.Fatal(err)
+	}
+}
+
 // old/<name>/ のみが残存し（<Plug-Ins>/<name>/ が存在しない）、標識を確認できなければ、中断した uninstall の続きか
 // 否かを判定せずに、install も uninstall も何も変更せずに失敗とする。
 func TestUncheckableMarkerChangesNothing(t *testing.T) {

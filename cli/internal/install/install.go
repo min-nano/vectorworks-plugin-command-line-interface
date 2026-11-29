@@ -134,8 +134,8 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	if err != nil {
 		return nil, err
 	}
-	// 作業領域を検証する（ロックの調査もその下を参照するため、先に行う）。--check は作業領域を変更しないため
-	// 検証しない。
+	// 作業領域を検証する（ロックの調査もその下を参照するため、先に行う）。作業領域の誤りは vectorworks_running より
+	// 優先する（Vectorworks の終了を待機しても解消しないため）。--check は作業領域を変更しないため検証しない。
 	if !check {
 		if err := p.plainWork(); err != nil {
 			return nil, err
