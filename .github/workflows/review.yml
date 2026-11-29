@@ -230,7 +230,8 @@ jobs:
         # 固定する。プラグインの固定は submodule（.github/claude-plugins-official）であり、いずれも
         # Dependabot が更新する。取り出すのはプラグインのディレクトリのみ（scripts/review/plugin.sh）。
         # いずれもワークスペースの外（RUNNER_TEMP）に配置する（レビューの対象に混入させない）。
-        # Python はランナーのもの（setup ジョブと同様）。SDK が要求する 3.10 以上であればよい。
+        # Python はランナーのもの（setup ジョブと同様）。3.11 以上であればよい（SDK は 3.10 以上を要求し、
+        # review.py は 3.11 以上を前提とする）。
         if: steps.plan.outputs.mode == 'review' || steps.plan.outputs.mode == 'rereview'
         run: |
           set -euo pipefail

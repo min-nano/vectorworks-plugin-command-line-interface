@@ -410,6 +410,8 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 	# 長時間の実行（全ての履歴の log など）でレビューの時間を使い切らないよう、上限を設ける。
 	try:
 		output, _ = await asyncio.wait_for(process.communicate(), timeout=GIT_TIMEOUT_SECONDS)
+	# asyncio.wait_for が組み込みの TimeoutError を送出するのは Python 3.11 以降（3.11 以上を前提とする。
+	# docs/review.md）。
 	except TimeoutError:
 		process.kill()
 		await process.wait()

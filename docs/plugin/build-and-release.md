@@ -115,7 +115,9 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 | `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`ci.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
 
 **チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`go / go test (macos-latest)`・
-`build / build-mac`・`format / format` など）。必須のチェックはこの名前で指定します。
+`build / build-mac`・`format / format` など）。必須のチェックはこの名前で指定します。ジョブの ID・名前を変更する
+場合は、ルールセットの必須のチェックも同時に変更します（変更しないと、必須のチェックが報告されず、マージキューが
+進行しないため）。
 
 `build.yml` のジョブ:
 

@@ -29,6 +29,9 @@ permissions:
 # 再開（reopened）は停止せずに待機する。閉じた際の後処理の実行中に再開すると、後処理を途中で停止して
 # タグや削除の途中のリリースを残置するため。再開の実行が後処理を待機している間に push が届くと、
 # その synchronize の実行は後処理を停止する。後処理は数秒で終了するため、この隙間は許容する。
+# main への push は停止せず、順に実行する（リリースの順序を保つため）。待機している実行は後の push で
+# 置き換えられるため、続けて push された main の commit の一部は実行されないことがある。main の commit は
+# マージキューで（merge_group で）テスト・ビルドを通過しているため、これを許容する。
 concurrency:
   group: build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'reopened' }}
