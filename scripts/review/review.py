@@ -409,9 +409,10 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 	return text_result(text, is_error=process.returncode != 0)
 
 
-# verdict.sh が投稿済みかを判断する標識。Claude の本文に含まれると、別のコメントを投稿済みと誤認させる
-# ため、除去する。
-ITEM_MARKER = re.compile(r"<!--\s*claude-review-item:[^>]*-->")
+# ワークフローが付ける標識（投稿済みの判断の claude-review-item・前回の指摘の FINDING_TAG・FALLBACK_TAG・
+# 判定の標識）。Claude の本文に含まれると、別のコメントを投稿済みと誤認させる・前回の指摘の扱いを変える
+# ため、Claude の本文から除去する（Claude が付けるのは REPOST_TAG のみ）。
+CONTROL_TAGS = re.compile(r"<!--\s*claude-review-(?:item:[^>]*|finding|fallback|verdict)\s*-->")
 
 
 def redact(text: str) -> str:
@@ -419,7 +420,7 @@ def redact(text: str) -> str:
 	for secret in secrets.copy():
 		if secret:
 			text = text.replace(secret, "[redacted]")
-	return ITEM_MARKER.sub("", text)
+	return CONTROL_TAGS.sub("", text)
 
 
 def write_results(ok: bool) -> None:
@@ -644,7 +645,8 @@ def rereview_prompt() -> str:
 	if findings:
 		listed = "\n".join(
 			f"- {c['html_url']} ({location(c)})\n"
-			+ re.sub(r"^", "  > ", c["body"], flags=re.MULTILINE)
+			# 引用する本文からワークフローの標識を除く（Claude が新しいコメントへ転記しないように）。
+			+ re.sub(r"^", "  > ", CONTROL_TAGS.sub("", c["body"]), flags=re.MULTILINE)
 			for c in findings
 		)
 	else:

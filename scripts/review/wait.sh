@@ -10,8 +10,9 @@
 # EXCLUDE（空白で区切ったワークフローのパス。実行のパスに @<ref> が付く場合は、その前の部分で比較する）
 # 以外のものである。PR が閉じられた場合に実行される
 # cleanup-dev-release.yml は、テストではなく、再オープンした PR の同じ head にも残るため除く。同じ commit を
-# 指す別の PR（別のブランチ）の実行は、この PR の結果ではないため、head のブランチが一致するもののみと
-# する。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
+# 指す別の PR の実行は、この PR の結果ではないため、実行に PR が関連付けられていればその番号が一致する
+# もののみとする（同じブランチから別のベースへの PR も区別する）。関連付けられていなければ、head の
+# ブランチが一致するもののみとする。同じワークフローの実行が複数ある場合（再実行・再オープン）は、最も新しいものを用いる。
 # ready_for_review では他のワークフローは起動しないため、直前の push の実行を参照する。
 #
 # 待機の間に PR の head が変化した場合は moved とする（新しい head の実行がレビューする）。実行の作成を
@@ -91,8 +92,11 @@ while true; do
 	# ワークフローごとに最も新しい実行を 1 つずつ取り出し、名前・状態・結論を 1 行ずつ出力する。
 	if ! runs="$(gh api --paginate "repos/$repo/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
 		jq -s -r --argjson self "$workflow_id" --argjson exclude "$exclude" --arg branch "$branch" \
+			--argjson pr "$PR" \
 			'[.[].workflow_runs[]
-				| select(.workflow_id != $self and .head_branch == $branch
+				| select(.workflow_id != $self
+					and (if (.pull_requests // []) != [] then any(.pull_requests[]; .number == $pr)
+						else .head_branch == $branch end)
 					and ((.path // "") | split("@")[0] | IN($exclude[]) | not))]
 			| group_by(.workflow_id) | map(max_by(.created_at))[]
 			| "\(.name)\t\(.status)\t\(.conclusion // "")"')"; then
