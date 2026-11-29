@@ -76,9 +76,9 @@ func clearHookPending(dir string) error {
 	return replaceFile(path, append(out, '\n'))
 }
 
-// replaceFile は path を data で置換する。隣に書き込んでから名前の変更で置換し、
+// replaceFile は path を data で置換する。隣に書き込んで Sync してから名前の変更で置換し、
 // 書き込みの途中で停止しても（電源が落ちた）空や半分の記録を残置しない（読み取れない記録では
-// install も uninstall も通過しなくなる）。
+// install も uninstall も通過しなくなる。durable.go）。
 func replaceFile(path string, data []byte) error {
 	// 隣の名前は回ごとに異なる名前とする（以前から存在するファイルを上書きしたり、
 	// 失敗した場合に削除したりしない）。
@@ -91,8 +91,12 @@ func replaceFile(path string, data []byte) error {
 	// プラグインのフォルダに残置しない。
 	if err != nil {
 		_ = removeFile(temp)
+		return err
 	}
-	return err
+	// 置換したことも残す（親のディレクトリを Sync しなければ、電源断の後に前の記録へ戻りうる）。失敗しても置換は
+	// 完了しており、前の記録へ戻っても読み取れるため、誤りは無視する。
+	_ = syncDir(filepath.Dir(path))
+	return nil
 }
 
 // readRecord はフォルダの記録を読み取る。無ければ os.ErrNotExist を包んだ誤り。
@@ -203,6 +207,8 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 	if err := writeRecord(p.stageDir, record); err != nil {
 		return nil, err
 	}
+	// 置換の前に、展開した項目を残す（最善の努力。電源断の後に、ファイルの欠けた版が <Plug-Ins> に現れにくいように）。
+	syncTree(p.stageDir)
 	return record, nil
 }
 
@@ -292,6 +298,10 @@ func writeEntry(file *zip.File, path string) error {
 		return fmt.Errorf("the entry %q: %w", file.Name, err)
 	}
 	_, err = io.Copy(out, in)
+	// 置換で公開する前にデータの書き出しを完了する（durable.go）。
+	if err == nil {
+		err = ignoreUnsupported(syncEntry(out))
+	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
