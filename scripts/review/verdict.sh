@@ -66,11 +66,18 @@ finish() {
 }
 
 # 終了コード 2 は 5xx が継続した場合（submit.sh）、3 は PR がレビュー準備完了でないため Approve を出さな
-# かった場合。設定の問題ではないため、その旨を出力する。Approve は、
+# かった場合（head が進んだため出さなかった場合を含む）。設定の問題ではないため、その旨を出力する。Approve は、
 # 出す直前に PR がレビュー準備完了であることを確認し直す（コメントの投稿の間に下書きへ戻された場合に、
 # 下書きの PR に Approve を残さないため。review-draft.yml はその時点では取り下げるものが無い）。
 submit() {
-	local status=0 current
+	local status=0 current head
+	# 判定は HEAD_SHA に付与するため、head が進んでいれば出さない（force push で HEAD_SHA が PR から外れる
+	# と GitHub が拒否する。新しい head の実行が判定する）。確認できない場合は出す。
+	if head="$(gh api "repos/$repo/pulls/$PR" --jq .head.sha)" && [ -n "$head" ] && [ "$head" != "$HEAD_SHA" ]; then
+		echo "::notice::the head of the pull request moved to $head; the verdict ($1) for $HEAD_SHA is not submitted"
+		[ "$1" = APPROVE ] && return 3
+		return 0
+	fi
 	if [ "$1" = APPROVE ]; then
 		# 確認できない場合は失敗とする（判定を出さないまま成功としない）。
 		if ! current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"; then
@@ -230,6 +237,11 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		fi
 		comment="$(jq -c --arg item "$item" --argjson i "$i" '.inline[$i] | .body += "\n\n" + $item' "$RESULTS_FILE")"
 		if ! post "repos/$repo/pulls/$PR/comments" --input - <<<"$comment"; then
+			# レート制限が続いた場合は、PR へのコメントも同じく失敗しうるため、警告にとどめる。
+			if grep -qiE 'HTTP 429|rate limit|too quickly' <<<"$err"; then
+				echo "::warning::could not post an inline comment because of the rate limit"
+				continue
+			fi
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
 			if ! grep -q 'HTTP 422' <<<"$err"; then

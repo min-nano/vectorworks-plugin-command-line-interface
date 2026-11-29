@@ -599,10 +599,13 @@ def previous_findings() -> list[dict[str, Any]]:
 	inline_urls = {c["html_url"] for c in inline} | {
 		c["html_url"] for c in issue if FALLBACK_TAG in (c.get("body") or "")
 	}
+	# 再掲の側も 1 つの指摘のコメントに限り、示す元の指摘は最初の 1 つのみとする（複数の URL を含む
+	# コメントで、別々の指摘をまとめないため）。
 	for c in findings:
-		if REPOST_TAG in (c.get("body") or ""):
-			for linked in set(URL.findall(c["body"])) & inline_urls:
-				parent[root(linked)] = root(c["html_url"])
+		if REPOST_TAG in (c.get("body") or "") and c["html_url"] in inline_urls:
+			linked = [url for url in URL.findall(c["body"]) if url in inline_urls]
+			if linked and linked[0] != c["html_url"]:
+				parent[root(linked[0])] = root(c["html_url"])
 	groups: dict[str, list[dict[str, Any]]] = {}
 	for c in findings:
 		groups.setdefault(root(c["html_url"]), []).append(c)
@@ -780,8 +783,9 @@ async def run(prompt: str, options: ClaudeAgentOptions) -> bool:
 	async for message in query(prompt=prompt, options=options):
 		if isinstance(message, AssistantMessage):
 			for block in message.content:
+				# ログは公開されるため、トークンを除去してから出力する。
 				if isinstance(block, TextBlock) and block.text.strip():
-					print(block.text, flush=True)
+					print(redact(block.text), flush=True)
 				elif isinstance(block, ToolUseBlock):
 					print(f"-> {block.name}", flush=True)
 		elif isinstance(message, ResultMessage):
@@ -790,7 +794,7 @@ async def run(prompt: str, options: ClaudeAgentOptions) -> bool:
 				"is_error": message.is_error,
 				"num_turns": message.num_turns,
 				"total_cost_usd": message.total_cost_usd,
-				"result": message.result,
+				"result": redact(message.result or ""),
 			}
 			print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
 			ok = not message.is_error
