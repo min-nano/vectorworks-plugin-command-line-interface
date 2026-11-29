@@ -58,7 +58,7 @@ curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface
 ## ビルド
 
 - `build.yml` の `build-mac` と `build-windows` は、版の行列で 2 つずつ実行されます。2026 はジョブ名を `build-mac`・
-  `build-windows` のまま（チェックの名前 `build / build-mac`・`build / build-windows`）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
+  `build-windows` のまま（版の無い名前を最新の版とする。チェックの名前 `build / build-mac`・`build / build-windows`）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
   2025 は 2025 の SDK でプラグインを、`-tags vw2025` で `vw2025` をビルドします。SDK のキャッシュの接頭辞は
   `vw-sdk-2025-mac`・`vw-sdk-2025-win` です。
 - `release.yml` の `release` は版ごとにマニフェストと初回スクリプトを生成し、全てを同一の下書きのリリースにアップロードしてから公開します。

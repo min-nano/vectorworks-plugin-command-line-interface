@@ -92,8 +92,8 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 ## CI
 
 `ci.yml` が起点のワークフローです（push（main）/ PR（作成・push・再オープン・レビュー準備完了への変更）/
-マージキュー / 手動）。次の各ワークフローを呼び出し（`workflow_call`）、PR ではそれらが全て終了した後に
-自動レビュー（`review.yml`）を呼び出します（`needs`）。1 つのワークフローとするのは、ワークフローを跨ぐ
+マージキュー / 手動）。次の各ワークフローを呼び出し（`workflow_call`）、それらの結果を `result`（必須のチェック）に
+集約し、PR では `result` が終了した後に自動レビュー（`review.yml`）を呼び出します（`needs`）。1 つのワークフローとするのは、ワークフローを跨ぐ
 `needs` は記述できず、自動レビューがテスト・ビルドの完了を待機できないためです。呼び出すのは `ci.yml` のみとし、
 呼び出されたワークフローは他を呼び出しません（構成を 1 段に保つ）。同じ PR の実行の扱い（新しい push での停止・
 `cleanup-dev-release.yml` との関係）は `ci.yml` の `concurrency` の注釈にあります。
