@@ -11,7 +11,7 @@
 | 項目 | 決定 | 理由・補足 |
 | --- | --- | --- |
 | CLI | **版ごとに別の CLI**（2025 は `vw2025`） | コマンド名はインストール先の Vectorworks の版とする（[設計「決定事項」](../design.md#決定事項)の「名前」）。2025 と 2026 の Vectorworks が同一の計算機に存在しても、コマンド・環境変数・PATH・作業領域が衝突しない |
-| 版の決定方法（Go） | **ビルドタグ**（`-tags vw2025`）。版から定まる名前は `cli/internal/edition` に配置し、他のコードはそこから読み取る | Go のコードは 1 つにする。テスト（`go test`）と検査（`go vet`）は 2026 と 2025 の両方で実行する（`go.yml`・`scripts/lint.sh`） |
+| 版の決定方法（Go） | **ビルドタグ**（`-tags vw2025`）。版から定まる名前は `cli/internal/edition` に配置し、他のコードはそこから読み取る | Go のコードは 1 つにする。テスト（`go test`）と検査（`go vet`）は 2026 と 2025 の両方で実行する（`test-go.yml`・`scripts/lint.sh`） |
 | プラグイン | **ソースは版に依らない**。ビルドに使用する SDK のみが異なる | 2025 の SDK でも同一のソースがビルドでき、ツールが応答することを実機で確認した（mac・Vectorworks 2025 30.8.0） |
 | リリース | **同一のリリースに併置する**。1 つのタグのリリースに、2026 と 2025 の zip・マニフェスト・初回スクリプトをアップロードする | 2 つの版が同一のコミットのビルドになり、`latest` も同時に進む。2025 の `latest` の規則（`releases/latest/download/vw2025.json`）も、GitHub の最新のリリースを指すのみで足りる |
 | 資産の名前 | 2026 は従来のまま（`cli-macos-arm64.zip` など）。2025 は `cli-vw2025-` を前に付加する | 2026 の資産名は変更しない（[ビルド「リリースの構成」](build-and-release.md#リリースの構成)）。資産はマニフェストが絶対の参照で指すので、名前の差異は `install` に影響しない |
@@ -58,12 +58,11 @@ curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface
 ## ビルド
 
 - `build.yml` の `build-mac` と `build-windows` は、版の行列で 2 つずつ実行されます。2026 はジョブ名を `build-mac`・
-  `build-windows` のまま（必須のチェック）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
+  `build-windows` のまま（版の無い名前を最新の版とする。チェックの名前 `build / build-mac`・`build / build-windows`）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
   2025 は 2025 の SDK でプラグインを、`-tags vw2025` で `vw2025` をビルドします。SDK のキャッシュの接頭辞は
   `vw-sdk-2025-mac`・`vw-sdk-2025-win` です。
-- `release` は版ごとにマニフェストと初回スクリプトを生成し、全てを同一の下書きのリリースにアップロードしてから公開します。
-  `verify` は版ごと・OS ごとに、利用者と同じ経路で取得して検証します。`install-windows` も版ごとに実行されます
-  （行列のジョブ `install-windows-editions` の結果を、必須のチェック `install-windows` が集約する）。
+- `release.yml` の `release` は版ごとにマニフェストと初回スクリプトを生成し、全てを同一の下書きのリリースにアップロードしてから公開します。
+  `verify` は版ごと・OS ごとに、利用者と同じ経路で取得して検証します。`install-windows` も版ごとに実行されます。
 - **2025 のプラグインはローカル環境（mac）でビルドしません。** 2025 の mac の SDK のヘッダ
   （`Kernel/Base/TypesArray.h` の `TXGenericArray<T>::SetSize`）は、クラスに存在しないメンバー `RemoveAt` を呼び出しており、
   テンプレートの定義の時点でこれを誤りとする clang 19 以降ではヘッダを読み込むのみで停止します（2026 の SDK では

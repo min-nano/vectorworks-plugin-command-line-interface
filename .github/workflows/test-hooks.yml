@@ -1,10 +1,7 @@
-name: hooks
+name: test-hooks
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
@@ -12,8 +9,7 @@ permissions:
 # cli のフック（scripts/hooks/）のテスト（docs/plugin/install-and-update.md「テスト」）。フックが
 # 実行されるのと同じもの（mac の /bin/sh・Windows PowerShell 5.1）で実行する。いずれも
 # VW<版>_HOOK_*（2026 と 2025）に一時ディレクトリを渡し、mac は HOME も一時ディレクトリにし、
-# Windows は利用者の Path を擬似の配置場所に差し替えるため、ランナーの利用者の場所に触れない。必須の
-# チェックにできるよう、パスで絞り込まない。
+# Windows は利用者の Path を擬似の配置場所に差し替えるため、ランナーの利用者の場所に触れない。
 jobs:
   sh:
     runs-on: macos-latest
