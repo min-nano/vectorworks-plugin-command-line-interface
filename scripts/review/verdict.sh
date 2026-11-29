@@ -312,6 +312,10 @@ echo "PR #$PR ($kind of $HEAD_SHA): result=${REVIEW_RESULT:-} ok=$ok inline=$inl
 
 if [ "${REVIEW_RESULT:-}" != success ] || [ "$ok" != true ] ||
 	{ [ "$inline" -eq 0 ] && [ "$summaries" -eq 0 ]; }; then
+	# head が進んでいれば、新しい head の実行がレビューするため、何も出さずに終了する。
+	if head_moved; then
+		finish 0
+	fi
 	submit REQUEST_CHANGES \
 		"The Claude ${kind} did not finish, so this pull request is not approved (this is not a finding on the code). Check the Actions log and re-run the workflow."
 	echo "::error::the ${kind} of PR #${PR} did not finish (review job: ${REVIEW_RESULT:-}, ok: ${ok}, inline: ${inline}, summaries: ${summaries}). Requested changes; check the log and re-run the workflow."

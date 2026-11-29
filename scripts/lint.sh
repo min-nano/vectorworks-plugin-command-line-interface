@@ -19,8 +19,10 @@ for goos in darwin windows; do
 	GOOS="$goos" go -C cli vet -tags vw2025 ./... || status=1
 done
 
-# actionlint と、下の shellcheck の検査が使用する shellcheck の版を確認する。
+# actionlint と、下の shellcheck の検査が使用する shellcheck の版と、ruff の版を確認する（検査の途中で
+# 停止しないよう、検査の前に確認する）。
 require_shellcheck
+require_ruff
 
 # 検査ツールは go.mod の無いリポジトリのルートでは動作しないため、tools/ で実行する。
 # actionlint は .github/workflows を上へ遡って検出し、run: の内容も shellcheck で検査する。
@@ -42,7 +44,6 @@ clang-tidy -p build/lint --quiet $files || status=1
 
 # Python は git が追跡するファイルを検査する（format.sh と同じ対象。common.sh の python_files）。ruff は対象が無いと
 # カレントディレクトリの全体を対象とするため、対象がある場合のみ実行する。
-require_ruff
 files="$(python_files)"
 # shellcheck disable=SC2086
 [ -z "$files" ] || ruff check $files || status=1

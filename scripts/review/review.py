@@ -318,7 +318,10 @@ async def create_inline_comment(args: dict[str, Any]) -> dict[str, Any]:
 	inline_comments.append(params)
 	write_results(False)
 	span = f"{params['start_line']}-" if "start_line" in params else ""
-	print(f"collected an inline comment: {params['path']}:{span}{params['line']}", flush=True)
+	# ログは公開されるため、トークンを除去してから出力する。
+	print(
+		f"collected an inline comment: {redact(params['path'])}:{span}{params['line']}", flush=True
+	)
 	return text_result(json.dumps({"success": True}))
 
 
@@ -727,6 +730,10 @@ async def review() -> bool:
 		"ANTHROPIC_IDENTITY_TOKEN",
 	):
 		os.environ.pop(name, None)
+	# 任意のリポジトリ変数（ANTHROPIC_WORKSPACE_ID）は、未設定でも空文字列として渡されるため、空ならば
+	# 除去する（空の値をワークスペースの ID として扱わせないため）。
+	if not os.environ.get("ANTHROPIC_WORKSPACE_ID"):
+		os.environ.pop("ANTHROPIC_WORKSPACE_ID", None)
 
 	# プラグインのコマンドが宣言しているもの（gh の読み取りと、コメントのツール）に、サブエージェントの
 	# 起動と読み取りを加えたもの。他のものは確認せずに拒否する。gh pr comment は許可せず、まとめの
