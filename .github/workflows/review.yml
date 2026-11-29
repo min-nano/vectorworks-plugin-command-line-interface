@@ -110,7 +110,10 @@ jobs:
     # 数えない（docs/review.md「安全性」）。
     #
     # 必要な設定（Claude Console の WIF・リポジトリ変数・Approve の許可）は docs/review.md「初回の設定」。
+    # WIF のリポジトリ変数が設定されていなければ実行しない（初回の設定の前と、fork の中の CI では、自動
+    # レビューを行わない。verdict ジョブも同じ）。
     if: >-
+      vars.ANTHROPIC_FEDERATION_RULE_ID != '' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -287,6 +290,7 @@ jobs:
     needs: review
     if: >-
       !cancelled() &&
+      vars.ANTHROPIC_FEDERATION_RULE_ID != '' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository

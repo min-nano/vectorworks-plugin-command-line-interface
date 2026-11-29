@@ -75,6 +75,8 @@ from claude_agent_sdk import (
 MODEL = "opus"
 OIDC_AUDIENCE = "https://api.anthropic.com"
 BOT = "github-actions[bot]"
+# verdict.sh が判定まで終了した判定のレビューに付ける標識（status.sh の MARKER）。
+MARKER = "<!-- claude-review-verdict -->"
 # verdict.sh が、インラインコメントにできなかった指摘と指摘ありのまとめに付ける標識。
 FINDING_TAG = "<!-- claude-review-finding -->"
 # verdict.sh が、インラインコメントにできなかった指摘（1 つの指摘）に FINDING_TAG と併せて付ける標識。
@@ -647,12 +649,29 @@ def previous_findings() -> list[dict[str, Any]]:
 	# 指摘ごとに、最も新しいコメント（GitHub が現在の位置として示すもの）を列挙する。それが退けられて
 	# いれば、指摘全体を退けたものとする（利用者は最も新しいスレッドを解決済みにするため。古くなった元の
 	# 指摘のみを解決済みにした場合は、未修正の指摘として列挙を続ける）。
+	# 標識の付いた Approve（その時点で全ての指摘が修正されたと判断したもの）より前の指摘は、修正済みと
+	# して除く（修正された指摘には再掲も解決済みの操作も無いため、除かなければ再レビューのたびに列挙が
+	# 増え続ける）。
+	approved_at = last_approval()
 	listed = []
 	for members in groups.values():
 		newest = max(members, key=lambda c: c.get("created_at") or "")
-		if newest["html_url"] not in dismissed:
+		if newest["html_url"] not in dismissed and (newest.get("created_at") or "") > approved_at:
 			listed.append(newest)
 	return sorted(listed, key=lambda c: c.get("created_at") or "")
+
+
+def last_approval() -> str:
+	"""BOT の、標識（MARKER）の付いた最新の Approve の時刻（無ければ空文字列）。
+
+	却下（DISMISSED）されたものは含めない（再度のレビューを求めて却下したものであるため）。
+	"""
+	times = [
+		r.get("submitted_at") or ""
+		for r in list_all(f"/pulls/{PR_NUMBER}/reviews")
+		if by_bot(r) and r.get("state") == "APPROVED" and MARKER in (r.get("body") or "")
+	]
+	return max(times, default="")
 
 
 def location(comment: dict[str, Any]) -> str:
@@ -700,7 +719,8 @@ below with these changes, and pass them on to every subagent that they affect:
 
 1. {STEP_1} (Claude's earlier comments are expected for a re-review.)
 2. {scope}
-3. These are the findings Claude posted in earlier reviews. For each one, check whether it still
+3. These are the findings Claude posted in earlier reviews (some may come from a review that did not
+   finish, and were never confirmed by a verdict). For each one, check whether it still
    applies at the current head. A finding that still applies is an issue of this review: validate
    it like the others (step 5) and, if it is still valid, post a new inline comment on the current
    code that says it is still unresolved, contains the original comment's URL exactly as listed

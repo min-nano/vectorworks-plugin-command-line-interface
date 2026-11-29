@@ -48,7 +48,7 @@ PSScriptAnalyzer でも選択できるためです。これにより YAML と Ma
 | Python | `ruff format` | `ruff.toml`（ruff は `.editorconfig` を読み込まないため、既定と異なるタブと 100 桁のみを記述する。`.clang-format`・`PSScriptAnalyzerSettings.psd1` と同様に、ツールが `.editorconfig` を読み込まない場合の例外） | `tools/requirements.txt`（pip の `ruff==X`） |
 | PowerShell | `Invoke-Formatter`（PSScriptAnalyzer） | `PSScriptAnalyzerSettings.psd1`（`CodeFormatting` と同じ規則で、インデントのみタブ） | `scripts/powershell.ps1` の `$version`（`-Mode Install` でインストールされる） |
 
-対象は、Go は `cli/`、sh は `scripts/` と `tests/hooks/`、Python は git が追跡するファイル（チェックアウトの中の venv を含めないため）、C++ と PowerShell は git が追跡し、無視しないファイル
+対象は、Go は `cli/`、sh は `scripts/` と `tests/hooks/`、C++・Python・PowerShell は git が追跡し、無視しないファイル（チェックアウトの中の venv（`.venv/`・`venv/`）は無視する）
 （ビルドの出力や SDK の複製を含めない）です。PowerShell の整形と検査は `scripts/powershell.ps1` を介して
 行います（`format.sh` と `lint.sh` が呼び出す。フックのテストに使用する Pester の版もここで定める）。
 

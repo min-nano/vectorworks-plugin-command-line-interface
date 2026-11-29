@@ -23,5 +23,9 @@ build*/
 # ビルド先 build-vw2026/ は上の build*/ で除外される
 /CMakeUserPresets.json
 
+# Python の venv（tools/requirements.txt・scripts/review/requirements.txt のインストール先。docs/lint.md）
+.venv/
+venv/
+
 # Claude Code の各自の設定
 /.claude/settings.local.json

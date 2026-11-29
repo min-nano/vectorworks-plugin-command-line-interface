@@ -95,10 +95,10 @@ tracked_files() {
 	git ls-files -co --exclude-standard -- "$@"
 }
 
-# python_files は、整形と検査の対象の Python のファイルを列挙する。git が追跡するもののみとする
-# （チェックアウトの中に作成した venv など、無視の指定の無い .py を含めないため）。
+# python_files は、整形と検査の対象の Python のファイルを列挙する（他の言語と同じく、git が追跡し、無視
+# しないファイル。チェックアウトの中に作成した venv は .gitignore で無視する）。
 python_files() {
-	git ls-files -- '*.py'
+	tracked_files '*.py'
 }
 
 # powershell_files は、整形と検査の対象の PowerShell のファイルを列挙する。

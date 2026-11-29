@@ -209,8 +209,12 @@ review | rereview) ;;
 esac
 
 # 実行の間に下書きへ戻された・閉じられた PR には、コメントも判定も出さない（下書きはレビューしない）。
-# 以前の Approve の取り下げは review-draft.yml が行う（ここでも取り下げると重複する）。
+# 下書きへ戻された場合は、以前の Approve を取り下げる（review-draft.yml が、その Approve が出る前に実行
+# されて取り下げるものが無かったことがあるため。重ねて取り下げることは許容する）。
 if [ "${STATE:-}" != open ]; then
+	if [ "${STATE:-}" = draft ] && [ "${LATEST_STATE:-}" = APPROVED ]; then
+		STATE=open withdraw "${kind_ja}の間に PR が下書きに戻されました（${HEAD_SHA}）。"
+	fi
 	finish 0
 fi
 
