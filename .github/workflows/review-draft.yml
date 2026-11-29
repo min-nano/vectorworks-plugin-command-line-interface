@@ -64,6 +64,13 @@ jobs:
             echo "::error::could not check the verdict; the pull request is $state"
             exit 1
           fi
+          # 最新の判定が Approve でないことが分かれば出さない（review.yml の同じ段と同様。status.sh は判定が
+          # 無い場合に latest=none と出力する。取得に失敗した場合は空となり、出す）。
+          latest="$(scripts/review/status.sh | sed -n 's/.* latest=\([A-Za-z_]*\).*/\1/p' || true)"
+          if [ -n "$latest" ] && [ "$latest" != APPROVED ]; then
+            echo "::error::could not check the verdict; the latest verdict is $latest"
+            exit 1
+          fi
           scripts/review/submit.sh REQUEST_CHANGES \
             "Could not check the verdict of the draft pull request (${HEAD_SHA}) because of an error. This review withdraws any previous approval (this is not a finding on the code)." ||
             echo "::error::could not submit the Request changes either"

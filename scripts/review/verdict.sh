@@ -269,17 +269,21 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				if [ "$created" = yes ]; then
 					continue
 				fi
+				# 確認できない場合は、作成されていないこともあるため、判定を決定しなかったものとして終了する
+				# （指摘を失ったまま判定を出さない。ジョブを再実行すれば、投稿済みのものを除いて投稿する）。
 				if [ "$created" = unknown ]; then
-					echo "::warning::could not check whether an inline comment was posted: $err"
-					continue
+					echo "::error::could not check whether an inline comment was posted: $err; re-run this job later"
+					exit 1
 				fi
 				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
 			fi
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag $fallback_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"
-			# 投稿に失敗しても判定は出す（指摘がある以上、判定は Request changes となる）。
-			post "repos/$repo/issues/$PR/comments" -F body=@- <<<"$fallback" ||
-				echo "::warning::could not post an inline comment on $where"
+			# 投稿できなければ、判定を決定しなかったものとして終了する（指摘を失ったまま判定を出さない）。
+			if ! post "repos/$repo/issues/$PR/comments" -F body=@- <<<"$fallback"; then
+				echo "::error::could not post the finding on $where; re-run this job later"
+				exit 1
+			fi
 		fi
 	done
 	for i in $(seq 0 $((summaries - 1))); do
@@ -290,8 +294,10 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		jq -r --arg tag "$finding_tag" --arg item "$item" --argjson i "$i" \
 			--argjson inline "$inline" \
 			'.summaries[$i] | (if .issues_found and $inline == 0 then "\($tag)\n\(.body)" else .body end) + "\n\n" + $item' "$RESULTS_FILE" |
-			post "repos/$repo/issues/$PR/comments" -F body=@- ||
-			echo "::warning::could not post a summary comment"
+			post "repos/$repo/issues/$PR/comments" -F body=@- || {
+			echo "::error::could not post a summary comment; re-run this job later"
+			exit 1
+		}
 	done
 fi
 echo "PR #$PR ($kind of $HEAD_SHA): result=${REVIEW_RESULT:-} ok=$ok inline=$inline summaries=$summaries clean=$clean state=${STATE:-}"
