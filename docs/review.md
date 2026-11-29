@@ -118,8 +118,8 @@
 
 ### テスト・ビルドの後の実行
 
-**テスト・ビルド（`ci.yml` が呼び出す `go.yml`・`cpp.yml`・`build.yml`・`format.yml`・`lint.yml`・`hooks.yml`）が
-全て成功した場合のみレビューします。** テストが失敗する変更をレビューしても、修正した後に再度レビューすることに
+**テスト・整形・検査・ビルド・リリース（`ci.yml` が呼び出す `test-go.yml`・`test-cpp.yml`・`test-hooks.yml`・
+`format.yml`・`lint.yml`・`build.yml`・`release.yml`）が全て成功した場合のみレビューします。** テストが失敗する変更をレビューしても、修正した後に再度レビューすることに
 なるためです。`ci.yml` は、それらが全て終了した後に `review.yml` を呼び出し（`needs`）、成否を `checks` として
 渡します。
 

@@ -1,10 +1,11 @@
 name: ci
 
-# テスト・ビルド・整形・検査と、PR の自動レビューの起点（docs/plugin/build-and-release.md「CI」）。各
-# ワークフロー（go.yml・cpp.yml・format.yml・lint.yml・hooks.yml・build.yml）を呼び出し、PR では
-# それらが全て終了した後に自動レビュー（review.yml）を呼び出す（needs）。1 つのワークフローとするのは、
-# ワークフローを跨ぐ needs は記述できず、自動レビューがテスト・ビルドの完了を待機するために Actions の
-# API を繰り返し取得する必要があったためである（docs/review.md）。
+# テスト・整形・検査・ビルド・リリースと、PR の自動レビューの起点（docs/plugin/build-and-release.md
+# 「CI」）。各ワークフロー（test-go.yml・test-cpp.yml・test-hooks.yml・format.yml・lint.yml・build.yml・
+# release.yml）を呼び出し、PR ではそれらが全て終了した後に自動レビュー（review.yml）を呼び出す（needs）。
+# 1 つのワークフローとするのは、ワークフローを跨ぐ needs は記述できず、自動レビューがテスト・ビルドの完了を
+# 待機するために Actions の API を繰り返し取得する必要があったためである（docs/review.md）。呼び出すのは
+# このワークフローのみとし、呼び出されたワークフローは他を呼び出さない（構成を 1 段に保つ）。
 #
 # pull_request は、既定の 3 つ（opened・synchronize・reopened）に ready_for_review を追加する（下書き
 # からレビュー準備完了の状態に変更した場合にレビューを実行する。テスト・ビルドも実行し直す）。必須の
@@ -39,15 +40,18 @@ concurrency:
 # 呼び出したジョブのチェックの名前は「<ここのジョブの ID> / <呼び出したジョブの名前>」となる（必須の
 # チェックの名前。docs/plugin/build-and-release.md「CI」）。
 jobs:
-  go:
-    uses: ./.github/workflows/go.yml
+  test-go:
+    uses: ./.github/workflows/test-go.yml
     # Codecov のトークン（CODECOV_TOKEN）を渡す。
     secrets: inherit
 
-  cpp:
-    uses: ./.github/workflows/cpp.yml
+  test-cpp:
+    uses: ./.github/workflows/test-cpp.yml
     # Codecov のトークン（CODECOV_TOKEN）を渡す。
     secrets: inherit
+
+  test-hooks:
+    uses: ./.github/workflows/test-hooks.yml
 
   format:
     uses: ./.github/workflows/format.yml
@@ -55,19 +59,27 @@ jobs:
   lint:
     uses: ./.github/workflows/lint.yml
 
-  hooks:
-    uses: ./.github/workflows/hooks.yml
-
   build:
     uses: ./.github/workflows/build.yml
+
+  release:
+    # build.yml がビルドした zip を公開し、公開した資産を検証する。公開先と刻印は build.yml の出力。
+    needs: build
+    uses: ./.github/workflows/release.yml
     # リリース（release ジョブ）に使用する。呼び出したワークフローの権限は、ここで与えた範囲に限られる。
     permissions:
       contents: write
+    with:
+      sha: ${{ needs.build.outputs.sha }}
+      version: ${{ needs.build.outputs.version }}
+      tag: ${{ needs.build.outputs.tag }}
+      title: ${{ needs.build.outputs.title }}
+      publish: ${{ needs.build.outputs.publish }}
 
   review:
-    # PR のみ。テスト・ビルドの成否に関わらず呼び出し（成功しなかった場合は、以前の Approve の取り下げの
-    # ため）、成否は checks で渡す。取り消された場合（新しい push など）は呼び出さない。
-    needs: [go, cpp, format, lint, hooks, build]
+    # PR のみ。テスト・ビルド・リリースの成否に関わらず呼び出し（成功しなかった場合は、以前の Approve の
+    # 取り下げのため）、成否は checks で渡す。取り消された場合（新しい push など）は呼び出さない。
+    needs: [test-go, test-cpp, test-hooks, format, lint, build, release]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     uses: ./.github/workflows/review.yml
     # review.yml の各ジョブの権限の和（review ジョブの読み取りと WIF・verdict ジョブの書き込み）。各
@@ -79,6 +91,7 @@ jobs:
       id-token: write
     with:
       checks: >-
-        ${{ (needs.go.result == 'success' && needs.cpp.result == 'success' &&
-        needs.format.result == 'success' && needs.lint.result == 'success' &&
-        needs.hooks.result == 'success' && needs.build.result == 'success') && 'passed' || 'failed' }}
+        ${{ (needs.test-go.result == 'success' && needs.test-cpp.result == 'success' &&
+        needs.test-hooks.result == 'success' && needs.format.result == 'success' &&
+        needs.lint.result == 'success' && needs.build.result == 'success' &&
+        needs.release.result == 'success') && 'passed' || 'failed' }}

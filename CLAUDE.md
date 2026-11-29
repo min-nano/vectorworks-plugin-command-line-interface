@@ -64,7 +64,7 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
   のみ記述する。各言語の設定には、その言語固有の項目のみを記述する（`docs/format.md`）。
 - ツールは言語ごとに標準のもの 1 つを、ほぼ既定の設定のまま使用し、版を固定する。Go で記述されたツールは
   `tools/go.mod`、pip のツール（clang-format・clang-tidy・shellcheck・ruff）は `tools/requirements.txt`、
-  PSScriptAnalyzer と Pester（`cli` のフックのテスト。`hooks.yml`）は `scripts/powershell.ps1` に版を記述する。ツールと対象は `docs/format.md`・`docs/lint.md`。
+  PSScriptAnalyzer と Pester（`cli` のフックのテスト。`test-hooks.yml`）は `scripts/powershell.ps1` に版を記述する。ツールと対象は `docs/format.md`・`docs/lint.md`。
 - **コメントは対象のコードの直前の行に配置し、コードと同じ行の末尾には記述しない**（全ての言語で同様。
   1 行で足りるものも同様。複数行と 1 行で配置場所が混在すると読みにくいため）。
 
@@ -94,7 +94,7 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
 - 手書きの字句処理（`spool.NestingDepth`）は Go の標準のファジングで、`encoding/json` と同じ深さを
   返すことを検証する（`cli/internal/spool/fuzz_test.go`。任意のバイト列の `FuzzNestingDepth` と、
   `json.Marshal` した要求の `FuzzNestingDepthOfRequest`）。プラグインとの一致は通信規則のフィクスチャで検証する。
-  `go test` はシードのみを実行し、CI の `go.yml` が 30 秒ずつ実行する。ローカル環境では `cli/` で
+  `go test` はシードのみを実行し、CI の `test-go.yml` が 30 秒ずつ実行する。ローカル環境では `cli/` で
   `go test -run '^$' -fuzz '^FuzzNestingDepth$' -fuzztime 30s ./internal/spool`（対象は 1 回に 1 つ）。
   失敗を引き起こした入力は `internal/spool/testdata/fuzz/` に書き込まれ、`go test -run` で再現できる。JSON の解析
   そのものは `encoding/json` に委ねており、ファジングの対象としない。
@@ -133,7 +133,7 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
   （`tests/NumberTests.cpp`）と Go（`cli/internal/toolfixtures`）の両方のテストが読み込む。
 - ローカル環境（mac）でプラグインをビルドする場合は、プリセット `vw2026` を使用する
   （`docs/plugin/build-and-release.md`「ローカル環境でのビルド」）。
-- ローカル環境でのテスト（CI の `cpp.yml` と同じ指定）:
+- ローカル環境でのテスト（CI の `test-cpp.yml` と同じ指定）:
   `cmake -S . -B build -DVW_BUILD_PLUGIN=OFF -DVW_BUILD_TESTS=ON -DVW_ENABLE_SANITIZERS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_BUILD_TYPE=Debug && cmake --build build && ctest --test-dir build --output-on-failure`。
   ファジングは clang（Apple の clang は不可）で `-DVW_BUILD_FUZZERS=ON` を追加し、
   `mkdir -p corpus crashes && build/JsonFuzzer -max_total_time=120 -artifact_prefix=crashes/ corpus protocol/fixtures/requests`

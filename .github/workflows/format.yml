@@ -1,6 +1,5 @@
 name: format
 
-# ci.yml から呼び出す（起動の条件は ci.yml。docs/plugin/build-and-release.md「CI」）。
 on:
   workflow_call:
 

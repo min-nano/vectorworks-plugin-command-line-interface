@@ -10,7 +10,7 @@
 | `scripts/lint.sh` | 指摘の有無に関わらず全ての検査を実行し、指摘があればコード 1 で終了する。CI（`lint.yml`）はこれを実行する |
 
 `lint.yml` は ubuntu の 1 ジョブです。OS ごとの差異は、ツールに対象の OS を渡して確認します（`go vet` の
-`GOOS`）。テストは `go.yml`（Go）と `cpp.yml`（C++）が OS ごとに実行します。`lint.yml` は必須の
+`GOOS`）。テストは `test-go.yml`（Go）と `test-cpp.yml`（C++）が OS ごとに実行します。`lint.yml` は必須の
 チェックです（実行の条件は[ビルドとリリース「CI」](plugin/build-and-release.md#ci)）。
 
 ## 言語別のツール
