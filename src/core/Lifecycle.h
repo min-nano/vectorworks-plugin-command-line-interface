@@ -31,15 +31,22 @@ public:
 	// 受付処理の途中と終了の依頼の最中は呼び出さない。前者は、ツールの SDK 呼び出しが回す
 	// イベントから再入した周期処理。いずれも SDK の呼び出しの途中で SDK を呼び出さないため
 	// （docs/plugin/architecture.md「受付処理の流れ」）。呼び出さなかった回は、次の周期処理で再試行する。
+	// registerOnce の途中は registering を真とする。registerOnce（SDK
+	// の呼び出し）がイベントを処理して
+	// 再入した周期処理は、登録を重ねて試行せず（ここで戻る）、受付処理も実行しない（tick）。
 	template <typename Register>
 	void registerNotification(const Server &server, Register &&registerOnce) {
-		if (notificationRegistered_ || quitting_ || server.serving()) {
+		if (notificationRegistered_ || registering_ || quitting_ || server.serving()) {
 			return;
 		}
+		ScopedFlag raised(registering_);
 		if (std::forward<Register>(registerOnce)()) {
 			notificationRegistered_ = true;
 		}
 	}
+
+	// registering は通知の登録（registerNotification の registerOnce）の途中か。
+	bool registering() const { return registering_; }
 
 	// startup は起動の状態（ツール quit が ToolContext で参照する）。
 	Startup startup() const { return Startup{started_, notificationRegistered_}; }
@@ -65,6 +72,7 @@ public:
 private:
 	bool started_ = false;
 	bool notificationRegistered_ = false;
+	bool registering_ = false;
 	bool quitting_ = false;
 };
 
@@ -72,10 +80,14 @@ private:
 // 返して応答を書き込めたら、受付処理の外で request を呼び出して終了を依頼する
 // （docs/plugin/architecture.md「受付処理の流れ」）。終了の依頼の処理中に再入した周期処理では、
 // 受付処理が Quitting で一覧のツールを拒否するため、終了の依頼は返らない（返っても lifecycle が
-// 2 度目を依頼しない）。
+// 2 度目を依頼しない）。通知の登録の途中に再入した周期処理では、受付処理を実行せずに戻る
+// （ツールに SDK を呼び出させないため。要求はスプールに残し、次の周期処理で処理する）。
 template <typename Request>
 ServeResult tick(Server &server, std::span<const Tool> tools, std::int64_t nowNanos,
                  Lifecycle &lifecycle, Request &&request) {
+	if (lifecycle.registering()) {
+		return ServeResult{};
+	}
 	ServeResult result = server.serve(tools, nowNanos, lifecycle.activity(), lifecycle.startup());
 	if (result.quit) {
 		(void)lifecycle.quit(std::forward<Request>(request));
