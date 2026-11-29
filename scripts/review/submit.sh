@@ -64,28 +64,33 @@ while true; do
 	# rate limit を示す 403・submitted too quickly を示す 422）は一時的なものであるため、長い間隔（RATE_LIMIT_DELAY）を空けて出し直す
 	# （多数のコメントを続けて投稿した直後に、二次的なレート制限に達することがあるため）。
 	wait="$delay"
+	limited=false
 	if grep -qiE 'HTTP 429|rate limit|too quickly' <<<"$err"; then
 		wait="${RATE_LIMIT_DELAY:-60}"
+		limited=true
 	elif grep -qE 'HTTP 4[0-9]{2}' <<<"$err"; then
 		exit 1
 	fi
 	# 5xx であっても作成されていることがあるため、出し直す前（最後の 1 回の後も）に確認する。一覧への
 	# 反映を待機するため、間隔を空けてから確認する。
 	sleep "$wait"
-	posted=0
-	already_posted || posted=$?
-	# 0・1 以外（一覧を取得できない・JSON として読み取れない）は、確認できなかったものとする。
-	case "$posted" in
-	0)
-		echo "the API call failed, but the verdict was posted" >&2
-		exit 0
-		;;
-	1) ;;
-	*)
-		echo "could not check whether the verdict was posted" >&2
-		exit 2
-		;;
-	esac
+	# レート制限では作成されていないため、確認しない（確認の一覧の取得もレート制限で失敗しうるため）。
+	if [ "$limited" = false ]; then
+		posted=0
+		already_posted || posted=$?
+		# 0・1 以外（一覧を取得できない・JSON として読み取れない）は、確認できなかったものとする。
+		case "$posted" in
+		0)
+			echo "the API call failed, but the verdict was posted" >&2
+			exit 0
+			;;
+		1) ;;
+		*)
+			echo "could not check whether the verdict was posted" >&2
+			exit 2
+			;;
+		esac
+	fi
 	if [ "$attempt" -ge "$retries" ]; then
 		echo "the API kept failing (5xx, connection or rate limit) after ${retries} retries" >&2
 		exit 2

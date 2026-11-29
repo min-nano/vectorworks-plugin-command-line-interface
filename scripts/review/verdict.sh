@@ -244,38 +244,26 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 				echo "::error::could not post an inline comment because of the GitHub API rate limit; re-run this job later"
 				exit 1
 			fi
-			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
-			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。
+			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗（5xx・
+			# 接続の失敗。作成されていることがある）では、作成されていれば次へ進み、そうでなければ判定を決定
+			# しなかったものとして終了する（重複させず、指摘を失ったまま判定を出さない。ジョブを再実行すれば、
+			# 投稿済みのものを除いて投稿する）。一覧への反映を待機するため、間隔を空けて 3 回まで確認する。
+			# grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に受けてから検索する。
 			if ! grep -q 'HTTP 422' <<<"$err"; then
-				# 作成されていれば何もしない。作成されていない場合は、指摘を
-				# 失わないよう PR へのコメントとして投稿する。一覧への反映を待機するため、間隔を空けて
-				# 3 回まで確認する。grep -q が途中で終了すると gh が SIGPIPE で失敗しうるため、出力を変数に
-				# 受けてから検索する。一覧を取得できない場合は、作成されていることがあるため投稿しない
-				# （重複させない）。
-				# 最後の確認が成功し、いずれの確認でも見つからない場合のみ、作成されていないものとする。
-				created=unknown
+				created=no
 				for _ in 1 2 3; do
 					sleep "${RETRY_DELAY:-10}"
-					if listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")"; then
-						created=no
-						if grep -qF "$item" <<<"$listed"; then
-							created=yes
-							break
-						fi
-					else
-						created=unknown
+					if listed="$(gh api --paginate "repos/$repo/pulls/$PR/comments?per_page=100" --jq "$mine")" &&
+						grep -qF "$item" <<<"$listed"; then
+						created=yes
+						break
 					fi
 				done
 				if [ "$created" = yes ]; then
 					continue
 				fi
-				# 確認できない場合は、作成されていないこともあるため、判定を決定しなかったものとして終了する
-				# （指摘を失ったまま判定を出さない。ジョブを再実行すれば、投稿済みのものを除いて投稿する）。
-				if [ "$created" = unknown ]; then
-					echo "::error::could not check whether an inline comment was posted: $err; re-run this job later"
-					exit 1
-				fi
-				echo "::warning::could not post an inline comment; posting it as a pull request comment: $err"
+				echo "::error::could not post an inline comment (or check that it was posted): $err; re-run this job later"
+				exit 1
 			fi
 			where="$(jq -r '"\(.path):\(if .start_line then "\(.start_line)-" else "" end)\(.line)\(if .side == "LEFT" then " (base side)" else "" end)"' <<<"$comment")"
 			fallback="$(jq -r --arg tag "$finding_tag $fallback_tag" --arg where "$where" '"\($tag)\n**`\($where)`**\n\n\(.body)"' <<<"$comment")"

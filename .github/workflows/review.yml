@@ -306,7 +306,9 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 投稿の段の上限（45 分）に、判定を決定できなかった場合の段の時間を加える。ジョブが時間切れとなると
+    # 以後の段が実行されないため、投稿の段に上限を設けて、その段の時間を残す。
+    timeout-minutes: 60
     permissions:
       contents: read
       # コメントと判定の投稿に使用する。Approve には Settings → Actions → General の「Allow GitHub
@@ -337,6 +339,8 @@ jobs:
         run: scripts/review/status.sh
       - name: Post the review and submit the verdict
         id: post
+        # レート制限の待機（1 回に 60 秒）を含める。時間切れは段の失敗となり、次の段が Request changes を出す。
+        timeout-minutes: 45
         env:
           MODE: ${{ needs.review.outputs.mode }}
           CHECKS: ${{ needs.review.outputs.checks }}
