@@ -1,25 +1,22 @@
 name: review
 
-# 既定の 3 つ（opened・synchronize・reopened）に ready_for_review を追加する（下書きからレビュー準備
-# 完了の状態に変更した場合にレビューを実行する）。下書きの PR の Approve の取り下げは review-draft.yml。
+# ci.yml が、PR のイベントで、テスト・ビルドのワークフローが全て終了した後に呼び出す（needs）。checks は
+# それらの結果（passed: 全て成功した・failed: 成功しなかったものがある）。同じ PR の実行の扱い
+# （新しい push で実行中のものを停止する）は ci.yml の concurrency に従う。下書きの PR の Approve の
+# 取り下げは review-draft.yml。
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    inputs:
+      checks:
+        type: string
+        required: true
 
 # 既定は setup ジョブに必要な最小限とする。review ジョブは PR・issue の読み取りのために
-# pull-requests: read・issues: read を、他のワークフローの状況の取得のために actions: read を、
-# Anthropic への WIF のために id-token: write を追加で持つ（PR への書き込みの権限は持たない）。PR への
-# 書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
+# pull-requests: read・issues: read を、Anthropic への WIF のために id-token: write を追加で持つ（PR への
+# 書き込みの権限は持たない）。PR への書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
+# いずれも、呼び出し元（ci.yml）が与えた権限の範囲に限られる。
 permissions:
   contents: read
-
-# 同じ PR の実行は 1 つずつ実行する。実行中のものは停止しない（途中で停止すると、判定の無い状態が
-# 残る）。後から来た実行は待機し、前の実行の判定より後の変更のみを確認する。続けて push した場合は、
-# 待機している実行が新しいものに置き換わるため、1 回に集約されやすい。review と verdict の両方を
-# 含めるため、ワークフローの単位とする。
-concurrency:
-  group: review-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
 
 # Claude による PR の自動レビュー（docs/review.md）。portal リポジトリの方式を踏襲し、レビューと
 # 書き込みのジョブを分ける。
@@ -32,7 +29,7 @@ concurrency:
 #       ここで検出する。
 #
 #   review
-#       レビュー準備完了の PR のみ。他のワークフロー（テスト・ビルド・整形・検査）が全て成功してから、
+#       レビュー準備完了の PR のみ。テスト・ビルド・整形・検査が全て成功した場合に、
 #       Claude が PR をレビューする（前回の判定があれば、その後の変更のみを再レビューする）。PR には
 #       書き込まず、コメントを成果物（review-results-<試行の番号>）に集める。
 #
@@ -93,13 +90,12 @@ jobs:
     #   判定があり、head が変化した      前回の判定の head からの差分を再レビューする
     #   判定があり、head が同一          何もしない（再オープン・下書きとの往復など）
     #
-    # いずれの場合も、他のワークフローが全て成功してから実行する（scripts/review/wait.sh）。テストが
-    # 失敗する変更をレビューしても、修正した後に再度レビューすることになるため。ワークフローを跨ぐ
-    # needs は記述できないため、Actions の API で完了を待機する。失敗したものがあればレビューせずに
-    # 終了する。この場合、以前の判定が Approve であれば、verdict ジョブが標識の無い Request changes を
-    # 出して取り下げる（確認していない commit に Approve を残さない）。失敗したワークフローを再実行して
-    # 成功した場合は、このワークフローも再実行する（自動では再実行されない）。待機の間に push された
-    # 場合（head が進んだ場合）は、レビューせずに終了する（新しい head の実行がレビューする）。
+    # いずれの場合も、テスト・ビルドが全て成功した場合のみレビューする（ci.yml の needs と checks）。
+    # テストが失敗する変更をレビューしても、修正した後に再度レビューすることになるため。成功しなかった
+    # ものがあればレビューしない。この場合、以前の判定が Approve であれば、verdict ジョブが標識の無い
+    # Request changes を出して取り下げる（確認していない commit に Approve を残さない）。失敗したジョブを
+    # 再実行して成功すれば、このワークフローも続けて実行される（ci.yml の needs）。新しい push では、
+    # 実行中のものは停止される（ci.yml の concurrency。新しい head の実行がレビューする）。
     #
     # 再レビューでは、差分の内、PR の差分にも含まれる行のみを確認する（ベースブランチを取り込んだ分は
     # 確認しない）。前回までの指摘が修正されていなければ再度付与する。force push で前回の head が祖先
@@ -119,18 +115,15 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # 他のワークフローの待機（wait.sh の LIMIT。90 分）・インストール・レビュー（その段の
-    # timeout-minutes。30 分）を含める。
-    timeout-minutes: 130
+    # インストールとレビュー（その段の timeout-minutes。30 分）を含める。
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: read
       issues: read
-      actions: read
       # GitHub の OIDC トークンの取得に使用する（Anthropic への WIF）。
       id-token: write
     outputs:
-      checks: ${{ steps.checks.outputs.result }}
       mode: ${{ steps.plan.outputs.mode }}
       verdict_state: ${{ steps.before.outputs.verdict_state }}
       # 再実行（全てのジョブ）ごとに異なる。成果物の名前と、投稿したコメントの標識に用いる。
@@ -164,30 +157,21 @@ jobs:
             echo "::error::repository variables are not set:$missing (docs/review.md)"
             exit 1
           fi
-      - name: Wait for the other workflows
-        id: checks
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # テストではないもの（wait.sh の注釈）。PR が閉じられた場合の後処理と、下書きの PR の Approve の
-          # 取り下げ。
-          EXCLUDE: .github/workflows/cleanup-dev-release.yml .github/workflows/review-draft.yml
-        run: scripts/review/wait.sh
       - name: Find the previous verdict
         id: before
-        if: steps.checks.outputs.result == 'passed'
+        if: inputs.checks == 'passed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/review/status.sh
       - name: Decide what to review
         # mode は review（PR 全体）・rereview（前回の判定からの差分）・resubmit（この head の判定を出し
-        # 直す）・none（何もしない）。他のワークフローが成功しなかった場合と、待機の間に head が進んだ場合は
-        # none（verdict ジョブが checks の結果に従って処理する）。再レビューの base は差分の起点であり、
+        # 直す）・none（何もしない）。テスト・ビルドが成功しなかった場合と、head が進んだ場合は none
+        # （verdict ジョブが checks の結果に従って処理する）。再レビューの base は差分の起点であり、
         # 前回の head が現在の head の祖先でなければ空（PR 全体を確認する）。
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECKS: ${{ steps.checks.outputs.result }}
+          CHECKS: ${{ inputs.checks }}
           VERDICT: ${{ steps.before.outputs.verdict }}
           PREVIOUS_SHA: ${{ steps.before.outputs.verdict_sha }}
           VERDICT_STATE: ${{ steps.before.outputs.verdict_state }}
@@ -199,7 +183,7 @@ jobs:
             echo "mode=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # イベントは待機の間に古くなるため、head と状態を取得し直す。
+          # イベントはテスト・ビルドの間に古くなるため、head と状態を取得し直す。
           current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha + " " + (if .state != "open" then "closed" elif .draft then "draft" else "open" end)')"
           if [ "${current%% *}" != "$HEAD_SHA" ]; then
             echo "::notice::the head of PR #${PR} moved from ${HEAD_SHA} to ${current%% *}; the run for the new head reviews it"
@@ -343,7 +327,7 @@ jobs:
         timeout-minutes: 45
         env:
           MODE: ${{ needs.review.outputs.mode }}
-          CHECKS: ${{ needs.review.outputs.checks }}
+          CHECKS: ${{ inputs.checks }}
           VERDICT_STATE: ${{ needs.review.outputs.verdict_state }}
           REVIEW_RESULT: ${{ needs.review.result }}
           REVIEW_ATTEMPT: ${{ needs.review.outputs.attempt }}
@@ -358,7 +342,7 @@ jobs:
         # ジョブが何もしないと決定した場合。下書き・閉じられた PR・head が進んだ場合など）は出さない。
         if: >-
           failure() && steps.post.outputs.decided != 'true' &&
-          (needs.review.outputs.mode != 'none' || needs.review.outputs.checks == 'failed' || needs.review.outputs.checks == 'timeout')
+          (needs.review.outputs.mode != 'none' || inputs.checks == 'failed')
         run: |
           # 閉じられた PR と、最新の判定が Approve でない下書きの PR には出さない（verdict.sh と同様。下書きの
           # PR でも、Approve が残っていれば取り下げる。状態を確認できない場合は出す）。

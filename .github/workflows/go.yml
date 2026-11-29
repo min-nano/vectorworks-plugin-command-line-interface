@@ -1,10 +1,8 @@
 name: go
 
+# ci.yml から呼び出す（起動の条件は ci.yml。docs/plugin/build-and-release.md「CI」）。
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
@@ -13,9 +11,9 @@ permissions:
 # 整形と go vet は format.yml・lint.yml が行う（docs/format.md・docs/lint.md）。
 jobs:
   test:
-    # ジョブ名に go を付与する。cpp.yml と同じ名前ではチェックの名前が重複し、必須の
-    # チェックがいずれのジョブを指すか区別できないため（fuzz も同様。build も、build.yml のビルドと
-    # 区別できるように付与する）。
+    # ジョブ名に go を付与する。チェックの名前は ci.yml のジョブの ID が前に付く（go / go test (...)）
+    # ため重複しないが、ジョブの名前のみで cpp.yml のもの（fuzz も同様。build は build.yml のビルド）と
+    # 区別できるように付与する。
     name: go test (${{ matrix.os }})
     strategy:
       fail-fast: false

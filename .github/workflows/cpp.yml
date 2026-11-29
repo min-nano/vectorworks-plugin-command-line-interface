@@ -1,10 +1,8 @@
 name: cpp
 
+# ci.yml から呼び出す（起動の条件は ci.yml。docs/plugin/build-and-release.md「CI」）。
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,8 +13,8 @@ permissions:
 # テストは go.yml が実行する。
 jobs:
   test:
-    # ジョブ名に cpp を付与する。go.yml と同じ名前ではチェックの名前が重複し、必須の
-    # チェックがいずれのジョブを指すか区別できないため（fuzz も同様）。
+    # ジョブ名に cpp を付与する。チェックの名前は ci.yml のジョブの ID が前に付く（cpp / cpp test (...)）
+    # ため重複しないが、ジョブの名前のみで go.yml のもの（fuzz も同様）と区別できるように付与する。
     name: cpp test (${{ matrix.os }})
     strategy:
       fail-fast: false

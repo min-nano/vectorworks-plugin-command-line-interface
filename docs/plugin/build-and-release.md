@@ -91,17 +91,31 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 ## CI
 
+`ci.yml` が起点のワークフローです（push（main）/ PR（作成・push・再オープン・レビュー準備完了への変更）/
+マージキュー / 手動）。次の各ワークフローを呼び出し（`workflow_call`）、PR ではそれらが全て終了した後に
+自動レビュー（`review.yml`）を呼び出します（`needs`）。1 つのワークフローとするのは、ワークフローを跨ぐ
+`needs` は記述できず、自動レビューがテスト・ビルドの完了を待機できないためです。同じ PR の実行の扱い
+（新しい push での停止・`cleanup-dev-release.yml` との関係）は `ci.yml` の `concurrency` の注釈にあります。
+
+| ワークフロー | 内容 |
+| --- | --- |
+| `go.yml` | Go のテスト（mac・Windows）と、配布する 3 つのターゲットへのビルドの検証（出力はアップロードしない）。テストとビルドは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
+| `format.yml` | `scripts/format.sh`（[整形](../format.md)） |
+| `cpp.yml` | 無 SDK の単体テストと通信規則のフィクスチャの照合を mac・Windows・ubuntu で実行する。mac と Windows でカバレッジを測定し、共通部（`src/core`）の分を Codecov へ送信する（フラグ `cpp`）。ubuntu の clang で `core/Json` のファジングを 120 秒実行する。サニタイザの付与の方法とカバレッジの測定方法は `cpp.yml` の注釈 |
+| `lint.yml` | `scripts/lint.sh`（[検査](../lint.md)） |
+| `build.yml` | mac と Windows のビルド・梱包・リリースと、公開した資産の検証（下記） |
+| `hooks.yml` | `cli` のフック（`scripts/hooks/`）のテスト。mac で `tests/hooks/hooks_test.sh`（`sh`）、Windows で `tests/hooks/Hooks.Tests.ps1`（Pester。Windows PowerShell 5.1）を実行する（[インストール「テスト」](install-and-update.md#テスト)） |
+| `review.yml` | PR のみ。Claude による自動レビューと判定。レビュー準備完了の PR のみ、上の全てが成功した場合に `review` ジョブがレビューし（PR に書き込まない）、`verdict` ジョブが投稿と判定を行う。`setup` ジョブは、固定した Agent SDK をインストールでき、固定した code-review プラグインを取り出せるかを毎回確認する（[自動レビュー](../review.md)） |
+
+次のワークフローは `ci.yml` とは別に起動します。
+
 | ワークフロー | 起動 | 内容 |
 | --- | --- | --- |
-| `go.yml` | push / PR・マージキュー | Go のテスト（mac・Windows）と、配布する 3 つのターゲットへのビルドの検証（出力はアップロードしない）。テストとビルドは 2026 と 2025（`-tags vw2025`。[版](editions.md)）の両方で行う。両方の OS・両方の版のカバレッジを Codecov へ送信する（フラグ `go`）。ubuntu で `spool.NestingDepth` のファジングを 2 つの対象で 30 秒ずつ実行する |
-| `format.yml` | push / PR・マージキュー | `scripts/format.sh`（[整形](../format.md)） |
-| `cpp.yml` | push / PR・マージキュー | 無 SDK の単体テストと通信規則のフィクスチャの照合を mac・Windows・ubuntu で実行する。mac と Windows でカバレッジを測定し、共通部（`src/core`）の分を Codecov へ送信する（フラグ `cpp`）。ubuntu の clang で `core/Json` のファジングを 120 秒実行する。サニタイザの付与の方法とカバレッジの測定方法は `cpp.yml` の注釈 |
-| `lint.yml` | push / PR・マージキュー | `scripts/lint.sh`（[検査](../lint.md)） |
-| `build.yml` | push（main）/ PR・マージキュー / 手動 | mac と Windows のビルド・梱包・リリースと、公開した資産の検証（下記） |
-| `hooks.yml` | push / PR・マージキュー | `cli` のフック（`scripts/hooks/`）のテスト。mac で `tests/hooks/hooks_test.sh`（`sh`）、Windows で `tests/hooks/Hooks.Tests.ps1`（Pester。Windows PowerShell 5.1）を実行する（[インストール「テスト」](install-and-update.md#テスト)） |
-| `review.yml` | PR（作成・push・再オープン・レビュー準備完了への変更） | Claude による自動レビューと判定。レビュー準備完了の PR のみ、他のワークフローが全て成功してから `review` ジョブがレビューし（PR に書き込まない）、`verdict` ジョブが投稿と判定を行う。`setup` ジョブは、固定した Agent SDK をインストールでき、固定した code-review プラグインを取り出せるかを毎回確認する（[自動レビュー](../review.md)）。必須のチェックとしないため、`merge_group` を付与しない |
 | `review-draft.yml` | 下書きに戻された PR・下書きの PR への push | 自動レビューの以前の Approve を取り下げる（[自動レビュー](../review.md)） |
-| `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`build.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
+| `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`ci.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
+
+**チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`go / go test (macos-latest)`・
+`build / build-mac`・`format / format` など）。必須のチェックはこの名前で指定します。
 
 `build.yml` のジョブ:
 
@@ -117,8 +131,8 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 各ジョブの検証事項の詳細は `build.yml` の注釈にあります。
 
-必須のチェックとなるワークフローには `merge_group` を付与します（付与しないとキューの中で
-チェックが開始されず、マージが進行しないため）。又 `paths` で絞り込みません。必須のチェックはパスごとに
+必須のチェックとなる `ci.yml` には `merge_group` を付与します（付与しないとキューの中で
+チェックが開始されず、マージが進行しないため。自動レビューはマージキューでは実行されない）。又 `paths` で絞り込みません。必須のチェックはパスごとに
 必須かどうかを区別できないため、絞り込むと対象外の変更のみの PR（文書のみなど）でチェックが報告されず、
 マージできなくなります。
 
@@ -137,7 +151,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 - **SDK のキャッシュのキーは、配布されている SDK の版から決定します**（`scripts/vw-sdk-cache-key.sh`。
   URL が `latest` で SDK が差し替わっても変化しないため。版を読み取れない場合の扱いは同じスクリプトの注釈）。
 - リリースは `GITHUB_TOKEN`（`contents: write`）で行います。
-- 自動レビューは `review.yml` が行います（[自動レビュー](../review.md)。WIF を使用するため Secrets は不要です）。
+- 自動レビューは `ci.yml` から呼び出される `review.yml` が行います（[自動レビュー](../review.md)。WIF を使用するため Secrets は不要です）。
 - 署名はアドホック（`codesign --force --deep --sign -`）です。Developer ID と公証は行いません。
 
 ## 梱包

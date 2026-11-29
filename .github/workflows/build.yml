@@ -1,11 +1,8 @@
 name: build
 
+# ci.yml から呼び出す（起動の条件は ci.yml。docs/plugin/build-and-release.md「CI」）。
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -18,19 +15,7 @@ permissions:
 # 公開した後、資産を利用者と同じ経路（既定のレジストリの規則 → マニフェスト → zip）で取得して
 # 検証し、PR では Windows で置換（install・uninstall）を検証する。
 #
-# PR では新しい push が実行中のビルドを停止する（古い head の公開に意味は無い）。PR が閉じた場合は
-# cleanup-dev-release.yml が同じグループで実行され、実行中のビルドを停止してから、その PR の
-# プレリリースを削除する。PR のグループは github.ref ではなく PR 番号で構成する。マージで閉じた
-# PR の closed では github.ref が main になり、github.ref で構成すると main の push のビルドを
-# 停止するため。
-# グループの式は cleanup-dev-release.yml と同じものにする（片方のみを変更すると同じグループに
-# 入らない）。
-# 再開（reopened）は停止せずに待機する。閉じた際の後処理の実行中に再開すると、後処理を途中で停止して
-# タグや削除の途中のリリースを残置するため。再開のビルドが後処理を待機している間に push が届くと、
-# その synchronize のビルドは後処理を停止する。後処理は数秒で終了するため、この隙間は許容する。
-concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'reopened' }}
+# 同じ PR の実行の扱い（新しい push での停止・cleanup-dev-release.yml との関係）は ci.yml の concurrency。
 
 jobs:
   # 刻印・公開先を決定し、build.json を書き込む（mac と Windows の zip に同じものを格納する）。

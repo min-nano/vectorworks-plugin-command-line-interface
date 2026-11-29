@@ -8,8 +8,8 @@
 # 判定は必ず出す（レビュー準備完了ではない PR には出さない）:
 #
 #   MODE が none（レビューしなかった）
-#     CHECKS が failed・timeout    以前の判定が Approve であれば、標識の無い Request changes で取り下げる
-#                                  （確認していない commit に Approve を残さない）。timeout は失敗とする
+#     CHECKS が failed             以前の判定が Approve であれば、標識の無い Request changes で取り下げる
+#                                  （確認していない commit に Approve を残さない）
 #     それ以外（moved・判定済み）  何もしない
 #   MODE が review・rereview（実行の間に下書きへ戻された・閉じられた PR には何も出さない。下書きの
 #   Approve の取り下げは review-draft.yml）
@@ -174,12 +174,7 @@ case "$mode" in
 none)
 	case "${CHECKS:-}" in
 	failed)
-		withdraw "${HEAD_SHA} の他のワークフローが成功しなかったため、レビューしていません。それらを再実行して成功した後に、review のワークフロー（全てのジョブ）を再実行してください。"
-		;;
-	timeout)
-		withdraw "${HEAD_SHA} の他のワークフローが時間内に完了しなかったため、レビューしていません。それらが完了した後に、review のワークフロー（全てのジョブ）を再実行してください。"
-		echo "::error::the other workflows for ${HEAD_SHA} did not complete in time; re-run the review workflow (all jobs) when they complete"
-		finish 1
+		withdraw "${HEAD_SHA} のテスト・ビルドが成功しなかったため、レビューしていません。失敗したジョブを再実行して成功すれば、続けてレビューします。"
 		;;
 	esac
 	finish 0
