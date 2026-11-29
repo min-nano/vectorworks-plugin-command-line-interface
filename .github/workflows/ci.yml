@@ -64,12 +64,15 @@ jobs:
 
   release:
     # build.yml がビルドした zip を公開し、公開した資産を検証する。公開先と刻印は build.yml の出力。
+    # build が成功しなかった場合も呼び出す（release.yml が公開せずに失敗を報告する。必須のチェック）。
     needs: build
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/release.yml
     # リリース（release ジョブ）に使用する。呼び出したワークフローの権限は、ここで与えた範囲に限られる。
     permissions:
       contents: write
     with:
+      build: ${{ needs.build.result }}
       sha: ${{ needs.build.outputs.sha }}
       version: ${{ needs.build.outputs.version }}
       tag: ${{ needs.build.outputs.tag }}

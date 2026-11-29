@@ -1,10 +1,15 @@
 name: release
 
 # build.yml がビルドした zip（同じ実行の成果物）を公開し、公開した資産を検証する。入力は build.yml の
-# 出力（公開先と刻印）。
+# 出力（公開先と刻印）と、その結果（build）。build が成功しなかった場合も呼び出され、公開せずに、
+# 結果を集約するジョブ（verify-result・install-windows。必須のチェック）が失敗を報告する（呼び出され
+# なければ、必須のチェックが報告されない）。
 on:
   workflow_call:
     inputs:
+      build:
+        type: string
+        required: true
       sha:
         type: string
         required: true
@@ -31,7 +36,7 @@ jobs:
   # 利用者の URL から参照できないため、資産が揃っていない間を見せない。latest は公開した時点で
   # 進む）。タグは再利用しない。
   release:
-    if: inputs.publish == 'true'
+    if: inputs.build == 'success' && inputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -346,12 +351,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - env:
+          BUILD: ${{ inputs.build }}
           PUBLISH: ${{ inputs.publish }}
           RELEASE: ${{ needs.release.result }}
           VERIFY: ${{ needs.verify.result }}
         run: |
           set -eu
-          echo "publish: $PUBLISH, release: $RELEASE, verify: $VERIFY"
+          echo "build: $BUILD, publish: $PUBLISH, release: $RELEASE, verify: $VERIFY"
+          test "$BUILD" = success
           if [ "$PUBLISH" = true ]; then
             test "$RELEASE" = success
             test "$VERIFY" = success
@@ -577,12 +584,14 @@ jobs:
     steps:
       - env:
           EVENT: ${{ github.event_name }}
+          BUILD: ${{ inputs.build }}
           PUBLISH: ${{ inputs.publish }}
           RELEASE: ${{ needs.release.result }}
           INSTALL: ${{ needs.install-windows-editions.result }}
         run: |
           set -eu
-          echo "event: $EVENT, publish: $PUBLISH, release: $RELEASE, install: $INSTALL"
+          echo "event: $EVENT, build: $BUILD, publish: $PUBLISH, release: $RELEASE, install: $INSTALL"
+          test "$BUILD" = success
           if [ "$EVENT" = pull_request ] && [ "$PUBLISH" = true ]; then
             test "$RELEASE" = success
             test "$INSTALL" = success
