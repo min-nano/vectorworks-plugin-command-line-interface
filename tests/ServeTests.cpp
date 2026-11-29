@@ -211,7 +211,9 @@ TEST(ServeRefusesARequestWhoseWaitCannotBeChecked) {
 	server.serve(kTools, kNow);
 	CHECK(files::write(dir.sub("u.wait"), ""));
 	CHECK(files::write(dir.sub("u.req.json"), R"({"tool":"first"})"));
-	if (!VwCli::test::denyRead(dir.path() / "u.wait")) {
+	VwCli::test::Deny denied = VwCli::test::denyRead(dir.path() / "u.wait");
+	REQUIRE(denied != VwCli::test::Deny::Failed);
+	if (denied == VwCli::test::Deny::Unsupported) {
 		return;
 	}
 	server.serve(kTools, kNow);

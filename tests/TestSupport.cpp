@@ -58,20 +58,25 @@ std::string TempDir::utf8Path() const { return utf8(path_); }
 
 std::string TempDir::sub(const std::string &name) const { return utf8(path_ / name); }
 
-bool denyRead(const std::filesystem::path &path) {
+Deny denyRead(const std::filesystem::path &path) {
 #ifdef _WIN32
-	// S-1-1-0 は Everyone。拒む ACE は許す ACE より先に効くので、所有者でも開けない。
-	std::string command = "icacls \"" + utf8(path) + "\" /deny *S-1-1-0:(R) >NUL";
-	return std::system(command.c_str()) == 0;
+	// S-1-1-0 は Everyone。拒否の ACE は許可の ACE より先に適用されるため、所有者も開けない。
+	// パスは UTF-16 のまま渡す（std::system は ANSI のコードページで解釈し、非 ASCII の文字を含む
+	// 一時ディレクトリで失敗するため）。
+	std::wstring command = L"icacls \"" + path.wstring() + L"\" /deny *S-1-1-0:(R) >NUL";
+	return ::_wsystem(command.c_str()) == 0 ? Deny::Denied : Deny::Failed;
 #else
-	return ::geteuid() != 0 && ::chmod(path.c_str(), 0) == 0;
+	if (::geteuid() == 0) {
+		return Deny::Unsupported;
+	}
+	return ::chmod(path.c_str(), 0) == 0 ? Deny::Denied : Deny::Failed;
 #endif
 }
 
 void allowRead(const std::filesystem::path &path) {
 #ifdef _WIN32
-	std::string command = "icacls \"" + utf8(path) + "\" /remove:d *S-1-1-0 >NUL";
-	(void)std::system(command.c_str());
+	std::wstring command = L"icacls \"" + path.wstring() + L"\" /remove:d *S-1-1-0 >NUL";
+	(void)::_wsystem(command.c_str());
 #else
 	(void)::chmod(path.c_str(), 0600);
 #endif

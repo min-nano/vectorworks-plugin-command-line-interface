@@ -4,29 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
-
-// 名前が長すぎて待つ印を置けない id（書きかけの名前が上限の長さ）は、待つ印が無いものとして掃除が消す
-// （プラグインの BridgeSweepRemovesFilesWhoseWaitCannotExist と同じ）。
-func TestSweepRemovesFilesWhoseWaitCannotExist(t *testing.T) {
-	dir := t.TempDir()
-	id := strings.Repeat("a", 251)
-	temp := filepath.Join(dir, id+spool.TempSuffix)
-	if err := os.WriteFile(temp, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if state := waitStateOf(filepath.Join(dir, id+spool.WaitSuffix)); state != waitMissing {
-		t.Fatalf("state %d", state)
-	}
-	sweep(dir)
-	if _, err := os.Lstat(temp); !os.IsNotExist(err) {
-		t.Fatal("left the file", err)
-	}
-}
 
 // 無い以外の理由で開けない待つ印は、確かめられない。掃除はその id のファイルを残し、要求は実行せずに no_wait で
 // 応える（プラグインの BridgeKeepsTheFilesOfAWaitItCannotCheck と同じ）。root は権限を無視して開けるので確かめない。

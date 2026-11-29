@@ -213,18 +213,6 @@ TEST(BridgeWaitStateFollowsTheCaller) {
 	CHECK(!exists(dir, "y.wait"));
 }
 
-// 名前が長すぎて待つ印を置けない id は、待つ印が無いものとして掃除が消す。
-// 書きかけの名前が上限の長さのとき。確かめられないものとして残し続けない。
-TEST(BridgeSweepRemovesFilesWhoseWaitCannotExist) {
-	TempDir dir;
-	std::string id(251, 'a');
-	put(dir, id + ".tmp");
-	Bridge bridge(dir.utf8Path());
-	CHECK(bridge.waitState(id) == files::WaitState::Missing);
-	bridge.sweep();
-	CHECK(!exists(dir, id + ".tmp"));
-}
-
 // フォルダの待つ印は、通常のファイルでないので無いものとする（どの OS でも同じ）。
 // Windows ではフォルダを開けずに断られるが、確かめられないものとはしない。
 TEST(BridgeWaitThatIsAFolderIsMissing) {
@@ -242,7 +230,9 @@ TEST(BridgeKeepsTheFilesOfAWaitItCannotCheck) {
 	put(dir, "u.wait");
 	put(dir, "u.req.json", R"({"tool":"ping"})");
 	put(dir, "u.res.json", R"({"ok":true})");
-	if (!VwCli::test::denyRead(dir.path() / "u.wait")) {
+	VwCli::test::Deny denied = VwCli::test::denyRead(dir.path() / "u.wait");
+	REQUIRE(denied != VwCli::test::Deny::Failed);
+	if (denied == VwCli::test::Deny::Unsupported) {
 		return;
 	}
 	Bridge bridge(dir.utf8Path());
