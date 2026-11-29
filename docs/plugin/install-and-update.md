@@ -784,7 +784,7 @@ PR を閉じると削除されるので、標準エラーには `latest` の初�
     Windows に同梱の Pester 3.4 は使用しない）。
   - いずれのフックも、標準出力が UTF-8 の JSON のオブジェクト 1 つのみであること（日本語を含むパスでも）と、
     `uninstall` のフックが外のものを削除し始めた後は失敗しないことを検証します。
-- **実物の exe の置換**: PR の `release.yml` の `install-windows`（版ごとのジョブ `install-windows-editions`）で、
+- **実物の exe の置換**: PR の `release.yml` の `install-windows`（版ごとに実行する）で、
   `release` が PR のプレリリースを公開した後に検証します。手順は `release.yml` の各手順のコメントにあります。
   - **実行中の CLI を退避するのが、その PR の Go のコードになる順序にします**（PR で[実行中の CLI の退避](#実行中の-cli-の退避)を
     破損させたら、このジョブが失敗するように）。PR の CLI を `<Plug-Ins>\cli\bin\` に格納してから、その CLI に置換

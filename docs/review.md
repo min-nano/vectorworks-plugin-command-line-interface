@@ -120,8 +120,8 @@
 
 **テスト・整形・検査・ビルド・リリース（`ci.yml` が呼び出す `test-go.yml`・`test-cpp.yml`・`test-hooks.yml`・
 `format.yml`・`lint.yml`・`build.yml`・`release.yml`）が全て成功した場合のみレビューします。** テストが失敗する変更をレビューしても、修正した後に再度レビューすることに
-なるためです。`ci.yml` は、それらが全て終了した後に `review.yml` を呼び出し（`needs`）、成否を `checks` として
-渡します。
+なるためです。`ci.yml` は、それらの結果を集約するジョブ `result`（必須のチェック）が終了した後に `review.yml` を呼び出し
+（`needs`）、その成否を `checks` として渡します。
 
 - 成功しなかったものがあれば、レビューしません。判定は付与しませんが、以前の判定が Approve であれば、標識の無い
   Request changes を出して取り下げます（確認していない commit に Approve を残さないため）。

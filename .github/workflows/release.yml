@@ -1,15 +1,10 @@
 name: release
 
 # build.yml がビルドした zip（同じ実行の成果物）を公開し、公開した資産を検証する。入力は build.yml の
-# 出力（公開先と刻印）と、その結果（build）。build が成功しなかった場合も呼び出され、公開せずに、
-# 結果を集約するジョブ（verify-result・install-windows。必須のチェック）が失敗を報告する（呼び出され
-# なければ、必須のチェックが報告されない）。
+# 出力（公開先と刻印）。
 on:
   workflow_call:
     inputs:
-      build:
-        type: string
-        required: true
       sha:
         type: string
         required: true
@@ -36,7 +31,7 @@ jobs:
   # 利用者の URL から参照できないため、資産が揃っていない間を見せない。latest は公開した時点で
   # 進む）。タグは再利用しない。
   release:
-    if: inputs.build == 'success' && inputs.publish == 'true'
+    if: inputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -310,7 +305,7 @@ jobs:
           Expand-Archive -LiteralPath $zipPath -DestinationPath $dir
           "RELEASE_DIR=$dir" >> $env:GITHUB_ENV
       # mac の初回スクリプト（公開した get-vw<版>.sh）で、一時的な <Plug-Ins> にインストールして
-      # アンインストールする（Windows の初回スクリプトは install-windows-editions が検証する）。
+      # アンインストールする（Windows の初回スクリプトは install-windows が検証する）。
       # リンク（~/.local/bin/vw<版>）はランナーのホームに作成して削除する（ランナーは使い捨て）。
       - if: runner.os == 'macOS'
         name: first-time script
@@ -339,34 +334,6 @@ jobs:
           test "$(jq -r .version "$RUNNER_TEMP/version.json")" = "$VERSION"
           "$RELEASE_DIR/bin/vw$YEAR" --help | head -1 | grep "^Usage: vw$YEAR "
 
-  # verify の結果を 1 つのチェックに集約する（必須のチェックにするため）。verify は行列のジョブで、
-  # 公開しない場合（マージキュー・fork の PR）は release とともに行列を展開する前にスキップされ、
-  # 行列の値の含まれた名前のチェックを出力しないため、そのままでは必須にできない。公開する場合は
-  # release と verify が成功したこと、公開しない場合は両方がスキップされたことを確認する。
-  # always() にするのは、前のジョブが失敗・中止した場合に、このジョブまでスキップされて成功として
-  # 扱われないようにするため。
-  verify-result:
-    needs: [release, verify]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - env:
-          BUILD: ${{ inputs.build }}
-          PUBLISH: ${{ inputs.publish }}
-          RELEASE: ${{ needs.release.result }}
-          VERIFY: ${{ needs.verify.result }}
-        run: |
-          set -eu
-          echo "build: $BUILD, publish: $PUBLISH, release: $RELEASE, verify: $VERIFY"
-          test "$BUILD" = success
-          if [ "$PUBLISH" = true ]; then
-            test "$RELEASE" = success
-            test "$VERIFY" = success
-          else
-            test "$RELEASE" = skipped
-            test "$VERIFY" = skipped
-          fi
-
   # 実物の exe の置換（docs/plugin/install-and-update.md「テスト」）。PR の CLI を
   # <Plug-Ins>\cli\ にインストールし、インストールされた PR の CLI に install（タグの異なる
   # 記録にしてから）と install cli@latest を実行させ、PR の Go のコードに実行中の自身を退避させる
@@ -378,9 +345,7 @@ jobs:
   # Invoke-RestMethod で取得して実行する。
   # 版ごとに実行する（docs/plugin/editions.md）。2025 は vw2025 と Vectorworks 2025 の <Plug-Ins> を
   # 使用する。
-  # 必須のチェックは、結果を集約する install-windows とする（行列のジョブは、スキップされると行列の
-  # 値の含まれた名前のチェックを出力しないため、そのままでは必須にできない。verify-result と同じ）。
-  install-windows-editions:
+  install-windows:
     needs: release
     if: github.event_name == 'pull_request'
     strategy:
@@ -572,29 +537,3 @@ jobs:
           if ($version -eq $env:VERSION) { throw "latest is the PR build $version" }
           if ((Get-MovedCli).Count -eq 0) { throw 'the CLI was not moved' }
           if (Test-Path -LiteralPath (Join-Path $work 'old\cli')) { throw 'old\cli is left' }
-
-  # install-windows-editions の結果を 1 つのチェックに集約する（必須のチェック）。PR の
-  # プレリリースを公開した場合は release と install-windows-editions が成功したこと、それ以外
-  # （main・マージキュー・fork の PR）は install-windows-editions がスキップされたことを確認する。
-  # 前のジョブが失敗・中止してもスキップされないよう always() で実行する。
-  install-windows:
-    needs: [release, install-windows-editions]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - env:
-          EVENT: ${{ github.event_name }}
-          BUILD: ${{ inputs.build }}
-          PUBLISH: ${{ inputs.publish }}
-          RELEASE: ${{ needs.release.result }}
-          INSTALL: ${{ needs.install-windows-editions.result }}
-        run: |
-          set -eu
-          echo "event: $EVENT, build: $BUILD, publish: $PUBLISH, release: $RELEASE, install: $INSTALL"
-          test "$BUILD" = success
-          if [ "$EVENT" = pull_request ] && [ "$PUBLISH" = true ]; then
-            test "$RELEASE" = success
-            test "$INSTALL" = success
-          else
-            test "$INSTALL" = skipped
-          fi

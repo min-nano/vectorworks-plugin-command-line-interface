@@ -86,7 +86,7 @@ jobs:
           path: build.json
 
   # mac の zip: cli.vwlibrary/・build.json・bin/vw2026（universal）・hooks/（sh）。版ごとに作成する
-  # （docs/plugin/editions.md）。2026 はジョブ名を build-mac のまま（必須のチェック）にし、2025 は
+  # （docs/plugin/editions.md）。2026 はジョブ名を build-mac のままにし、2025 は
   # build-mac-vw2025 で、Vectorworks 2025 の SDK でプラグインを、ビルドタグ vw2025 で vw2025 を
   # ビルドする。
   # 2025 の mac の SDK のヘッダは clang 19 以降でコンパイルできないため、いずれも Xcode 16.2 で

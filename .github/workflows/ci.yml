@@ -37,8 +37,8 @@ concurrency:
   group: build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'reopened' }}
 
-# 呼び出したジョブのチェックの名前は「<ここのジョブの ID> / <呼び出したジョブの名前>」となる（必須の
-# チェックの名前。docs/plugin/build-and-release.md「CI」）。
+# 呼び出したジョブのチェックの名前は「<ここのジョブの ID> / <呼び出したジョブの名前>」となる。必須の
+# チェックは、それらを集約する result とする（docs/plugin/build-and-release.md「CI」）。
 jobs:
   test-go:
     uses: ./.github/workflows/test-go.yml
@@ -64,25 +64,39 @@ jobs:
 
   release:
     # build.yml がビルドした zip を公開し、公開した資産を検証する。公開先と刻印は build.yml の出力。
-    # build が成功しなかった場合も呼び出す（release.yml が公開せずに失敗を報告する。必須のチェック）。
     needs: build
-    if: ${{ !cancelled() }}
     uses: ./.github/workflows/release.yml
     # リリース（release ジョブ）に使用する。呼び出したワークフローの権限は、ここで与えた範囲に限られる。
     permissions:
       contents: write
     with:
-      build: ${{ needs.build.result }}
       sha: ${{ needs.build.outputs.sha }}
       version: ${{ needs.build.outputs.version }}
       tag: ${{ needs.build.outputs.tag }}
       title: ${{ needs.build.outputs.title }}
       publish: ${{ needs.build.outputs.publish }}
 
-  review:
-    # PR のみ。テスト・ビルド・リリースの成否に関わらず呼び出し（成功しなかった場合は、以前の Approve の
-    # 取り下げのため）、成否は checks で渡す。取り消された場合（新しい push など）は呼び出さない。
+  # 上の全ての結果を 1 つのチェックに集約する（必須のチェックは、これと codecov/patch のみとする。
+  # 呼び出したワークフローのジョブを個別に必須とすると、名前を変えるたびにルールセットを変更する必要が
+  # あり、行列のジョブやスキップされうるジョブは、そのままでは必須にできないため）。呼び出したワーク
+  # フローの結果は、その中のジョブが全て成功・スキップであれば success となる（公開しない場合の release
+  # など）。always() にするのは、前のジョブが失敗・中止した場合に、このジョブまでスキップされて成功として
+  # 扱われないようにするため。
+  result:
     needs: [test-go, test-cpp, test-hooks, format, lint, build, release]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" > /dev/null
+
+  review:
+    # PR のみ。テスト・ビルド・リリースの成否（result）に関わらず呼び出し（成功しなかった場合は、以前の
+    # Approve の取り下げのため）、成否は checks で渡す。取り消された場合（新しい push など）は呼び出さない。
+    needs: result
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     uses: ./.github/workflows/review.yml
     # review.yml の各ジョブの権限の和（review ジョブの読み取りと WIF・verdict ジョブの書き込み）。各
@@ -93,8 +107,4 @@ jobs:
       issues: read
       id-token: write
     with:
-      checks: >-
-        ${{ (needs.test-go.result == 'success' && needs.test-cpp.result == 'success' &&
-        needs.test-hooks.result == 'success' && needs.format.result == 'success' &&
-        needs.lint.result == 'success' && needs.build.result == 'success' &&
-        needs.release.result == 'success') && 'passed' || 'failed' }}
+      checks: ${{ needs.result.result == 'success' && 'passed' || 'failed' }}

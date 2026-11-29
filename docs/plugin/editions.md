@@ -58,12 +58,11 @@ curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface
 ## ビルド
 
 - `build.yml` の `build-mac` と `build-windows` は、版の行列で 2 つずつ実行されます。2026 はジョブ名を `build-mac`・
-  `build-windows` のまま（必須のチェック `build / build-mac`・`build / build-windows`）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
+  `build-windows` のまま（チェックの名前 `build / build-mac`・`build / build-windows`）とし、2025 は `build-mac-vw2025`・`build-windows-vw2025` とします。
   2025 は 2025 の SDK でプラグインを、`-tags vw2025` で `vw2025` をビルドします。SDK のキャッシュの接頭辞は
   `vw-sdk-2025-mac`・`vw-sdk-2025-win` です。
 - `release.yml` の `release` は版ごとにマニフェストと初回スクリプトを生成し、全てを同一の下書きのリリースにアップロードしてから公開します。
-  `verify` は版ごと・OS ごとに、利用者と同じ経路で取得して検証します。`install-windows` も版ごとに実行されます
-  （行列のジョブ `install-windows-editions` の結果を、必須のチェック `release / install-windows` が集約する）。
+  `verify` は版ごと・OS ごとに、利用者と同じ経路で取得して検証します。`install-windows` も版ごとに実行されます。
 - **2025 のプラグインはローカル環境（mac）でビルドしません。** 2025 の mac の SDK のヘッダ
   （`Kernel/Base/TypesArray.h` の `TXGenericArray<T>::SetSize`）は、クラスに存在しないメンバー `RemoveAt` を呼び出しており、
   テンプレートの定義の時点でこれを誤りとする clang 19 以降ではヘッダを読み込むのみで停止します（2026 の SDK では

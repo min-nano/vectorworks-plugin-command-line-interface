@@ -117,9 +117,15 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 | `cleanup-dev-release.yml` | PR が閉じられたとき | 当該 PR のプレリリース（`dev-<slug>-<PR 番号>-<短い sha>`）と下書きのリリースを、リリースとタグごと全て削除する。`ci.yml` と同じ `concurrency` のグループで実行され、当該 PR の実行中のビルドを停止してから削除する（削除した後に公開されないため）。グループの構成と再オープン（`reopened`）の扱いは、両方のワークフローの注釈 |
 
 **チェックの名前**は「`ci.yml` のジョブの ID / 呼び出したジョブの名前」です（`test-go / macos-latest`・
-`build / build-mac`・`release / verify-result`・`format / format` など）。必須のチェックはこの名前で指定します。ジョブの ID・名前を変更する
-場合は、ルールセットの必須のチェックも同時に変更します（変更しないと、必須のチェックが報告されず、マージキューが
-進行しないため）。
+`build / build-mac`・`release / release`・`format / format` など）。
+
+**必須のチェック**は、`ci.yml` の `result` と `codecov/patch` の 2 件のみです。`result` は、呼び出した全てのワークフロー
+（`test-go`・`test-cpp`・`test-hooks`・`format`・`lint`・`build`・`release`）の結果を 1 つに集約し、全てが成功した
+場合のみ成功します（呼び出したワークフローの中でスキップされたジョブは成功として扱われる。公開しない場合の
+`release` など）。前のジョブが失敗・中止した場合も `result` は実行され、失敗を報告します。個々のジョブを必須と
+しないのは、ジョブの ID・名前を変更するたびにルールセットを変更する必要があり（変更しないと、必須のチェックが
+報告されず、マージキューが進行しない）、行列のジョブやスキップされうるジョブはそのままでは必須にできないためです。
+`ci.yml` にワークフローの呼び出しを追加した場合は、`result` の `needs` にも追加します。
 
 `build.yml` のジョブ:
 
@@ -135,8 +141,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 | --- | --- |
 | `release` | 公開する場合のみ。版ごとにマニフェスト（`vw2026.json`・`vw2025.json`。[レジストリ「マニフェスト」](../registry.md#マニフェストvw2026json)）を書き出し、**下書きのリリース**に zip・マニフェスト・初回スクリプトをアップロードし終えてから公開する（下書きは利用者の URL から参照できないので、資産が揃っていない間の状態を見せない）。同じタグのリリースが既にある場合の扱いは[リリースの構成](#リリースの構成) |
 | `verify` | 公開した資産を利用者と同じ経路（既定のレジストリの `cli` の規則が指すマニフェスト → その `asset`）で、mac と Windows で版ごとに取得して、マニフェスト・zip の構成・`build.json` と CLI の版を検証する。mac では、公開した初回スクリプトで一時の `<Plug-Ins>` にインストールしてアンインストールする。`--latest` を付けて公開した場合は、`latest` の規則でも取得する |
-| `verify-result` | `verify` の結果を 1 つのチェックに集約する（行列のジョブは、スキップされると必須のチェックにできないため） |
-| `install-windows` | PR のプレリリースを公開した場合のみ。`windows-latest` で、公開した PR のビルドを実物の exe とレジストリで置換・アンインストールする（手順は[インストール「テスト」](install-and-update.md#テスト)の「実物の exe の置換」）。版の行列のジョブ `install-windows-editions` の結果を、必須のチェック `install-windows` が集約する（`verify-result` と同じ理由） |
+| `install-windows` | PR のプレリリースを公開した場合のみ。`windows-latest` で、公開した PR のビルドを実物の exe とレジストリで置換・アンインストールする（手順は[インストール「テスト」](install-and-update.md#テスト)の「実物の exe の置換」）。版の行列で実行する |
 
 各ジョブの検証事項の詳細は `build.yml`・`release.yml` の注釈にあります。
 
