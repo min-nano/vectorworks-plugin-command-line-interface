@@ -6,9 +6,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-# 既定は setup ジョブに必要な最小限とする。review ジョブは他のワークフローの状況の取得のために
-# actions: read を、Anthropic への WIF のために id-token: write を追加で持つ（PR への書き込みの権限は
-# 持たない）。PR への書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
+# 既定は setup ジョブに必要な最小限とする。review ジョブは PR・issue の読み取りのために
+# pull-requests: read・issues: read を、他のワークフローの状況の取得のために actions: read を、
+# Anthropic への WIF のために id-token: write を追加で持つ（PR への書き込みの権限は持たない）。PR への書き込み（pull-requests: write）を持つのは verdict ジョブのみである。
 permissions:
   contents: read
 

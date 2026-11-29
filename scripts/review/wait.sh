@@ -105,8 +105,13 @@ while true; do
 
 	# 全ての実行が作成される前に完了と判断しないよう、GRACE 秒が経過するまでは完了としない（早く終了した
 	# ワークフローのみが見えている間に、他のワークフローの実行が作成されていないことがあるため）。
+	# 完了して成功しなかったものがあれば、他の完了を待たずに failed とする（遅いワークフローの完了まで
+	# 待機して、同じ PR の後の実行を待たせないため）。GRACE 秒の経過は待つ（head の確認のため）。
+	failed="$(awk -F '\t' '$2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 " (" $3 ")" }' <<<"$runs")"
+	if [ -n "$failed" ] && [ "$elapsed" -ge "$grace" ]; then
+		pending=""
+	fi
 	if [ -n "$runs" ] && [ -z "$pending" ] && [ "$elapsed" -ge "$grace" ]; then
-		failed="$(awk -F '\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 " (" $3 ")" }' <<<"$runs")"
 		if [ -n "$failed" ]; then
 			# 取得の間に push された場合、古い head の実行は取り消される（cancelled）。失敗ではなく
 			# moved とするため、head を確認し直す（確認に失敗した場合は、次の間隔で取得し直す）。

@@ -409,12 +409,17 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 	return text_result(text, is_error=process.returncode != 0)
 
 
+# verdict.sh が投稿済みかを判断する標識。Claude の本文に含まれると、別のコメントを投稿済みと誤認させる
+# ため、除去する。
+ITEM_MARKER = re.compile(r"<!--\s*claude-review-item:[^>]*-->")
+
+
 def redact(text: str) -> str:
 	# トークンの更新のスレッドが secrets に追加しうるため、複製を走査する。
 	for secret in secrets.copy():
 		if secret:
 			text = text.replace(secret, "[redacted]")
-	return text
+	return ITEM_MARKER.sub("", text)
 
 
 def write_results(ok: bool) -> None:
