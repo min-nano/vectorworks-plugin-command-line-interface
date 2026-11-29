@@ -1,6 +1,6 @@
 ﻿# PowerShell のファイルを PSScriptAnalyzer で整形・検査し、Pester でテストする（docs/format.md・
 # docs/lint.md・docs/plugin/install-and-update.md「テスト」）。scripts/format.sh と
-# scripts/lint.sh と hooks.yml が呼び出す。設定はリポジトリのルートの
+# scripts/lint.sh と test-hooks.yml が呼び出す。設定はリポジトリのルートの
 # PSScriptAnalyzerSettings.psd1。
 #
 #   pwsh scripts/powershell.ps1 -Mode Check <files>  整形が必要なファイルを列挙して 1 で終了する

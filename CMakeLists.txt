@@ -14,7 +14,7 @@ cmake_minimum_required(VERSION 3.24)
 # ローカル環境（mac）では CMakePresets.json のプリセット vw2026 を使用する（RelWithDebInfo。
 # docs/plugin/build-and-release.md「ローカル環境でのビルド」）。
 #
-# 単体テスト（SDK は不要。CLAUDE.md「C++」のローカル環境でのテストと同じ指定。CI の cpp.yml は
+# 単体テスト（SDK は不要。CLAUDE.md「C++」のローカル環境でのテストと同じ指定。CI の test-cpp.yml は
 # カバレッジも計測する）:
 #   cmake -S . -B build -DVW_BUILD_PLUGIN=OFF -DVW_BUILD_TESTS=ON -DVW_ENABLE_SANITIZERS=ON \
 #     -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_BUILD_TYPE=Debug
@@ -71,7 +71,7 @@ if(VW_ENABLE_SANITIZERS)
 	endif()
 endif()
 
-# カバレッジ（cpp.yml が収集して Codecov へ送信する）。clang（Apple の clang を含む）は source-based
+# カバレッジ（test-cpp.yml が収集して Codecov へ送信する）。clang（Apple の clang を含む）は source-based
 # coverage で、llvm-cov で収集する。MSVC は Visual Studio の Microsoft.CodeCoverage.Console が
 # 実行ファイルを PDB から計装して収集するため、コンパイルは変更せず、計装に必要な /PROFILE を付けて
 # リンクするのみ（/PROFILE は /INCREMENTAL と両立しないため、Debug の既定の /INCREMENTAL を明示的に
@@ -275,7 +275,7 @@ if(VW_BUILD_FUZZERS)
 	target_link_options(JsonFuzzer PRIVATE -fsanitize=fuzzer)
 	if(VW_BUILD_TESTS)
 		# シード（要求のフィクスチャ）を 1 回ずつ通過させるのみ。定められた時間のみ実行するのは CI
-		# （cpp.yml）。
+		# （test-cpp.yml）。
 		add_test(NAME JsonFuzzerSeeds
 				 COMMAND JsonFuzzer -runs=0 ${CMAKE_CURRENT_SOURCE_DIR}/protocol/fixtures/requests)
 	endif()
