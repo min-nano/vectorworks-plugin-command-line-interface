@@ -237,10 +237,12 @@ if [ -f "${RESULTS_FILE:-}" ] &&
 		fi
 		comment="$(jq -c --arg item "$item" --argjson i "$i" '.inline[$i] | .body += "\n\n" + $item' "$RESULTS_FILE")"
 		if ! post "repos/$repo/pulls/$PR/comments" --input - <<<"$comment"; then
-			# レート制限が続いた場合は、PR へのコメントも同じく失敗しうるため、警告にとどめる。
+			# レート制限が続いた場合は、PR へのコメントも同じく失敗しうる。指摘を失ったまま判定を出さない
+			# よう、判定を決定しなかったものとして終了する（ワークフローの後の段が Request changes を出す。
+			# このジョブを再実行すれば、投稿済みのものを除いて投稿する）。
 			if grep -qiE 'HTTP 429|rate limit|too quickly' <<<"$err"; then
-				echo "::warning::could not post an inline comment because of the rate limit"
-				continue
+				echo "::error::could not post an inline comment because of the GitHub API rate limit; re-run this job later"
+				exit 1
 			fi
 			# 付与できない（422。行が差分に含まれないなど）場合のみ PR へのコメントとする。他の失敗
 			# （5xx では作成されていることがある）では重複させないよう、警告にとどめる。

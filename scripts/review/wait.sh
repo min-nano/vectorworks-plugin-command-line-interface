@@ -130,7 +130,11 @@ while true; do
 		echo "::error::workflows for ${HEAD_SHA} did not complete within ${limit}s"
 		result timeout
 	fi
-	echo "waiting for workflows (${elapsed}s):"
-	printf '%s\n' "${pending:-  (none yet)}"
+	if [ -n "$runs" ] && [ -z "$pending" ]; then
+		echo "all workflows completed; waiting until ${grace}s have passed for runs not created yet (${elapsed}s)"
+	else
+		echo "waiting for workflows (${elapsed}s):"
+		printf '%s\n' "${pending:-  (none yet)}"
+	fi
 	sleep "$interval"
 done
