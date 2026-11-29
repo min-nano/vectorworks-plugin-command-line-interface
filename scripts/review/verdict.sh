@@ -127,18 +127,15 @@ approve() {
 	fi
 	# 確認から投稿までの間に下書きへ戻された場合は、review-draft.yml が取り下げる前に Approve が出ている
 	# ことがあるため、出した後に確認し直して取り下げる。
-	# review-draft.yml が既に取り下げていれば（最新の判定が Approve でなければ）、重ねて取り下げない。
-	# 確認に失敗した場合は、Approve は既にレビュー準備完了の PR に出しているため、警告にとどめる。
-	local current latest
-	if ! current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')" ||
-		! latest="$(gh api --paginate "repos/$repo/pulls/$PR/reviews?per_page=100" |
-			jq -s -r --arg bot "$bot" '[add[] | select(.user.login == $bot and .state != "COMMENTED")] | last | .state // ""')"; then
+	# 確認に失敗した場合は、Approve は既にレビュー準備完了の PR に出しているため、警告にとどめる。下書きで
+	# あれば、判定の一覧に依らず取り下げる（出した直後は一覧に反映されていないことがあり、review-draft.yml は
+	# 出す前に実行されて取り下げるものが無かったことがあるため。重ねて取り下げることは許容する）。
+	local current
+	if ! current="$(gh api "repos/$repo/pulls/$PR" --jq 'if .state != "open" then "closed" elif .draft then "draft" else "open" end')"; then
 		echo "::warning::could not check the pull request again after approving"
 		return 0
 	fi
-	# 取り下げに失敗した場合は、判定を決定しなかったものとして終了する（ワークフローの後の段が、下書きの
-	# PR でも最新の判定が Approve であれば取り下げる）。
-	if [ "$current" = draft ] && [ "$latest" = APPROVED ]; then
+	if [ "$current" = draft ]; then
 		submit REQUEST_CHANGES "Approve を出す間に PR が下書きに戻されたため（${HEAD_SHA}）、Approve を取り下げます（コードへの指摘ではありません）。" ||
 			exit 1
 	fi

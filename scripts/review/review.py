@@ -51,6 +51,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import urllib.error
@@ -361,6 +362,7 @@ async def create_summary_comment(args: dict[str, Any]) -> dict[str, Any]:
 # 解釈されないが、リポジトリの外を指さないよう relative_path で検証する。
 GIT_REVISION = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.~^/@{}:-]*\Z")
 GIT_OUTPUT_LIMIT = 200_000
+GIT_TIMEOUT_SECONDS = 60
 
 
 @tool(
@@ -405,7 +407,15 @@ async def git(args: dict[str, Any]) -> dict[str, Any]:
 		stdout=asyncio.subprocess.PIPE,
 		stderr=asyncio.subprocess.STDOUT,
 	)
-	output, _ = await process.communicate()
+	# 長時間の実行（全ての履歴の log など）でレビューの時間を使い切らないよう、上限を設ける。
+	try:
+		output, _ = await asyncio.wait_for(process.communicate(), timeout=GIT_TIMEOUT_SECONDS)
+	except TimeoutError:
+		process.kill()
+		await process.wait()
+		return text_result(
+			"Error: the git command timed out; narrow the revisions or paths", is_error=True
+		)
 	text = output.decode("utf-8", "replace")
 	if len(text) > GIT_OUTPUT_LIMIT:
 		text = text[:GIT_OUTPUT_LIMIT] + "\n[output truncated]"
@@ -485,7 +495,8 @@ SUMMARY = (
 	"`gh pr comment`, which is not available. Post inline comments with "
 	"mcp__github_inline_comment__create_inline_comment. Write the text of every comment you post "
 	"(inline comments and the summary) in Japanese, in the formal style of the repository's "
-	"documents; keep code, identifiers, file paths, URLs and the `## Code review` heading as they are."
+	"documents; keep code, identifiers, file paths, URLs, the `## Code review` heading and the "
+	'phrase "No issues found" as they are.'
 )
 
 
@@ -803,6 +814,8 @@ async def review() -> bool:
 		return await run(prompt, options)
 	finally:
 		refresher.cancel()
+		# 後の段に OIDC トークンを残さない。
+		shutil.rmtree(token_dir, ignore_errors=True)
 
 
 async def run(prompt: str, options: ClaudeAgentOptions) -> bool:
