@@ -35,6 +35,10 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// インストールされていなくても作業領域を整理する（removeStaging・finishUninstall）ため、常に検証する。
+	if err := p.plainWork(); err != nil {
+		return nil, err
+	}
 	// install と同じ precheck で、cli の記録を Vectorworks が動作しているかより先に検証する。
 	// ErrRunning（何もしていない）を返すのはここのみであり、後で判明した場合は何かを変更した
 	// 後であるため失敗とする。
@@ -107,7 +111,7 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("%w; nothing is removed", err)
 	}
-	// old も、調べられなければ何も変えずに失敗にする（無いとみなすと、old に残った唯一の版を見落とす）。
+	// old も、確認できなければ何も変更せずに失敗とする（存在しないとみなすと、old に残存した唯一の版を見落とす）。
 	oldThere, err := present(p.oldDir)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w; nothing is removed", checkError(p.oldDir, err, uninstallCommand(name)))

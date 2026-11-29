@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,7 +13,7 @@ import (
 	"testing"
 )
 
-// failLstat は、テストの間だけ at の lstat を失敗させる（権限・届かない共有で調べられない）。
+// failLstat は、テストの間のみ at の lstat を失敗させる（権限・到達できない共有のため確認できない場合）。
 func failLstat(t *testing.T, at string) {
 	t.Helper()
 	original := lstat
@@ -24,8 +25,8 @@ func failLstat(t *testing.T, at string) {
 	})
 }
 
-// 中断した uninstall の印を消せなければ（ウイルス対策が開いているなど）、印を残したまま付け替えへ進まず、何も
-// 変えない（付け替えの途中で止まると、次の uninstall が唯一残った old/<name>/ を消しうるため）。
+// 中断した uninstall の標識を削除できなければ（ウイルス対策ソフトが開いている場合など）、標識を残置したまま差し替えへ
+// 進まず、何も変更しない（差し替えの途中で停止すると、次の uninstall が唯一残存した old/<name>/ を削除しうるため）。
 func TestInstallCannotDeleteAStaleMarker(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -49,7 +50,7 @@ func TestInstallCannotDeleteAStaleMarker(t *testing.T) {
 	sameSnapshot(t, beforeWork, snapshot(t, h.work))
 }
 
-// failLstatWhen は、テストの間だけ、when が真のときの at の lstat を失敗させる。
+// failLstatWhen は、テストの間のみ、when が真である場合の at の lstat を失敗させる。
 func failLstatWhen(t *testing.T, at string, when func() bool) {
 	t.Helper()
 	original := lstat
@@ -61,15 +62,16 @@ func failLstatWhen(t *testing.T, at string, when func() bool) {
 	})
 }
 
-// old/<name>/ を調べられなければ、無いとみなさずに、install も uninstall も何も変えずに失敗にする（唯一の版かも
-// しれない old/<name>/ を見落とさない）。
+// old/<name>/ を確認できなければ、存在しないとみなさずに、install も uninstall も何も変更せずに失敗とする（唯一の
+// 版である可能性のある old/<name>/ を見落とさないため）。
 func TestUncheckableOldChangesNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
 	h.publish(release{name: "cli", tag: "c2"})
 	failLstat(t, filepath.Join(h.work, "old", "cli"))
 	before := snapshot(t, h.plugins)
-	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "cannot check") {
+	if _, err := h.install("cli", "c2"); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "cannot check") ||
+		!strings.Contains(err.Error(), "nothing is changed") {
 		t.Errorf("install: %v", err)
 	}
 	if _, err := Uninstall(h.options(), "cli"); !errors.Is(err, errInjected) ||
@@ -82,14 +84,16 @@ func TestUncheckableOldChangesNothing(t *testing.T) {
 	}
 }
 
-// old/<name>/ だけが残り（<Plug-Ins>/<name>/ が無い）、印を調べられなければ、中断した uninstall の続きかを決めずに、
-// install も uninstall も何も変えずに失敗にする。
+// old/<name>/ のみが残存し（<Plug-Ins>/<name>/ が存在しない）、標識を確認できなければ、中断した uninstall の続きか
+// 否かを判定せずに、install も uninstall も何も変更せずに失敗とする。
 func TestUncheckableMarkerChangesNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
 	h.publish(release{name: "cli", tag: "c2"})
 	old := filepath.Join(h.work, "old", "cli")
-	os.MkdirAll(filepath.Dir(old), 0o700)
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(filepath.Join(h.plugins, "cli"), old); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestUncheckableMarkerChangesNothing(t *testing.T) {
 	sameSnapshot(t, beforeWork, snapshot(t, h.work))
 }
 
-// old/<name>/ が無ければ、印を調べられなくても判定に要らないので、install も uninstall も進む。
+// old/<name>/ が存在しなければ、標識は判定に使用しないため、確認できなくても install も uninstall も続行する。
 func TestUncheckableMarkerWithoutOld(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -124,12 +128,12 @@ func TestUncheckableMarkerWithoutOld(t *testing.T) {
 	}
 }
 
-// 付け替えの直前に <Plug-Ins>/<name>/ を調べられなければ、よけた CLI と組み立てたものを戻して、何も変えずに失敗にする。
+// 差し替えの直前に <Plug-Ins>/<name>/ を確認できなければ、退避した CLI と構築したものを戻し、何も変更せずに失敗とする。
 func TestUncheckableDestBeforeTheSwap(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
 	zip := h.publish(release{name: "cli", tag: "c2"})
-	// 偽のサーバーが zip を配るゴルーチンで書くので、atomic にする。
+	// 擬似サーバーが zip を配信するゴルーチンで書き込むため、atomic とする。
 	var fetched atomic.Bool
 	h.onGet(zip, func() { fetched.Store(true) })
 	failLstatWhen(t, filepath.Join(h.plugins, "cli"), fetched.Load)
@@ -146,8 +150,8 @@ func TestUncheckableDestBeforeTheSwap(t *testing.T) {
 	}
 }
 
-// 前回の残りの old/<name>/ を片付ける前に <Plug-Ins>/<name>/ を調べられなければ、唯一の版かを決めずに、何も変えずに
-// 失敗にする。
+// 前回の残存物の old/<name>/ を整理する前に <Plug-Ins>/<name>/ を確認できなければ、唯一の版か否かを判定せずに、
+// 何も変更せずに失敗とする。
 func TestUncheckableDestBeforeSettlingOld(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -156,7 +160,7 @@ func TestUncheckableDestBeforeSettlingOld(t *testing.T) {
 	if err := os.MkdirAll(old, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// 片付けは old を先に調べるので、その後の <Plug-Ins>/<name>/ だけを失敗させる（始めの確かめは通す）。
+	// 整理は old を先に確認するため、その後の <Plug-Ins>/<name>/ のみを失敗させる（開始時の確認は通過させる）。
 	var sawOld atomic.Bool
 	original := lstat
 	swap(t, &lstat, func(path string) (fs.FileInfo, error) {
@@ -174,7 +178,63 @@ func TestUncheckableDestBeforeSettlingOld(t *testing.T) {
 	sameSnapshot(t, beforeWork, snapshot(t, h.work))
 }
 
-// <Work> の下を調べられなければ（権限・届かない共有）、install も uninstall も何も変えずに失敗にする。
+// 差し替えの後の整理で old/<name>/ を確認できなければ、新しい版がインストールされていることを示す。
+func TestUncheckableOldAfterTheSwap(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	failLstatWhen(t, filepath.Join(h.work, "old", "cli"), func() bool { return h.installedVersion("cli") == "c2" })
+	o, stderr := h.capturing()
+	result, err := Install(o, "cli", "c2", false)
+	message := fmt.Sprint(err) + " " + stderr.String()
+	if !strings.Contains(message, "cannot check") || !strings.Contains(message, "the new version is installed") {
+		t.Fatalf("%+v %v %q", result, err, stderr.String())
+	}
+}
+
+// 同一のタグ（差し替えない。フックのみを実行する）ならば、前回の標識を削除できなくても通知して続行する。
+func TestUpToDateInstallGoesOnWhenAStaleMarkerCannotBeDeleted(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	marker := filepath.Join(h.work, "old", "cli.uninstalling")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pathOpWhen(t, &removeFile, func(path string) error {
+		if path == marker {
+			return errInjected
+		}
+		return nil
+	})
+	o, stderr := h.capturing()
+	result, err := Install(o, "cli", "c1", false)
+	if err != nil || result.Outcome != outcomeUpToDate {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if !strings.Contains(stderr.String(), marker) {
+		t.Errorf("stderr: %q", stderr.String())
+	}
+}
+
+// install --check は作業領域を変更しないため、作業領域がリンクであっても応答する。
+func TestInstallCheckIgnoresTheWorkFolders(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	h.publish(release{name: "cli", tag: "c2"})
+	staging := filepath.Join(h.work, "staging")
+	if err := os.RemoveAll(staging); err != nil {
+		t.Fatal(err)
+	}
+	makeLink(t, "symlink", t.TempDir(), staging)
+	if result, err := Install(h.options(), "cli", "c2", true); err != nil || result.Outcome != outcomeAvailable {
+		t.Fatalf("%+v %v", result, err)
+	}
+}
+
+// <Work> の下を確認できなければ（権限・到達できない共有）、install も uninstall も何も変更せずに失敗とする。
 func TestUncheckableWorkFolder(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
@@ -192,9 +252,9 @@ func TestUncheckableWorkFolder(t *testing.T) {
 	sameSnapshot(t, before, snapshot(t, h.plugins))
 }
 
-// <Work>・<Work>/staging・<Work>/old がリンク（Windows ではジャンクションも）なら、install も uninstall も、リンクの
-// 先に触れずに何も変えない（名前をそのまま組み立てた staging/<name>/ や old/<name>/ が、リンクを通して別の
-// フォルダを指さないように）。
+// <Work>・<Work>/staging・<Work>/old がリンク（Windows ではジャンクションも）であれば、install も uninstall も、
+// リンク先に触れずに何も変更しない（名前をそのまま用いて構築した staging/<name>/ や old/<name>/ が、リンクを経由して
+// 別のフォルダを指さないように）。
 func TestWorkFoldersMustBePlain(t *testing.T) {
 	kinds := []string{"symlink"}
 	if runtime.GOOS == "windows" {
@@ -206,7 +266,7 @@ func TestWorkFoldersMustBePlain(t *testing.T) {
 				h := newHarness(t)
 				h.mustInstall(release{name: "cli", tag: "c1"})
 				h.publish(release{name: "cli", tag: "c2"})
-				// リンクの先には、staging/<name>/ や old/<name>/ として見えてしまうフォルダを置く。
+				// リンク先には、staging/<name>/ や old/<name>/ として参照されるフォルダを配置する。
 				target := filepath.Join(h.tmp, "elsewhere")
 				for _, dir := range []string{"cli", "staging/cli", "old/cli"} {
 					mine := filepath.Join(target, filepath.FromSlash(dir))
@@ -239,13 +299,15 @@ func TestWorkFoldersMustBePlain(t *testing.T) {
 	}
 }
 
-// <Work>/old がファイルでも、何も変えずに失敗にする。
+// <Work>/old がファイルである場合も、何も変更せずに失敗とする。
 func TestOldFolderIsAFile(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
 	h.publish(release{name: "cli", tag: "c2"})
 	old := filepath.Join(h.work, "old")
-	os.RemoveAll(old)
+	if err := os.RemoveAll(old); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(old, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +324,8 @@ func TestOldFolderIsAFile(t *testing.T) {
 	}
 }
 
-// makeLink は link に target を指すリンクを作る（作れなければ飛ばす。Windows のシンボリックリンクは権限が要る）。
+// makeLink は link に target を指すリンクを作成する（作成できなければテストを省略する。Windows のシンボリックリンクは
+// 権限を要する）。
 func makeLink(t *testing.T, kind, target, link string) {
 	t.Helper()
 	if kind == "junction" {
