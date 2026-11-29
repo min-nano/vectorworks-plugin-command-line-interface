@@ -118,6 +118,20 @@ func TestUncheckableOldDoesNotHideTheEarlierErrors(t *testing.T) {
 	}
 }
 
+// <Plug-Ins>/<name>/ が存在しない場合も、old/<name>/ を確認できなければ、インストールされていないとはみなさずに
+// 失敗とする（old/<name>/ が唯一の版である可能性があるため）。
+func TestUncheckableOldWithoutThePlugin(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	failLstat(t, filepath.Join(h.work, "old", "demo"))
+	beforeWork := snapshot(t, h.work)
+	if _, err := Uninstall(h.options(), "demo"); !errors.Is(err, errInjected) ||
+		!strings.Contains(err.Error(), "nothing is removed") {
+		t.Fatal(err)
+	}
+	sameSnapshot(t, beforeWork, snapshot(t, h.work))
+}
+
 // old/<name>/ のみが残存し（<Plug-Ins>/<name>/ が存在しない）、標識を確認できなければ、中断した uninstall の続きか
 // 否かを判定せずに、install も uninstall も何も変更せずに失敗とする。
 func TestUncheckableMarkerChangesNothing(t *testing.T) {
