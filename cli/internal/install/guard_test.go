@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 )
 
 // failLstat は、テストの間のみ at の lstat を失敗させる（権限・到達できない共有のため確認できない場合）。
@@ -178,17 +180,23 @@ func TestUncheckableDestBeforeSettlingOld(t *testing.T) {
 	sameSnapshot(t, beforeWork, snapshot(t, h.work))
 }
 
-// 差し替えの後の整理で old/<name>/ を確認できなければ、新しい版がインストールされていることを示す。
+// 差し替えの後の整理で old/<name>/ を確認できなければ、新しい版がインストールされていることを示し、前の版が
+// 残存しているものとして扱う。
 func TestUncheckableOldAfterTheSwap(t *testing.T) {
 	h := newHarness(t)
 	h.mustInstall(release{name: "cli", tag: "c1"})
 	h.publish(release{name: "cli", tag: "c2"})
 	failLstatWhen(t, filepath.Join(h.work, "old", "cli"), func() bool { return h.installedVersion("cli") == "c2" })
 	o, stderr := h.capturing()
+	o.Executable = h.fakeExecutable()
 	result, err := Install(o, "cli", "c2", false)
 	message := fmt.Sprint(err) + " " + stderr.String()
 	if !strings.Contains(message, "cannot check") || !strings.Contains(message, "the new version is installed") {
 		t.Fatalf("%+v %v %q", result, err, stderr.String())
+	}
+	// 前の版が残存しているものとして扱い、退避した CLI を削除せずに前の版へ戻す。
+	if _, err := os.Stat(filepath.Join(h.work, "old", "cli", "bin", edition.Command)); err != nil {
+		t.Errorf("the CLI of the previous version is not put back: %v", err)
 	}
 }
 

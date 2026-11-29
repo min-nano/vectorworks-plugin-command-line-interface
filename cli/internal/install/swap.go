@@ -106,8 +106,12 @@ func (o *Options) finishInstall(p places, name, tag string, moved *movedCLI, had
 			" again to clean it up"
 		keptDir, kept = o.settleOld(p, name, again, "the new version is installed", cleanUp)
 	}
-	if kept != nil && hadOld && exists(p.oldDir) {
-		keptDir = p.oldDir
+	// 前の版が残存しているかを確認できなければ、残存しているものとして扱う（存在しないとみなすと、前の版へ戻すべき
+	// 退避した CLI を cleanOldCLIs が削除し、前の版から CLI が欠落する）。
+	if kept != nil && hadOld {
+		if there, err := present(p.oldDir); there || err != nil {
+			keptDir = p.oldDir
+		}
 	}
 	note := ""
 	if hadOld && keptDir != "" {
@@ -294,8 +298,8 @@ func renameError(dir string, err error, command string) error {
 		dir, err, command)
 }
 
-// exists は path が存在するか（確認できなければ偽）。通知のみの判定に使用する。削除・移動の可否の判定は present を
-// 使用する。
+// exists は path が存在するか（確認できなければ偽）。確認できない場合を区別しない判定に使用する。削除・移動の可否の
+// 判定は present を使用する。
 func exists(path string) bool {
 	_, err := lstat(path)
 	return err == nil
