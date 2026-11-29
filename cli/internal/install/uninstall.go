@@ -116,7 +116,8 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 	}
 	// old も、確認できなければ何も変更せずに失敗とする（存在しないとみなすと、old に残存した唯一の版を見落とす）。
 	// 確認するのは、その判定に必要になった時点（found の場合は記録と実行中の CLI の検証の後。その案内を、old を
-	// 確認できない誤りで隠さないため）。
+	// 確認できない誤りで隠さないため）。なお、<Work>/old そのものを参照できない場合は、先に precheck のロックの
+	// 調査が失敗する（old/<name>/ のみを確認できない場合に、この順序が意味を持つ）。
 	checkOld := func() (bool, error) {
 		there, err := present(p.oldDir)
 		if err != nil {

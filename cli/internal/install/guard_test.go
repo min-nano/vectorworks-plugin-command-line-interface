@@ -87,16 +87,34 @@ func TestUncheckableOldChangesNothing(t *testing.T) {
 }
 
 // <Plug-Ins>/<name>/ が存在すれば、old/<name>/ を確認できなくても、記録と実行中の CLI の検証の誤り（その案内）を
-// 先に返す。
-func TestUncheckableOldDoesNotHideTheRunsInsideError(t *testing.T) {
-	h := newHarness(t)
-	h.mustInstall(release{name: "cli", tag: "c1"})
-	failLstat(t, filepath.Join(h.work, "old", "cli"))
-	o := h.options()
-	o.Executable = h.fakeExecutable()
-	var inside *RunsInsideError
-	if _, err := Uninstall(o, "cli"); !errors.As(err, &inside) {
-		t.Fatal(err)
+// 先に返し、何も変更しない。
+func TestUncheckableOldDoesNotHideTheEarlierErrors(t *testing.T) {
+	for _, c := range []string{"runs inside", "no module"} {
+		t.Run(c, func(t *testing.T) {
+			h := newHarness(t)
+			h.mustInstall(release{name: "cli", tag: "c1"})
+			o := h.options()
+			if c == "runs inside" {
+				o.Executable = h.fakeExecutable()
+			} else {
+				module := filepath.Join(h.plugins, "cli", "cli.vwlibrary")
+				if err := os.RemoveAll(module); err != nil {
+					t.Fatal(err)
+				}
+			}
+			failLstat(t, filepath.Join(h.work, "old", "cli"))
+			before, beforeWork := snapshot(t, h.plugins), snapshot(t, h.work)
+			_, err := Uninstall(o, "cli")
+			var inside *RunsInsideError
+			switch {
+			case c == "runs inside" && !errors.As(err, &inside):
+				t.Fatal(err)
+			case c == "no module" && (err == nil || !strings.Contains(err.Error(), "run install to repair it first")):
+				t.Fatal(err)
+			}
+			sameSnapshot(t, before, snapshot(t, h.plugins))
+			sameSnapshot(t, beforeWork, snapshot(t, h.work))
+		})
 	}
 }
 

@@ -85,6 +85,8 @@ irm …/releases/download/<tag>/get-vw2026.ps1 | iex
   ジャンクションを含む）・ファイルであれば、`install` / `uninstall` は何も変更せずに失敗とします。名前をそのまま用いて
   構築した `staging/<name>/`・`old/<name>/` を削除・移動する際に、途中のリンクを経由してリンク先のフォルダに触れないため
   です。`<Work>` の親（mac の `/var` など）は検証しません。作業領域に触れない `install --check` は検証しません。
+  この検証は Vectorworks が動作しているかの確認より先に行うため、作業領域の誤りは `vectorworks_running`（終了コード 6）
+  より優先します（Vectorworks の終了を待機しても解消しないためです）。
 - **`<Work>/old/<name>/`・`<Plug-Ins>/<name>/`・標識 `<Work>/old/<name>.uninstalling` の有無を、存在しない以外の理由で
   確認できなければ**（権限・到達できない共有）、存在しないとみなさずに、何も変更せずに失敗とします。存在しないとみなすと、
   唯一の版である可能性のある `old/<name>/` を見落とすか、中断した `uninstall` の続きと取り違えるためです。
