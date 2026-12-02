@@ -3,6 +3,7 @@
 #include "Clock.h"
 
 #include "core/Bridge.h"
+#include "core/Interop.h"
 #include "core/Lifecycle.h"
 #include "core/Serve.h"
 #include "tools/ToolTable.h"
@@ -75,14 +76,23 @@ void tick() {
 		// 受付処理は Vectorworks が終了するまで 1 つ。スプールの場所を導出できなければ、次の
 		// 周期処理で再試行する。
 		static std::optional<core::Server> server;
+		// 他のプラグインの記述（<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口
+		// （docs/plugin/interop.md）。<Plug-Ins> はスプールの場所から導出する。ルーチンの呼び出し口
+		// （CallPluginLibrary）は SDK リファレンス #335
+		// の後に実装するので、まだ渡さない（掲載のみ）。
+		static std::optional<core::DirectoryCatalog> catalog;
 		if (!server) {
 			std::optional<std::string> dir = core::defaultSpoolDir();
 			if (!dir) {
 				return;
 			}
+			if (std::optional<std::string> plugins = core::pluginsDirOf(*dir)) {
+				catalog.emplace(std::move(*plugins));
+			}
 			server.emplace(std::move(*dir));
 		}
-		core::tick(*server, tools::table(), nowNanos(), gLifecycle, &requestQuit);
+		core::tick(*server, tools::table(), nowNanos(), gLifecycle, &requestQuit,
+		           core::Providers{catalog ? &*catalog : nullptr, nullptr});
 	} catch (...) {
 		// 次の周期処理で再試行する。
 		return;

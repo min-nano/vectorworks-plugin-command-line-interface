@@ -1,86 +1,75 @@
 #include "core/Interop.h"
 
+#include "core/Files.h"
 #include "core/Protocol.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <exception>
+#include <map>
+#include <set>
+#include <system_error>
+#include <utility>
 
 namespace VwCli::core {
 
 namespace {
 
-bool segmentChar(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+using enum ArgShape;
+using enum ArgDirection;
 
-// Envelope は提供者の応答（docs/plugin/interop.md「応答」）を読み取ったもの。
-struct Envelope {
-	bool ok = false;
-	// ok の場合の result（オブジェクト）。
-	Json result;
-	// 失敗の場合の code（invalid_args・internal）・error・detail（無ければ null）。
-	std::string code;
-	std::string error;
-	Json detail;
+// kArgTypes は cli-tools.json に記述できる SDK の定数名（MiniCadCallBacks.h の
+// EPluginLibraryArgType）。ハンドル・ポインタ・関数参照・様式は JSON から安全に作れないので
+// 記述できない（docs/plugin/interop.md「型」）。
+constexpr ArgType kArgTypes[] = {
+    {"kIntegerArgType", Integer16, In},
+    {"kIntegerVarArgType", Integer16, Out},
+    {"kIntegerInOutArgType", Integer16, InOut},
+    {"kLongArgType", Integer32, In},
+    {"kLongVarArgType", Integer32, Out},
+    {"kLongInOutArgType", Integer32, InOut},
+    {"kRealArgType", Real, In},
+    {"kRealVarArgType", Real, Out},
+    {"kRealInOutArgType", Real, InOut},
+    {"kAngleArgType", Real, In},
+    {"kDistanceArgType", Real, In},
+    {"kBooleanArgType", Boolean, In},
+    {"kBooleanVarArgType", Boolean, Out},
+    {"kBooleanInOutArgType", Boolean, InOut},
+    {"kStringArgType", String, In},
+    {"kStringVarArgType", String, Out},
+    {"kStringInOutArgType", String, InOut},
+    {"kCharDynarrayArgType", String, In},
+    {"kCharDynarrayVarArgType", String, Out},
+    {"kCharDynarrayInOutArgType", String, InOut},
+    {"kPointArgType", Point2, In},
+    {"kGlobalPointArgType", Point2, In},
+    {"kGlobalPointVarArgType", Point2, Out},
+    {"kGlobalPointInOutArgType", Point2, InOut},
+    {"kPointRecArgType", Point2, In},
+    {"kPointRecVarArgType", Point2, Out},
+    {"k3DPointArgType", Point3, In},
+    {"k3DPointVarArgType", Point3, Out},
+    {"kVectorArgType", Point3, In},
+    {"kVectorVarArgType", Point3, Out},
+    {"kVectorInOutArgType", Point3, InOut},
+    {"kPoint3DRecArgType", Point3, In},
+    {"kPoint3DRecVarArgType", Point3, Out},
 };
 
-// readEnvelope は提供者の応答を読み取る。規約に適合しなければ空で、reason に理由を書き込む。
-// 未知のキーは無視する（通信規則「互換性」と同じ must-ignore）。
-std::optional<Envelope> readEnvelope(const std::string &text, std::string &reason) {
-	std::string error;
-	std::optional<Json> json = Json::parse(text, protocol::kMaxNestingDepth, &error);
-	if (!json) {
-		reason = "応答を JSON として読めません（" + error + "）";
-		return std::nullopt;
-	}
-	if (!json->isObject()) {
-		reason = "応答がオブジェクトではありません";
-		return std::nullopt;
-	}
-	const Json *ok = json->find("ok");
-	if (!ok || !ok->isBool()) {
-		reason = "応答の ok が真偽ではありません";
-		return std::nullopt;
-	}
-	Envelope envelope;
-	envelope.ok = ok->asBool();
-	if (envelope.ok) {
-		const Json *result = json->find("result");
-		if (!result || !result->isObject()) {
-			reason = "応答の result がオブジェクトではありません";
-			return std::nullopt;
-		}
-		envelope.result = *result;
-		return envelope;
-	}
-	const Json *code = json->find("code");
-	if (!code || !code->isString() ||
-	    (code->asString() != protocol::kCodeInvalidArgs &&
-	     code->asString() != protocol::kCodeInternal)) {
-		reason = "応答の code が invalid_args・internal のいずれでもありません";
-		return std::nullopt;
-	}
-	const Json *message = json->find("error");
-	if (!message || !message->isString()) {
-		reason = "応答の error が文字列ではありません";
-		return std::nullopt;
-	}
-	envelope.code = code->asString();
-	envelope.error = message->asString();
-	if (const Json *detail = json->find("detail")) {
-		if (!detail->isObject()) {
-			reason = "応答の detail がオブジェクトではありません";
-			return std::nullopt;
-		}
-		envelope.detail = *detail;
-	}
-	return envelope;
-}
+// kPendingArgTypes は表し方が未決定の型（色の番号か RGB か、成分の範囲が SDK リファレンス #335 で
+// 分かってから決める）。
+constexpr std::string_view kPendingArgTypes[] = {"kColorArgType", "kColorVarArgType",
+                                                 "kRGBColorRecArgType", "kRGBColorRecVarArgType"};
 
-std::string requestText(std::string_view tool, const Json *args) {
-	Json request = Json::object({{"tool", Json::string(std::string(tool))}});
-	if (args) {
-		request.set("args", *args);
-	}
-	return request.dump();
+// 記述の形式の版（cli-tools.json の format）。
+constexpr std::int64_t kToolsFormat = 1;
+
+constexpr std::string_view kRoleStatus = "status";
+
+bool segmentChar(char c) {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
 std::optional<ToolKind> kindOf(const std::string &name) {
@@ -96,60 +85,425 @@ std::optional<ToolKind> kindOf(const std::string &name) {
 	return std::nullopt;
 }
 
-ProviderListing invalid(std::string error) {
-	ProviderListing listing;
-	listing.state = ProviderState::Invalid;
-	listing.error = std::move(error);
-	return listing;
+// shapeSchema は型の JSON Schema。
+Json shapeSchema(ArgShape shape) {
+	auto number = [] { return Json::object({{"type", Json::string("number")}}); };
+	auto point = [&](bool withZ) {
+		Json properties = Json::object({{"x", number()}, {"y", number()}});
+		Json required = Json::array({Json::string("x"), Json::string("y")});
+		if (withZ) {
+			properties.set("z", number());
+			required.push(Json::string("z"));
+		}
+		return Json::object({{"type", Json::string("object")},
+		                     {"properties", std::move(properties)},
+		                     {"required", std::move(required)},
+		                     {"additionalProperties", Json::boolean(false)}});
+	};
+	auto integer = [](std::int64_t min, std::int64_t max) {
+		return Json::object({{"type", Json::string("integer")},
+		                     {"minimum", Json::integer(min)},
+		                     {"maximum", Json::integer(max)}});
+	};
+	switch (shape) {
+	case Integer16:
+		return integer(-32768, 32767);
+	case Integer32:
+		return integer(-2147483648LL, 2147483647);
+	case Real:
+		return number();
+	case Boolean:
+		return Json::object({{"type", Json::string("boolean")}});
+	case String:
+		return Json::object({{"type", Json::string("string")}});
+	case Point2:
+		return point(false);
+	case Point3:
+		break;
+	}
+	return point(true);
 }
 
-// readTools は一覧の result を読み取る。規約に適合しなければ Invalid を返す。
-ProviderListing readTools(const Json &result) {
-	const Json *tools = result.find("tools");
+// readNumber は JSON の数を有限の実数にする。有限でなければ空。
+std::optional<double> readNumber(const Json &value) {
+	const std::string &text = value.numberText();
+	double number = 0;
+	auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+	if (ec != std::errc() || end != text.data() + text.size() || !std::isfinite(number)) {
+		return std::nullopt;
+	}
+	return number;
+}
+
+// readValue は JSON の値を型 type の値にする。読めなければ空で、why に理由を書き込む。
+std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::string &why) {
+	ArgValue arg;
+	arg.type = &type;
+	auto integer = [&](std::int64_t min, std::int64_t max) -> bool {
+		if (!value.isNumber()) {
+			why = "整数ではありません";
+			return false;
+		}
+		IntegerValue read = value.signedIntegerValue();
+		if (read.check != IntegerCheck::Integer || read.value < min || read.value > max) {
+			why = "範囲内の整数（" + std::to_string(min) + "〜" + std::to_string(max) +
+			      "）ではありません";
+			return false;
+		}
+		arg.integer = read.value;
+		return true;
+	};
+	auto coordinate = [&](std::string_view key, double &out) -> bool {
+		const Json *member = value.find(key);
+		std::optional<double> number;
+		if (member && member->isNumber()) {
+			number = readNumber(*member);
+		}
+		if (!number) {
+			why = std::string(key) + " が有限の数ではありません";
+			return false;
+		}
+		out = *number;
+		return true;
+	};
+	auto point = [&](bool withZ) -> bool {
+		if (!value.isObject()) {
+			why = "オブジェクトではありません";
+			return false;
+		}
+		for (const Json::Member &member : value.members()) {
+			if (member.first != "x" && member.first != "y" && (!withZ || member.first != "z")) {
+				why = "知らないキーがあります: " + member.first;
+				return false;
+			}
+		}
+		return coordinate("x", arg.x) && coordinate("y", arg.y) &&
+		       (!withZ || coordinate("z", arg.z));
+	};
+	bool ok = false;
+	switch (type.shape) {
+	case Integer16:
+		ok = integer(-32768, 32767);
+		break;
+	case Integer32:
+		ok = integer(-2147483648LL, 2147483647);
+		break;
+	case Real:
+		if (value.isNumber()) {
+			std::optional<double> number = readNumber(value);
+			if (number) {
+				arg.real = *number;
+				ok = true;
+			}
+		}
+		if (!ok) {
+			why = "有限の数ではありません";
+		}
+		break;
+	case Boolean:
+		ok = value.isBool();
+		if (ok) {
+			arg.boolean = value.asBool();
+		} else {
+			why = "真偽ではありません";
+		}
+		break;
+	case String:
+		ok = value.isString() && value.asString().find('\0') == std::string::npos;
+		if (ok) {
+			arg.text = value.asString();
+		} else {
+			why = value.isString() ? "NUL を含みます" : "文字列ではありません";
+		}
+		break;
+	case Point2:
+		ok = point(false);
+		break;
+	case Point3:
+		ok = point(true);
+		break;
+	}
+	if (!ok) {
+		return std::nullopt;
+	}
+	return arg;
+}
+
+// valueJson は値を結果の JSON にする。
+Json valueJson(const ArgValue &value) {
+	auto point = [&](bool withZ) {
+		Json out = Json::object({{"x", Json::real(value.x)}, {"y", Json::real(value.y)}});
+		if (withZ) {
+			out.set("z", Json::real(value.z));
+		}
+		return out;
+	};
+	switch (value.type->shape) {
+	case Integer16:
+	case Integer32:
+		return Json::integer(value.integer);
+	case Real:
+		return Json::real(value.real);
+	case Boolean:
+		return Json::boolean(value.boolean);
+	case String:
+		return Json::string(value.text);
+	case Point2:
+		return point(false);
+	case Point3:
+		break;
+	}
+	return point(true);
+}
+
+// ToolDraft は記述の 1 行を読んだもの。error が空でなければ掲載しない。
+struct ToolDraft {
+	ProviderTool tool;
+	std::string error;
+};
+
+// readParam は記述の引数 1 つを読む。誤りがあれば理由を返す。
+std::optional<std::string> readParam(const Json &entry, ProviderParam &param) {
+	if (!entry.isObject()) {
+		return "params の要素がオブジェクトではありません";
+	}
+	const Json *name = entry.find("name");
+	if (!name || !name->isString() || name->asString().empty()) {
+		return "params に name が空でない文字列でない引数があります";
+	}
+	param.name = name->asString();
+	const Json *type = entry.find("type");
+	if (type && type->isString() && pendingArgType(type->asString())) {
+		return "引数 " + param.name + " の型 " + type->asString() + " はまだ扱えません";
+	}
+	param.type = type && type->isString() ? findArgType(type->asString()) : nullptr;
+	if (!param.type) {
+		return "引数 " + param.name + " の type が記述できる型ではありません";
+	}
+	if (const Json *role = entry.find("role")) {
+		if (!role->isString() || role->asString() != kRoleStatus) {
+			return "引数 " + param.name + " の role が status ではありません";
+		}
+		if (param.type->direction != Out || param.type->shape != String) {
+			return "成否を返す引数 " + param.name + " は文字列の出力（…VarArgType）にします";
+		}
+		param.status = true;
+	}
+	if (const Json *fallback = entry.find("default")) {
+		if (param.type->direction == Out) {
+			return "出力の引数 " + param.name + " に default は書けません";
+		}
+		std::string why;
+		if (!readValue(*param.type, *fallback, why)) {
+			return "引数 " + param.name + " の default が誤っています: " + why;
+		}
+		param.fallback = *fallback;
+	}
+	return std::nullopt;
+}
+
+// readTool は記述のツール 1 つを読む。
+ToolDraft readTool(const std::string &provider, const Json &entry) {
+	ToolDraft draft;
+	ProviderTool &tool = draft.tool;
+	const Json *name = entry.isObject() ? entry.find("name") : nullptr;
+	if (!name || !name->isString() || !validToolName(name->asString())) {
+		draft.error = "name が綴り [a-z0-9_-]+(\\.[a-z0-9_-]+)* を満たしません";
+		return draft;
+	}
+	tool.name = provider + "." + name->asString();
+	const Json *description = entry.find("description");
+	if (!description || !description->isString()) {
+		draft.error = "description が文字列ではありません";
+		return draft;
+	}
+	tool.description = description->asString();
+	// kind を示さないツールは write とする（図面を変更するかを判別できないため。
+	// docs/design.md「他のプラグインのツール」）。未知の種類は既定値に読み替えない。
+	if (const Json *kind = entry.find("kind")) {
+		std::optional<ToolKind> known = kind->isString() ? kindOf(kind->asString()) : std::nullopt;
+		if (!known) {
+			draft.error = "kind が read・write・app のいずれでもありません";
+			return draft;
+		}
+		tool.kind = *known;
+	}
+	const Json *routine = entry.find("routine");
+	if (!routine || !routine->isString() || routine->asString().empty() ||
+	    routine->asString().find('\0') != std::string::npos) {
+		draft.error = "routine が空でない文字列ではありません";
+		return draft;
+	}
+	tool.routine = routine->asString();
+	const Json *params = entry.find("params");
+	if (params && !params->isArray()) {
+		draft.error = "params が配列ではありません";
+		return draft;
+	}
+	if (params && params->items().size() > kMaxRoutineArgs) {
+		draft.error = "引数が " + std::to_string(kMaxRoutineArgs) + " を超えます";
+		return draft;
+	}
+	Json properties = Json::object();
+	Json required = Json::array();
+	std::set<std::string> names;
+	int statuses = 0;
+	const Json::Array none;
+	for (const Json &item : params ? params->items() : none) {
+		ProviderParam param;
+		if (std::optional<std::string> error = readParam(item, param)) {
+			draft.error = *error;
+			return draft;
+		}
+		if (!names.insert(param.name).second) {
+			draft.error = "同じ名前の引数が 2 つあります: " + param.name;
+			return draft;
+		}
+		statuses += param.status ? 1 : 0;
+		if (param.type->direction != Out) {
+			Json schema = shapeSchema(param.type->shape);
+			if (const Json *about = item.find("description"); about && about->isString()) {
+				schema.set("description", *about);
+			}
+			if (param.fallback) {
+				schema.set("default", *param.fallback);
+			} else {
+				required.push(Json::string(param.name));
+			}
+			properties.set(param.name, std::move(schema));
+		}
+		tool.params.push_back(std::move(param));
+	}
+	if (const Json *result = entry.find("return")) {
+		const Json *type = result->isObject() ? result->find("type") : nullptr;
+		if (type && type->isString() && pendingArgType(type->asString())) {
+			draft.error = "戻り値の型 " + type->asString() + " はまだ扱えません";
+			return draft;
+		}
+		tool.returnType = type && type->isString() ? findArgType(type->asString()) : nullptr;
+		if (!tool.returnType || tool.returnType->direction != In) {
+			draft.error = "return の type が記述できる型（Var・InOut でないもの）ではありません";
+			return draft;
+		}
+		if (const Json *role = result->find("role")) {
+			if (!role->isString() || role->asString() != kRoleStatus ||
+			    tool.returnType->shape != String) {
+				draft.error = "成否を返す戻り値は、role を status とした文字列にします";
+				return draft;
+			}
+			tool.returnIsStatus = true;
+			++statuses;
+		}
+	}
+	if (statuses > 1) {
+		draft.error = "成否を返すもの（role が status）が 2 つ以上あります";
+		return draft;
+	}
+	Json schema = Json::object({{"type", Json::string("object")},
+	                            {"properties", std::move(properties)},
+	                            {"additionalProperties", Json::boolean(false)}});
+	if (!required.items().empty()) {
+		schema.set("required", std::move(required));
+	}
+	tool.inputSchema = std::move(schema);
+	return draft;
+}
+
+// readListing は 1 つの提供者の記述を読む。ルーチンの重複は listProviders が後で確かめる。
+ProviderListing readListing(const ProviderSource &source, std::vector<ToolDraft> &drafts) {
+	ProviderListing listing;
+	listing.name = source.name;
+	auto invalid = [&](std::string error) {
+		listing.state = ProviderState::Invalid;
+		listing.error = std::move(error);
+		return listing;
+	};
+	if (!source.text) {
+		return invalid(source.error.empty() ? std::string(kToolsFile) + " を読めません"
+		                                    : source.error);
+	}
+	std::string error;
+	std::optional<Json> json = Json::parse(*source.text, protocol::kMaxNestingDepth, &error);
+	if (!json) {
+		return invalid(std::string(kToolsFile) + " を JSON として読めません（" + error + "）");
+	}
+	const Json *format = json->isObject() ? json->find("format") : nullptr;
+	if (!format || !format->isNumber() || format->asInt64() != kToolsFormat) {
+		return invalid(std::string(kToolsFile) + " の format が " + std::to_string(kToolsFormat) +
+		               " ではありません");
+	}
+	const Json *tools = json->find("tools");
 	if (!tools || !tools->isArray()) {
-		return invalid("一覧の tools が配列ではありません");
+		return invalid(std::string(kToolsFile) + " の tools が配列ではありません");
 	}
-	ProviderListing listing;
-	listing.state = ProviderState::Listed;
-	std::vector<std::string> seen;
+	std::set<std::string> seen;
 	for (const Json &entry : tools->items()) {
-		const Json *name = entry.find("name");
-		const Json *description = entry.find("description");
-		const Json *schema = entry.find("inputSchema");
-		if (!name || !name->isString() || !validToolName(name->asString())) {
-			return invalid(
-			    "一覧に name が綴り [a-z0-9_]+(\\.[a-z0-9_]+)* を満たさないツールがあります");
+		ToolDraft draft = readTool(source.name, entry);
+		if (draft.error.empty() && !seen.insert(draft.tool.name).second) {
+			draft.error = "同じ名前のツールが 2 つあります";
 		}
-		const std::string &toolName = name->asString();
-		if (std::ranges::find(seen, toolName) != seen.end()) {
-			return invalid("一覧に同じ名前のツールが 2 つあります: " + toolName);
-		}
-		seen.push_back(toolName);
-		if (!description || !description->isString()) {
-			return invalid("ツール " + toolName + " の description が文字列ではありません");
-		}
-		if (!schema || !schema->isObject()) {
-			return invalid("ツール " + toolName + " の inputSchema がオブジェクトではありません");
-		}
-		// kind を示さないツールは write とする（図面を変更するかを判別できないため。
-		// docs/design.md「他のプラグインのツール」）。read・write・app 以外を示したものは掲載しない
-		// （未知の値を既定値に読み替えない。通信規則「互換性」）。
-		ToolKind kind = ToolKind::Write;
-		if (const Json *kindJson = entry.find("kind")) {
-			if (!kindJson->isString()) {
-				return invalid("ツール " + toolName + " の kind が文字列ではありません");
-			}
-			std::optional<ToolKind> known = kindOf(kindJson->asString());
-			if (!known) {
-				continue;
-			}
-			kind = *known;
-		}
-		listing.tools.push_back(ProviderTool{toolName, description->asString(), *schema, kind});
+		drafts.push_back(std::move(draft));
 	}
 	return listing;
 }
 
+}
+
+const ArgType *findArgType(std::string_view name) {
+	auto found = std::ranges::find(kArgTypes, name, &ArgType::name);
+	return found == std::end(kArgTypes) ? nullptr : &*found;
+}
+
+bool pendingArgType(std::string_view name) {
+	return std::ranges::find(kPendingArgTypes, name) != std::end(kPendingArgTypes);
+}
+
+std::vector<ProviderSource> DirectoryCatalog::load() {
+	std::vector<ProviderSource> sources;
+	std::optional<std::vector<std::string>> names = files::list(pluginsDir_);
+	if (!names) {
+		return sources;
+	}
+	std::ranges::sort(*names);
+	for (const std::string &name : *names) {
+		if (!validProviderName(name)) {
+			continue;
+		}
+		std::string folder = files::join(pluginsDir_, name);
+		// 存在の確認は開いて読むことで行う（files::read は待機せず、通常のファイルのみを開く）。
+		bool installed = std::ranges::any_of(kInstallRecords, [&](std::string_view record) {
+			return files::read(files::join(folder, record), 1).has_value();
+		});
+		std::optional<std::string> text =
+		    installed ? files::read(files::join(folder, kToolsFile), kMaxToolsFileBytes + 1)
+			          : std::nullopt;
+		if (!text) {
+			continue;
+		}
+		ProviderSource source{name, std::move(text), ""};
+		if (source.text && source.text->size() > kMaxToolsFileBytes) {
+			source.text.reset();
+			source.error = std::string(kToolsFile) + " が大きすぎます";
+		}
+		sources.push_back(std::move(source));
+	}
+	return sources;
+}
+
+std::optional<std::string> pluginsDirOf(const std::string &spoolDir) {
+	// <Plug-Ins>/cli/spool から 2 段遡る。
+	std::string path = spoolDir;
+	for (int i = 0; i < 2; ++i) {
+		auto end = std::find_if(path.rbegin(), path.rend(), files::isSeparator);
+		if (end == path.rend()) {
+			return std::nullopt;
+		}
+		path.erase(static_cast<std::size_t>(path.rend() - end) - 1);
+	}
+	if (path.empty()) {
+		return std::nullopt;
+	}
+	return path;
 }
 
 bool validProviderName(std::string_view name) {
@@ -173,88 +527,205 @@ bool validToolName(std::string_view name) {
 	return !segmentStart;
 }
 
-std::string routineName(std::string_view provider) {
-	return std::string(kRoutinePrefix) + std::string(provider);
-}
-
 std::string_view providerStateName(ProviderState state) {
 	switch (state) {
 	case ProviderState::Listed:
 		return "listed";
-	case ProviderState::Absent:
-		return "absent";
-	case ProviderState::Busy:
-		return "busy";
 	case ProviderState::Invalid:
 		break;
 	}
 	return "invalid";
 }
 
-ProviderListing listProvider(ProviderLink &link, std::string_view provider) {
-	try {
-		std::optional<std::string> text =
-		    link.call(routineName(provider), requestText(kProviderTools, nullptr));
-		if (!text) {
-			return ProviderListing{};
-		}
-		std::string reason;
-		std::optional<Envelope> envelope = readEnvelope(*text, reason);
-		if (!envelope) {
-			return invalid(reason);
-		}
-		if (!envelope->ok) {
-			return invalid("一覧の問い合わせが失敗しました（" + envelope->code + ": " +
-			               envelope->error + "）");
-		}
-		return readTools(envelope->result);
-	} catch (const std::exception &exception) {
-		return invalid(std::string("一覧の問い合わせの中で例外が起きました: ") + exception.what());
-	} catch (...) {
-		return invalid("一覧の問い合わせの中で例外が起きました");
+std::vector<ProviderListing> listProviders(ProviderCatalog &catalog) {
+	std::vector<ProviderListing> listings;
+	std::vector<std::vector<ToolDraft>> drafts;
+	for (const ProviderSource &source : catalog.load()) {
+		drafts.emplace_back();
+		listings.push_back(readListing(source, drafts.back()));
 	}
+	// 同じルーチンを記述したツールが 2 つ以上あれば、いずれも掲載しない。CallPluginLibrary は名前
+	// のみで呼ぶので、どちらの記述が登録と一致するかを判別できない。
+	std::map<std::string, int> routines;
+	for (const auto &list : drafts) {
+		for (const ToolDraft &draft : list) {
+			if (draft.error.empty()) {
+				++routines[draft.tool.routine];
+			}
+		}
+	}
+	for (std::size_t i = 0; i < listings.size(); ++i) {
+		for (ToolDraft &draft : drafts[i]) {
+			if (draft.error.empty() && routines[draft.tool.routine] > 1) {
+				draft.error =
+				    "ルーチン " + draft.tool.routine + " を記述したツールが他にもあります";
+			}
+			if (draft.error.empty()) {
+				listings[i].tools.push_back(std::move(draft.tool));
+			} else {
+				listings[i].skipped.push_back(
+				    SkippedTool{draft.tool.name.empty() ? "?" : draft.tool.name, draft.error});
+			}
+		}
+	}
+	return listings;
 }
 
-std::optional<ProviderTarget> providerTarget(std::string_view name,
-                                             std::span<const std::string_view> providers) {
-	std::size_t dot = name.find('.');
-	if (dot == std::string_view::npos || !validToolName(name)) {
-		return std::nullopt;
-	}
-	std::string_view provider = name.substr(0, dot);
-	if (std::ranges::find(providers, provider) == providers.end()) {
-		return std::nullopt;
-	}
-	return ProviderTarget{provider, name.substr(dot + 1)};
+Json providerToolJson(const ProviderTool &tool) {
+	return Json::object({{"name", Json::string(tool.name)},
+	                     {"description", Json::string(tool.description)},
+	                     {"inputSchema", tool.inputSchema},
+	                     {"kind", Json::string(std::string(kindName(tool.kind)))}});
 }
 
-Json callProvider(ProviderLink &link, std::string_view provider, std::string_view tool,
-                  const Json &args, ToolStatus &status) {
-	auto fail = [&](std::string message, std::string_view reason) {
+Json providerStatesJson(const std::vector<ProviderListing> &listings) {
+	Json states = Json::array();
+	for (const ProviderListing &listing : listings) {
+		Json state =
+		    Json::object({{"name", Json::string(listing.name)},
+			              {"state", Json::string(std::string(providerStateName(listing.state)))}});
+		if (listing.state == ProviderState::Invalid) {
+			state.set("error", Json::string(listing.error));
+		}
+		if (!listing.skipped.empty()) {
+			Json skipped = Json::array();
+			for (const SkippedTool &tool : listing.skipped) {
+				skipped.push(Json::object(
+				    {{"name", Json::string(tool.name)}, {"error", Json::string(tool.error)}}));
+			}
+			state.set("skipped", std::move(skipped));
+		}
+		states.push(std::move(state));
+	}
+	return states;
+}
+
+const ProviderTool *findProviderTool(const std::vector<ProviderListing> &listings,
+                                     std::string_view name) {
+	for (const ProviderListing &listing : listings) {
+		auto found = std::ranges::find(listing.tools, name, &ProviderTool::name);
+		if (found != listing.tools.end()) {
+			return &*found;
+		}
+	}
+	return nullptr;
+}
+
+Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &args,
+                      ToolStatus &status) {
+	auto invalidArgs = [&](const std::string &why) {
+		status.code = ErrorCode::InvalidArgs;
+		status.message = tool.name + " の引数が誤っています: " + why;
+		return Json();
+	};
+	auto internal = [&](std::string message, std::string_view reason) {
 		status.code = ErrorCode::Internal;
 		status.message = std::move(message);
 		status.detail = Json::object({{"reason", Json::string(std::string(reason))}});
 		return Json();
 	};
-	std::optional<std::string> text = link.call(routineName(provider), requestText(tool, &args));
-	if (!text) {
-		return fail("提供者 " + std::string(provider) + " を呼び出せませんでした",
-		            "provider_unavailable");
+	// 未知の引数は誤りとする（通信規則「互換性」。綴りの誤りを黙って無視しない）。
+	for (const Json::Member &member : args.members()) {
+		auto known = std::ranges::find_if(tool.params, [&](const ProviderParam &param) {
+			return param.name == member.first && param.type->direction != Out;
+		});
+		if (known == tool.params.end()) {
+			return invalidArgs("知らない引数です: " + member.first);
+		}
 	}
-	std::string reason;
-	std::optional<Envelope> envelope = readEnvelope(*text, reason);
-	if (!envelope) {
-		return fail("提供者 " + std::string(provider) + " の" + reason,
-		            "provider_invalid_response");
+	std::vector<ArgValue> values;
+	for (const ProviderParam &param : tool.params) {
+		if (param.type->direction == Out) {
+			ArgValue out;
+			out.type = param.type;
+			values.push_back(std::move(out));
+			continue;
+		}
+		const Json *given = args.find(param.name);
+		const Json *value = given ? given : (param.fallback ? &*param.fallback : nullptr);
+		if (!value) {
+			return invalidArgs(param.name + " がありません");
+		}
+		std::string why;
+		std::optional<ArgValue> read = readValue(*param.type, *value, why);
+		if (!read) {
+			return invalidArgs(param.name + " が" + why);
+		}
+		values.push_back(std::move(*read));
 	}
-	if (envelope->ok) {
-		return std::move(envelope->result);
+	std::optional<ArgValue> result;
+	if (tool.returnType) {
+		result.emplace();
+		result->type = tool.returnType;
 	}
-	status.code =
-	    envelope->code == protocol::kCodeInvalidArgs ? ErrorCode::InvalidArgs : ErrorCode::Internal;
-	status.message = std::move(envelope->error);
-	status.detail = std::move(envelope->detail);
-	return Json();
+	switch (link.call(tool.routine, values, result)) {
+	case CallOutcome::Called:
+		break;
+	case CallOutcome::Absent:
+		return internal("ルーチン " + tool.routine + " を呼び出せませんでした（" + tool.name +
+		                    " の提供者が読み込まれていません）",
+		                "provider_unavailable");
+	case CallOutcome::WrongType:
+		return internal("ルーチン " + tool.routine + " の出力の型が " + std::string(kToolsFile) +
+		                    " の記述と異なります",
+		                "provider_invalid_response");
+	}
+
+	// 成否を返す出力があれば、それを応答として読む（docs/plugin/interop.md「成否」）。
+	const std::string *statusText = nullptr;
+	if (tool.returnIsStatus && result) {
+		statusText = &result->text;
+	}
+	for (std::size_t i = 0; i < tool.params.size(); ++i) {
+		if (tool.params[i].status) {
+			statusText = &values[i].text;
+		}
+	}
+	if (statusText) {
+		std::string error;
+		std::optional<Json> envelope = Json::parse(*statusText, protocol::kMaxNestingDepth, &error);
+		const Json &reply = envelope ? *envelope : Json();
+		const Json *ok = reply.find("ok");
+		if (!ok || !ok->isBool()) {
+			return internal(tool.name + " の成否の出力が {\"ok\":…} ではありません",
+			                "provider_invalid_response");
+		}
+		if (!ok->asBool()) {
+			const Json *code = reply.find("code");
+			const Json *message = reply.find("error");
+			const Json *detail = reply.find("detail");
+			bool knownCode = code && code->isString() &&
+			                 (code->asString() == protocol::kCodeInvalidArgs ||
+			                  code->asString() == protocol::kCodeInternal);
+			if (!knownCode || !message || !message->isString() || (detail && !detail->isObject())) {
+				return internal(tool.name + " の成否の出力の失敗が規約に適合しません",
+				                "provider_invalid_response");
+			}
+			status.code = code->asString() == protocol::kCodeInvalidArgs ? ErrorCode::InvalidArgs
+			                                                             : ErrorCode::Internal;
+			status.message = message->asString();
+			if (detail) {
+				status.detail = *detail;
+			}
+			return Json();
+		}
+	}
+
+	Json out = Json::object();
+	for (std::size_t i = 0; i < tool.params.size(); ++i) {
+		const ProviderParam &param = tool.params[i];
+		if (param.type->direction != In && !param.status) {
+			out.set(param.name, valueJson(values[i]));
+		}
+	}
+	Json reply = Json::object();
+	if (result && !tool.returnIsStatus) {
+		reply.set("return", valueJson(*result));
+	}
+	if (!out.members().empty()) {
+		reply.set("out", std::move(out));
+	}
+	return reply;
 }
 
 }

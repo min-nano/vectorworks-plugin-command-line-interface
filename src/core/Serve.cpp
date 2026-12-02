@@ -8,6 +8,8 @@
 #include <exception>
 #include <optional>
 #include <random>
+#include <utility>
+#include <vector>
 
 namespace VwCli::core {
 
@@ -113,11 +115,10 @@ const Tool *findTool(std::span<const Tool> tools, const std::string &name) {
 	return found == tools.end() ? nullptr : &*found;
 }
 
-// toolsList は予約ツール @tools の結果（通信規則「予約ツール」）。providers が有れば、提供者ごとに
-// 一覧を問い合わせて <提供者>.<名前> で掲載し、問い合わせの結果を providers に含める
-// （docs/plugin/interop.md「ツールの一覧」）。終了の依頼の最中は提供者を呼び出さない（@tools は SDK
-// を 呼び出さずに応答する。通信規則「Vectorworks が処理中」）。
-std::optional<Json> toolsList(std::span<const Tool> tools, Activity activity, Providers providers,
+// toolsList は予約ツール @tools の結果（通信規則「予約ツール」）。providers
+// が有れば、提供者の記述を 読んで <提供者>.<名前> で掲載し、記述を読んだ結果を providers に含める
+// （docs/plugin/interop.md「ツールの一覧」）。
+std::optional<Json> toolsList(std::span<const Tool> tools, Providers providers,
                               std::string &reason) {
 	Json list = Json::array();
 	for (const Tool &tool : tools) {
@@ -132,33 +133,19 @@ std::optional<Json> toolsList(std::span<const Tool> tools, Activity activity, Pr
 		                        {"kind", Json::string(std::string(kindName(tool.kind)))}}));
 	}
 	Json result = Json::object({{"protocol", Json::integer(protocol::kVersion)}});
-	if (providers.names.empty() || !providers.link) {
+	if (!providers.catalog) {
 		result.set("tools", std::move(list));
 		return result;
 	}
-	Json states = Json::array();
-	for (std::string_view provider : providers.names) {
-		ProviderListing listing;
-		listing.state = ProviderState::Busy;
-		if (activity != Activity::Quitting) {
-			listing = listProvider(*providers.link, provider);
+	// 提供者の記述はファイルの読み取りのみで、SDK を呼び出さない（終了の依頼の最中も掲載する）。
+	std::vector<ProviderListing> listings = listProviders(*providers.catalog);
+	for (const ProviderListing &listing : listings) {
+		for (const ProviderTool &tool : listing.tools) {
+			list.push(providerToolJson(tool));
 		}
-		for (ProviderTool &tool : listing.tools) {
-			list.push(Json::object({{"name", Json::string(std::string(provider) + "." + tool.name)},
-			                        {"description", Json::string(std::move(tool.description))},
-			                        {"inputSchema", std::move(tool.inputSchema)},
-			                        {"kind", Json::string(std::string(kindName(tool.kind)))}}));
-		}
-		Json state =
-		    Json::object({{"name", Json::string(std::string(provider))},
-			              {"state", Json::string(std::string(providerStateName(listing.state)))}});
-		if (!listing.error.empty()) {
-			state.set("error", Json::string(std::move(listing.error)));
-		}
-		states.push(std::move(state));
 	}
 	result.set("tools", std::move(list));
-	result.set("providers", std::move(states));
+	result.set("providers", providerStatesJson(listings));
 	return result;
 }
 
@@ -222,50 +209,6 @@ template <typename Run> ToolReply runTool(std::string_view name, Run &&run) {
 		    failure(protocol::kCodeInternal, toolDefect(name, "結果がオブジェクトではありません"))};
 	}
 	return {success(std::move(result)), status.quit};
-}
-
-// quittingRefusal は、終了の依頼の処理中に一覧のツールを拒否する応答。
-Json quittingRefusal() {
-	return failure(protocol::kCodeBusy,
-	               "Vectorworks に終了を頼んでいる最中なので実行しませんでした");
-}
-
-// answerProvider は提供者のツール（<提供者>.<名前>）の要求に応答する（docs/plugin/interop.md
-// 「呼び出しの手順」）。session は現在の占有のセッション ID。
-Json answerProvider(const std::string &session, const Request &request,
-                    const ProviderTarget &target, Activity activity, ProviderLink &link) {
-	// 終了の依頼の処理中は、提供者を呼び出さずに busy で拒否する。種類を知るには提供者に一覧を
-	// 問い合わせる（SDK を呼び出す）必要があるため、本プラグインのツールと異なり占有と照合する前に
-	// 拒否する（docs/plugin/interop.md「呼び出しの手順」）。
-	if (activity == Activity::Quitting) {
-		return quittingRefusal();
-	}
-	// 一覧は呼び出しのたびに問い合わせる（保持しない）。提供者が一覧を変更した場合（本体を読み込み
-	// 直すなど）も、掲載されているものと呼び出せるものが常に一致するように。
-	ProviderListing listing = listProvider(link, target.provider);
-	if (listing.state != ProviderState::Listed) {
-		std::string why =
-		    listing.state == ProviderState::Absent
-		        ? "提供者 " + std::string(target.provider) + " が居ません"
-		        : "提供者 " + std::string(target.provider) + " の一覧が不正です: " + listing.error;
-		return failure(protocol::kCodeUnknownTool,
-		               "知らない道具です: " + request.tool + "（" + why + "）");
-	}
-	auto found = std::ranges::find(listing.tools, target.tool, &ProviderTool::name);
-	if (found == listing.tools.end()) {
-		return failure(protocol::kCodeUnknownTool, "知らない道具です: " + request.tool);
-	}
-	if (found->kind != ToolKind::Read) {
-		if (std::optional<Json> refusal = refuseOutsideSession(session, request)) {
-			return *refusal;
-		}
-	}
-	return runTool(request.tool,
-	               [&](ToolStatus &status) {
-		               return callProvider(link, target.provider, target.tool, request.args,
-					                       status);
-	               })
-	    .response;
 }
 
 }
@@ -406,7 +349,7 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 
 	const std::string &name = request->tool;
 	if (name == protocol::kToolTools) {
-		std::optional<Json> list = toolsList(tools, activity, providers, reason);
+		std::optional<Json> list = toolsList(tools, providers, reason);
 		if (!list) {
 			return respond(failure(protocol::kCodeInternal, reason));
 		}
@@ -433,33 +376,56 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 		return outcome;
 	}
 
+	// 他のプラグインのツール（<提供者>.<名前>）は、提供者の記述から探す。本プラグインのツールは
+	// 名前に . を含まないので、両者は重ならない。
+	const Tool *tool = findTool(tools, name);
+	std::vector<ProviderListing> listings;
+	const ProviderTool *external = nullptr;
+	if (!tool && providers.catalog && name.find('.') != std::string::npos) {
+		listings = listProviders(*providers.catalog);
+		external = findProviderTool(listings, name);
+	}
+	std::optional<ToolKind> kind;
+	if (tool) {
+		kind = tool->kind;
+	} else if (external) {
+		kind = external->kind;
+	}
 	// 一覧に無いツールと種類 Read のツールは占有と照合しない（図面を変更しないため、占有している
 	// 呼び出し元の作業と混在しない）。
-	const Tool *tool = findTool(tools, name);
-	if (tool && tool->kind != ToolKind::Read) {
+	if (kind && *kind != ToolKind::Read) {
 		if (std::optional<Json> refusal = refuseOutsideSession(session_, *request)) {
 			return respond(*refusal);
 		}
 	}
-	if (!tool) {
-		if (std::optional<ProviderTarget> target = providerTarget(name, providers.names);
-		    target && providers.link) {
-			return respond(answerProvider(session_, *request, *target, activity, *providers.link));
-		}
-		// 一覧に無いツールは、終了の依頼の処理中も unknown_tool で応答する（SDK を呼び出さない。
-		// 綴りの誤りを、呼び出し直せば通過するかのような busy で返さない）。
+	// 一覧に無いツールは、終了の依頼の処理中も unknown_tool で応答する（SDK を呼び出さない。綴りの
+	// 誤りを、呼び出し直せば通過するかのような busy で返さない）。
+	if (!kind) {
 		return respond(failure(protocol::kCodeUnknownTool, "知らない道具です: " + name));
 	}
-	// 終了の依頼の処理中は、一覧のツールを全て拒否する（種類 Read と ping も）。終了の呼び出しの
-	// 途中で、ツールに SDK を呼び出させないため。SDK を呼び出さない 3 つのツール（上の @tools・
-	// @session_start・@session_end）は応答する。占有との照合が先。
+	// 終了の依頼の処理中は、一覧のツールを全て拒否する（種類 Read と ping も、他のプラグインの
+	// ツールも）。終了の呼び出しの途中で、ツールに SDK を呼び出させないため。SDK を呼び出さない
+	// 3 つのツール（上の @tools・@session_start・@session_end）は応答する。占有との照合が先。
 	if (activity == Activity::Quitting) {
-		return respond(quittingRefusal());
+		return respond(failure(protocol::kCodeBusy,
+		                       "Vectorworks に終了を頼んでいる最中なので実行しませんでした"));
 	}
 
-	const ToolContext context{inSession(), startup};
-	ToolReply reply = runTool(
-	    tool->name, [&](ToolStatus &status) { return tool->run(request->args, context, status); });
+	ToolReply reply;
+	if (tool) {
+		const ToolContext context{inSession(), startup};
+		reply = runTool(tool->name, [&](ToolStatus &status) {
+			return tool->run(request->args, context, status);
+		});
+	} else if (providers.link) {
+		reply = runTool(name, [&](ToolStatus &status) {
+			return callProviderTool(*providers.link, *external, request->args, status);
+		});
+	} else {
+		reply.response = failure(protocol::kCodeInternal,
+		                         "他のプラグインのツールの呼び出しはまだ実装していません: " + name,
+		                         Json::object({{"reason", Json::string("provider_unavailable")}}));
+	}
 	// ツールは既に実行したため、ここで例外が送出されると、実行した要求に internal で応答することに
 	// なる（回避できない。応答を書き出すための確保のみが残る）。
 	return respond(reply.response, reply.quit);

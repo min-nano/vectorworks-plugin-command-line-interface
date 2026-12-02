@@ -29,10 +29,13 @@ issue を立てて `Findings/` に反映されてから、それを根拠に実�
 
 - 採用しなかった手段: メニューコマンドの起動（`ISDK::DoMenuName`。引数も結果も渡せない）・C の ABI（`dlsym` /
   `GetProcAddress`。推奨されていない）。
-- **待機中: 長い文字列（UTF-8・最大 1 MiB）の往復。** [他のプラグインのツール](plugin/interop.md)は要求と応答を JSON の
-  テキスト 1 本ずつで受け渡しますが、実機で確認されているのは短い文字列のみで、255 文字を超える文字列の扱い（`kStringArgType`
-  か `kCharDynarrayArgType` か）は【ソース根拠】です。SDK に依存する部分（`ProviderLink` の実装）は、SDK リファレンスで確認されて
-  から実装します（追跡は [#131](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/131)）。
+- **待機中: 型ごとの受け渡し・名前の重複・登録されたシグネチャの読み取り**
+  （[SDK リファレンス #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
+  [他のプラグインのツール](plugin/interop.md)は `cli-tools.json` の記述に従って様々な型の引数を位置引数に並べますが、
+  実機で確認されているのは短い文字列・長整数・真偽の一部のみです。長い文字列・実数・入出力・角度・距離・点・ベクトル・色の
+  受け渡しと値の表し方、同じ名前のルーチンが 2 つ登録された場合の振る舞い、呼ぶ前にシグネチャを照合する手段の有無を
+  確認してから、SDK に依存する部分（`ProviderLink` の実装）を実装します（追跡は
+  [#131](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/131)）。
 
 ## 3. 開いている図面の一覧と前面の図面の切り替え（判明）
 

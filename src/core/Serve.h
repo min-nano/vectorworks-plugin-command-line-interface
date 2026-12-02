@@ -67,14 +67,16 @@ struct ToolContext {
 // 書き込み（失敗した場合の戻り値は使用しない）、例外は Server が internal で応答する。
 using ToolFn = Json (*)(const Json &args, const ToolContext &context, ToolStatus &status);
 
+class ProviderCatalog;
 class ProviderLink;
 
-// Providers は他のプラグイン（提供者）のツール（docs/plugin/interop.md）。names
-// は問い合わせる提供者の 名前（core/Interop.h の kProviders）、link はその呼び出し口（SDK の
-// CallPluginLibrary）。names が 空か link が無ければ、他のプラグインのツールを扱わない（@tools
-// の結果に providers を含めない）。
+// Providers は他のプラグイン（提供者）のツール（docs/plugin/interop.md）。catalog は提供者の記述
+// （<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口、link はルーチンの呼び出し口（SDK の
+// CallPluginLibrary）。catalog が無ければ他のプラグインのツールを扱わない（@tools の結果に
+// providers を含めない）。link が無ければ掲載のみを行い、呼び出しは internal（reason は
+// provider_unavailable）で失敗する（SDK に依存する部分を実装するまで）。
 struct Providers {
-	std::span<const std::string_view> names;
+	ProviderCatalog *catalog = nullptr;
 	ProviderLink *link = nullptr;
 };
 
@@ -82,8 +84,9 @@ struct Providers {
 // ツールごとに src/core に定数で配置し、src/tools/ToolTable.cpp が SDK に依存する内容と組み合わせる
 // （種類を取り違えて占有なしで呼び出せるようにしないことを、無 SDK のテストで検証するため）。
 struct ToolSpec {
-	// [a-z0-9_]+(\.[a-z0-9_]+)*。通信規則の綴り（core/Protocol.h の std::string_view）をそのまま
-	// 使用できるように、string_view で保持する。
+	// [a-z0-9_]+（通信規則の綴りは [a-z0-9_-]+(\.[a-z0-9_-]+)* で、. を含む名前は他のプラグインの
+	// ツール。本プラグインのツールは - も使用しない）。通信規則の綴り（core/Protocol.h の
+	// std::string_view）をそのまま使用できるように、string_view で保持する。
 	std::string_view name;
 	// 日本語。呼び出し元がそのまま読み取る。
 	const char *description;

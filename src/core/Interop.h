@@ -1,112 +1,225 @@
 #pragma once
 
-// 他のプラグイン（提供者）のツール（docs/plugin/interop.md）。SDK に依存しない。提供者の呼び出し
-// （ISDK::CallPluginLibrary）は ProviderLink で受け取るため、擬似の提供者で無 SDK
-// のテストができる。
+// 他のプラグイン（提供者）のツール（docs/plugin/interop.md）。SDK に依存しない。
 //
-// 提供者は、提供者の名前ごとにルーチンを 1 つ（VwCli_<提供者>）登録し、要求の JSON のテキストを
-// 受け取って応答の JSON のテキストを返す。ツールの一覧も同じルーチンに予約の名前 @tools で
-// 問い合わせる（ルーチンを列挙する手段が SDK に無いため。Findings「Plug-in Interop」）。
+// 提供者は、vw2026 install でインストールされる配布物の直下に cli-tools.json を同梱し、ツールごとに
+// プラグインライブラリルーチンの名前と、引数・戻り値の型（SDK
+// の定数名）を記述する。このプラグインは <Plug-Ins> の各フォルダの cli-tools.json
+// を要求のたびに読み、ツールの一覧に <提供者>.<名前> で
+// 掲載する（提供者の名前はフォルダの名前）。呼び出しでは JSON の引数を記述の並びに従って位置引数に
+// 並べ、ISDK::CallPluginLibrary で呼ぶ。CallPluginLibrary は ProviderLink で、フォルダの読み取りは
+// ProviderCatalog で受け取るため、無 SDK のテストができる。
 
 #include "core/Json.h"
 #include "core/Serve.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace VwCli::core {
 
-// kProviders は提供者の一覧（docs/plugin/interop.md「提供者の一覧」）。@tools はここに記述した
-// 提供者のみに問い合わせ、<提供者>.<名前> の呼び出しもここに記述した提供者のみを対象とする
-// （ルーチンを列挙する手段が無いので、問い合わせる相手は名前で決めておく）。綴りは
-// [a-z0-9_]+（ツールの名前の 1 段。テストが検証する）。
-inline constexpr std::string_view kProviders[] = {"structure"};
+// kToolsFile は提供者の記述のファイルの名前（<Plug-Ins>/<提供者>/cli-tools.json）。
+inline constexpr std::string_view kToolsFile = "cli-tools.json";
 
-// kRoutinePrefix は提供者が登録するルーチンの名前の接頭辞。ルーチンの名前は kRoutinePrefix
-// に提供者の
-// 名前を続けたもの。規約の互換でない変更は、接頭辞を変更して行う（docs/plugin/interop.md「互換性」）。
-inline constexpr std::string_view kRoutinePrefix = "VwCli_";
+// kInstallRecords は vw2026 install の記録のファイルの名前（docs/plugin/editions.md）。記録のある
+// フォルダのみを提供者とする（vw2026 install でインストールしたもののみ）。プラグインのソースは版に
+// 依らないので両方の名前を受け付ける（<Plug-Ins> は版ごとに異なり、他の版の記録は存在しない）。
+inline constexpr std::string_view kInstallRecords[] = {"vw2026-install.json",
+                                                       "vw2025-install.json"};
 
-// kProviderTools は、提供者にツールの一覧を問い合わせる要求の tool（通信規則の @tools
-// と同じ綴り）。
-inline constexpr std::string_view kProviderTools = "@tools";
+// kMaxToolsFileBytes は cli-tools.json の大きさの上限（要求の上限と同じ）。
+inline constexpr std::size_t kMaxToolsFileBytes = std::size_t{1} << 20;
 
-// ProviderLink は提供者のルーチンの呼び出し口。SDK の CallPluginLibrary で実装する。
+// kMaxRoutineArgs は位置引数の数の上限（SDK の kMaxPluginLibraryArgs。Findings「Plug-in
+// Interop」）。
+inline constexpr std::size_t kMaxRoutineArgs = 11;
+
+// ArgShape は引数の型の JSON での表し方。
+enum class ArgShape {
+	// 16 ビットの整数（-32768〜32767）
+	Integer16,
+	// 32 ビットの整数
+	Integer32,
+	// 実数（実数・角度・距離）
+	Real,
+	Boolean,
+	// 文字列（kString・kCharDynarray）
+	String,
+	// {"x","y"}（内部の値。cli のプラグインが SDK の型を組み立てる）
+	Point2,
+	// {"x","y","z"}
+	Point3,
+};
+
+// ArgDirection は引数の向き（SDK の型の名前の Var・InOut）。
+enum class ArgDirection {
+	// 入力（呼び出し元の args から）
+	In,
+	// 出力（…VarArgType。結果の out へ）
+	Out,
+	// 入出力（…InOutArgType。args から渡し、結果の out へ）
+	InOut,
+};
+
+// ArgType は cli-tools.json に記述できる型（SDK の定数名。docs/plugin/interop.md「型」）。
+struct ArgType {
+	std::string_view name;
+	ArgShape shape;
+	ArgDirection direction;
+};
+
+// findArgType は SDK の定数名から型を返す。記述できない名前なら空。
+const ArgType *findArgType(std::string_view name);
+
+// pendingArgType は、扱う予定だが JSON での表し方が未決定の型（色。SDK リファレンス #335 の後に
+// 決める）か。この型を含むツールは、理由を示して掲載しない。
+bool pendingArgType(std::string_view name);
+
+// ArgValue は位置引数・戻り値 1 つの値。type の shape に応じた欄のみを使用する。
+struct ArgValue {
+	const ArgType *type = nullptr;
+	std::int64_t integer = 0;
+	double real = 0;
+	bool boolean = false;
+	std::string text;
+	double x = 0;
+	double y = 0;
+	double z = 0;
+};
+
+// CallOutcome は ProviderLink::call の結末。
+enum class CallOutcome {
+	// 呼び出し、出力と戻り値を書き戻した
+	Called,
+	// ルーチンを呼び出せなかった（CallPluginLibrary が false。提供者が読み込まれていない）
+	Absent,
+	// 出力か戻り値の型が記述と異なった（値は書き戻していない）
+	WrongType,
+};
+
+// ProviderLink はプラグインライブラリルーチンの呼び出し口。SDK の CallPluginLibrary で実装する。
 class ProviderLink {
 public:
 	virtual ~ProviderLink() = default;
 
-	// call はルーチン routine を、要求 request（UTF-8 の JSON
-	// のテキスト）で呼び出し、結果の文字列を
-	// 返す。呼び出せなかった（ルーチンが登録されていない・結果が文字列でない）場合は空。
-	virtual std::optional<std::string> call(const std::string &routine,
-	                                        const std::string &request) = 0;
+	// call はルーチン routine を呼ぶ。args は位置引数の並びで、入力と入出力には値を設定済み。
+	// 呼んだ後、出力と入出力の値と、戻り値（result に型が設定されていれば）を書き戻す。
+	virtual CallOutcome call(const std::string &routine, std::vector<ArgValue> &args,
+	                         std::optional<ArgValue> &result) = 0;
 };
 
-// validProviderName は提供者の名前の綴り（[a-z0-9_]+）を満たすか。
-bool validProviderName(std::string_view name);
+// ProviderSource は 1 つの提供者の記述（フォルダの名前と cli-tools.json の内容）。
+struct ProviderSource {
+	std::string name;
+	// 読み取れなかった場合は空（理由は error）。
+	std::optional<std::string> text;
+	std::string error;
+};
 
-// validToolName
-// はツールの名前の綴り（[a-z0-9_]+(\.[a-z0-9_]+)*。通信規則「予約ツール」）を満たすか。
+// ProviderCatalog は提供者の記述の読み取り口。
+class ProviderCatalog {
+public:
+	virtual ~ProviderCatalog() = default;
+
+	// load は提供者の記述を名前の昇順で返す。要求のたびに呼ばれる（保持しない）。
+	virtual std::vector<ProviderSource> load() = 0;
+};
+
+// DirectoryCatalog は <Plug-Ins> の各フォルダを読む。名前が提供者の名前の綴りを満たし、
+// インストールの記録と cli-tools.json の両方があるフォルダを提供者とする。
+class DirectoryCatalog : public ProviderCatalog {
+public:
+	explicit DirectoryCatalog(std::string pluginsDir) : pluginsDir_(std::move(pluginsDir)) {}
+	std::vector<ProviderSource> load() override;
+
+private:
+	std::string pluginsDir_;
+};
+
+// pluginsDirOf はスプールの場所（<Plug-Ins>/cli/spool）から <Plug-Ins> を返す。導出できなければ空。
+std::optional<std::string> pluginsDirOf(const std::string &spoolDir);
+
+// validToolName はツールの名前の綴り（[a-z0-9_-]+(\.[a-z0-9_-]+)*。通信規則「予約ツール」）を
+// 満たすか。
 bool validToolName(std::string_view name);
 
-// routineName は提供者のルーチンの名前（VwCli_<提供者>）。
-std::string routineName(std::string_view provider);
+// validProviderName は提供者の名前（ツールの名前の 1 段）の綴り（[a-z0-9_-]+）を満たすか。
+bool validProviderName(std::string_view name);
 
-// ProviderTool は提供者が返したツールの一覧の 1 行。name は提供者の中の名前（<提供者>.
-// を含まない）。
+// ProviderParam は記述の引数 1 つ。
+struct ProviderParam {
+	std::string name;
+	const ArgType *type = nullptr;
+	// 省略した場合の値（入力・入出力のみ）。無ければ必須。
+	std::optional<Json> fallback;
+	// 成否を返す出力（"role":"status"）。
+	bool status = false;
+};
+
+// ProviderTool は掲載するツール 1 つ。name は <提供者>.<名前>。
 struct ProviderTool {
 	std::string name;
 	std::string description;
-	Json inputSchema;
 	ToolKind kind = ToolKind::Write;
+	std::string routine;
+	std::vector<ProviderParam> params;
+	// 戻り値の型（無ければ空）。
+	const ArgType *returnType = nullptr;
+	// 戻り値が成否を返す（"role":"status"）。
+	bool returnIsStatus = false;
+	// 入力・入出力の引数から作成した JSON Schema。
+	Json inputSchema;
 };
 
-// ProviderState は提供者に一覧を問い合わせた結果（@tools の providers の state）。
+// ProviderState は提供者の記述を読んだ結果（@tools の providers の state）。
 enum class ProviderState {
-	// 一覧を返した。
+	// 記述を読めた（掲載しなかったツールは skipped に理由を示す）
 	Listed,
-	// ルーチンを呼び出せなかった（提供者がインストールされていない・規約に対応していない）。
-	Absent,
-	// 一覧が規約に適合しない（提供者の不具合）。そのツールは掲載せず、呼び出せない。
+	// 記述を読めない・形式が規約に適合しない
 	Invalid,
-	// 終了の依頼の最中なので問い合わせなかった（@tools は SDK を呼び出さずに応答する）。
-	Busy,
 };
 
 std::string_view providerStateName(ProviderState state);
 
-struct ProviderListing {
-	ProviderState state = ProviderState::Absent;
-	// Invalid の理由（日本語）。
+// SkippedTool は掲載しなかったツールと理由。
+struct SkippedTool {
+	std::string name;
 	std::string error;
-	// Listed の場合の一覧。kind が read・write・app 以外のツールは含めない。
+};
+
+struct ProviderListing {
+	std::string name;
+	ProviderState state = ProviderState::Listed;
+	// Invalid の理由。
+	std::string error;
 	std::vector<ProviderTool> tools;
+	std::vector<SkippedTool> skipped;
 };
 
-// listProvider は提供者にツールの一覧を問い合わせる。例外は送出せず、Invalid として返す
-// （1 つの提供者の不具合で @tools 全体を失敗させない）。
-ProviderListing listProvider(ProviderLink &link, std::string_view provider);
+// listProviders は提供者の記述を読み、掲載するツールを決める。同じルーチンの名前を記述した
+// ツールが 2 つ以上あれば、いずれも掲載しない（どちらが呼ばれるかが分からないため）。
+std::vector<ProviderListing> listProviders(ProviderCatalog &catalog);
 
-// ProviderTarget は <提供者>.<名前> を分割したもの。
-struct ProviderTarget {
-	std::string_view provider;
-	std::string_view tool;
-};
+// providerToolsJson は @tools に含める 1 行（name・description・inputSchema・kind）。
+Json providerToolJson(const ProviderTool &tool);
 
-// providerTarget は name が <提供者>.<名前> の形式で、提供者が providers に含まれれば分割して返す。
-std::optional<ProviderTarget> providerTarget(std::string_view name,
-                                             std::span<const std::string_view> providers);
+// providerStatesJson は @tools の providers。
+Json providerStatesJson(const std::vector<ProviderListing> &listings);
 
-// callProvider は提供者のツール tool を引数 args で実行する。結果と失敗は ToolFn と同じ規約で
-// 返す（失敗は status に書き込む）。提供者の失敗（invalid_args・internal）は、その error と detail
-// を そのまま返す。呼び出せない・応答が規約に適合しない場合は internal で、detail の reason は
-// provider_unavailable・provider_invalid_response。
-Json callProvider(ProviderLink &link, std::string_view provider, std::string_view tool,
-                  const Json &args, ToolStatus &status);
+// findProviderTool は一覧から名前で探す。無ければ nullptr。
+const ProviderTool *findProviderTool(const std::vector<ProviderListing> &listings,
+                                     std::string_view name);
+
+// callProviderTool は提供者のツールを引数 args で実行する。結果と失敗は ToolFn と同じ規約で
+// 返す（失敗は status に書き込む）。引数の誤りは invalid_args。提供者が成否の出力で返した失敗は、
+// その code・error・detail をそのまま返す。呼び出せない・型が記述と異なる・成否の出力が規約に
+// 適合しない場合は internal で、detail の reason は provider_unavailable・
+// provider_invalid_response。
+Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &args,
+                      ToolStatus &status);
 
 }
