@@ -2,7 +2,8 @@
 
 プラグインが提供するツールの仕様です。版と状態を返す `ping`、図面を**読み取るのみ**のツール（`layers`・`classes`・
 `layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、Vectorworks を終了させる
-`quit` があります。更新はツールではなく CLI の `vw2026 install` で行います
+`quit` があります。他のプラグインのツール（`<提供者>.<名前>`）は[他のプラグインのツール](interop.md)にあります。
+更新はツールではなく CLI の `vw2026 install` で行います
 （[インストール](install-and-update.md#インストールと更新vw2026-install)）。
 
 **SDK 呼び出しは、SDK リファレンスで挙動が確認されているもののみを使用します**（無いものはリファレンスで

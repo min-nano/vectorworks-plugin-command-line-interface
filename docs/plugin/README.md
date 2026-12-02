@@ -9,6 +9,7 @@ Vectorworks の内部で動作するプラグイン（`cli`）の設計です。
 | [architecture.md](architecture.md) | モジュール・エントリポイント・受付処理の流れ・ソースの配置 |
 | [bridge.md](bridge.md) | 受付処理（スプール・ツールの一覧・終了の依頼） |
 | [tools.md](tools.md) | ツールの仕様 |
+| [interop.md](interop.md) | 他のプラグインのツール（提供者の規約・`CallPluginLibrary` での呼び出しの手順） |
 | [save-target.md](save-target.md) | `save` の保存先（`to`）の検証 |
 | [identifiers.md](identifiers.md) | 名前・配置場所・リリースのタグ |
 | [editions.md](editions.md) | 版（Vectorworks 2026 と 2025）ごとの名前・配置場所・ビルド・リリース |

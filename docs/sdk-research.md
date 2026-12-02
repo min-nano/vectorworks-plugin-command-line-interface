@@ -29,6 +29,10 @@ issue を立てて `Findings/` に反映されてから、それを根拠に実�
 
 - 採用しなかった手段: メニューコマンドの起動（`ISDK::DoMenuName`。引数も結果も渡せない）・C の ABI（`dlsym` /
   `GetProcAddress`。推奨されていない）。
+- **待機中: 長い文字列（UTF-8・最大 1 MiB）の往復。** [他のプラグインのツール](plugin/interop.md)は要求と応答を JSON の
+  テキスト 1 本ずつで受け渡しますが、実機で確認されているのは短い文字列のみで、255 文字を超える文字列の扱い（`kStringArgType`
+  か `kCharDynarrayArgType` か）は【ソース根拠】です。SDK に依存する部分（`ProviderLink` の実装）は、SDK リファレンスで確認されて
+  から実装します（追跡は [#131](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/131)）。
 
 ## 3. 開いている図面の一覧と前面の図面の切り替え（判明）
 

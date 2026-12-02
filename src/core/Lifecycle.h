@@ -60,8 +60,9 @@ private:
 // 2 度目を依頼しない）。
 template <typename Request>
 ServeResult tick(Server &server, std::span<const Tool> tools, std::int64_t nowNanos,
-                 Lifecycle &lifecycle, Request &&request) {
-	ServeResult result = server.serve(tools, nowNanos, lifecycle.activity(), lifecycle.startup());
+                 Lifecycle &lifecycle, Request &&request, Providers providers = {}) {
+	ServeResult result =
+	    server.serve(tools, nowNanos, lifecycle.activity(), lifecycle.startup(), providers);
 	if (result.quit) {
 		(void)lifecycle.quit(std::forward<Request>(request));
 	}
