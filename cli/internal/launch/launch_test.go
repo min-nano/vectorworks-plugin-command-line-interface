@@ -1,11 +1,13 @@
 package launch
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +18,17 @@ import (
 // 指定されたファイルを書き込んで直ちに終了する（TestMain）。
 const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 
+// helperFailEnv が設定されていれば、起動される側は標識を書き込んだ後、その値を標準エラーに書き込んで
+// コード 1 で終了する（失敗する open の代替）。
+const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
+
 func TestMain(m *testing.M) {
 	if marker := os.Getenv(helperEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("started"), 0o600)
+		if message := os.Getenv(helperFailEnv); message != "" {
+			fmt.Fprintln(os.Stderr, message)
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -120,6 +130,36 @@ func TestStartDetaches(t *testing.T) {
 			t.Fatal("the started process did not run")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// macOS の open は終了を待機する。成功すれば成功とし（終了した時点で実行は完了している）、失敗すれば
+// （アプリが見つからないなど）open の標準エラーの文言を付けて誤りを返す。open を、終了の仕方を指定できる
+// テストの実行ファイルに差し替えて、いずれの OS でも検証する。
+func TestStartWaitsForOpen(t *testing.T) {
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	argv, err := command("darwin", "")
+	if err != nil || argv[0] != fake {
+		t.Fatalf("got %v, %v", argv, err)
+	}
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'"} {
+		marker := filepath.Join(t.TempDir(), "started")
+		t.Setenv(helperEnv, marker)
+		t.Setenv(helperFailEnv, message)
+		err := Start(argv)
+		// 終了を待機したならば、戻った時点で標識は書き込まれている。
+		if _, statErr := os.Stat(marker); statErr != nil {
+			t.Errorf("%q: returned before open finished", message)
+		}
+		switch {
+		case message == "" && err != nil:
+			t.Errorf("success: %v", err)
+		case message != "" && (err == nil || !strings.Contains(err.Error(), message)):
+			t.Errorf("failure: %v", err)
+		}
 	}
 }
 

@@ -11,6 +11,7 @@
 package launch
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -30,6 +31,10 @@ const DefaultMacApp = edition.Product
 // defaultWindowsExe は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下の
 // Vectorworks 2026\Vectorworks2026.exe。2025 の CLI は 2025）。
 const defaultWindowsExe = edition.Product + `\Vectorworks` + edition.Year + `.exe`
+
+// macOpen は macOS で起動に使用するコマンド。テストが、終了の仕方を指定できる代替のプログラムに
+// 差し替える。
+var macOpen = "/usr/bin/open"
 
 // Command は起動するコマンド（argv）を返す。
 func Command(app string) ([]string, error) {
@@ -51,7 +56,7 @@ func command(goos, app string) ([]string, error) {
 		if app == "" {
 			app = DefaultMacApp
 		}
-		return []string{"/usr/bin/open", "-a", app}, nil
+		return []string{macOpen, "-a", app}, nil
 	case "windows":
 		exe := filepath.Join(os.Getenv("ProgramFiles"), defaultWindowsExe)
 		if info, err := os.Stat(exe); err == nil && !info.IsDir() {
@@ -66,16 +71,37 @@ func command(goos, app string) ([]string, error) {
 // Start は起動して切り離す（CLI が終了しても Vectorworks は残る）。Windows で同一の実行ファイルが
 // 既に動作していれば、2 つ目を起動せずに成功とする（macOS の open -a が前面に表示するのみで成功する
 // のと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
+//
+// macOS の open -a は、起動を依頼した時点で終了する（-W を付けないため、Vectorworks の起動や終了は
+// 待機しない）。その終了を待機し、失敗すれば（アプリが見つからない・--app の誤りなど）open の
+// 標準エラーの文言を付けて誤りを返す（成功と応答すると、呼び出し元は status の待機の上限まで
+// 待機してから、起動しなかったことを知るため）。
 func Start(argv []string) error {
 	if runtime.GOOS == "windows" && windowsRunning(argv[0]) {
 		return nil
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	detach(cmd)
+	if argv[0] == macOpen {
+		return runOpen(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// runOpen は open を実行して終了を待機し、失敗すればその標準エラーの文言を付けた誤りを返す。
+func runOpen(cmd *exec.Cmd) error {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, message)
+		}
+		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
+	}
+	return nil
 }
 
 // windowsRunning は Windows で同一の実行ファイルが動作しているか（判明しなければ false）。
