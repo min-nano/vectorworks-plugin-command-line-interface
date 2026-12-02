@@ -84,9 +84,13 @@ jobs:
   # スキップされ、release の結果が skipped と報告されうるため、その場合のみ release の skipped を
   # 許容する（build が成功しなかった場合の skipped は許容しない）。always() にするのは、前のジョブが
   # 失敗・中止した場合に、このジョブまでスキップされて成功として扱われないようにするため。
+  # 但し PR で実行全体が停止した場合（新しい push による停止など）はスキップする。停止した実行の中止された
+  # ジョブを失敗として報告すると、PR を監視する呼び出し元が、走り終えていない古い head の失敗に対応する
+  # 必要が生じるため。スキップは必須のチェックでは成功として扱われるが、PR のマージはマージキューの実行
+  # （merge_group。ここではスキップしない）の result を必要とするため、検証を経ずにマージされることはない。
   result:
     needs: [test-go, test-cpp, test-hooks, format, lint, build, release]
-    if: always()
+    if: ${{ always() && !(cancelled() && github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     steps:
       - env:
