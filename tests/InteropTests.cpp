@@ -367,6 +367,13 @@ TEST(InteropCallsRoutines) {
 	CHECK_EQ(result, must(R"({"return":0.5,"out":{"flag":false,"dir":{"x":1,"y":2,"z":6},)"
 	                      R"("note":"n-7"}})"));
 
+	// 0 に近すぎる実数は 0 として受け付ける（桁溢れだけを拒否する）。
+	status = {};
+	result = callProviderTool(link, mustFind(listings, "my-demo.look.at"),
+	                          must(R"({"at":{"x":1e-400,"y":-2.5e2},"turn":1.0})"), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, must(R"({"return":{"x":1,"y":-248},"out":{"turn":2}})"));
+
 	// 引数も戻り値も無いルーチンは {}。
 	status = {};
 	result = callProviderTool(link, mustFind(listings, "my-demo.plain"), Json::object(), status);

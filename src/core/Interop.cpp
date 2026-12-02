@@ -4,12 +4,12 @@
 #include "core/Protocol.h"
 
 #include <algorithm>
-#include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <map>
 #include <set>
-#include <system_error>
 #include <utility>
 
 namespace VwCli::core {
@@ -124,12 +124,21 @@ Json shapeSchema(ArgShape shape) {
 	return point(true);
 }
 
-// readNumber は JSON の数を有限の実数にする。有限でなければ空。
+// readNumber は JSON の数を有限の実数にする。有限でなければ（桁溢れ）空。0 に近すぎる値は 0 か
+// 非正規化数になる（値として受け付ける）。
+//
+// std::from_chars は実数を読めない標準ライブラリがある（mac のビルドの Xcode 16.2 の libc++）ので
+// std::strtod で読む。strtod は小数点の文字をロケールから取るので（Vectorworks がロケールを
+// 設定しうる）、JSON の . を現在のロケールの小数点に置き換えてから読む。
 std::optional<double> readNumber(const Json &value) {
-	const std::string &text = value.numberText();
-	double number = 0;
-	auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
-	if (ec != std::errc() || end != text.data() + text.size() || !std::isfinite(number)) {
+	std::string text = value.numberText();
+	if (std::size_t dot = text.find('.'); dot != std::string::npos) {
+		const char *point = std::localeconv()->decimal_point;
+		text.replace(dot, 1, point && *point ? point : ".");
+	}
+	char *end = nullptr;
+	double number = std::strtod(text.c_str(), &end);
+	if (end != text.c_str() + text.size() || !std::isfinite(number)) {
 		return std::nullopt;
 	}
 	return number;
