@@ -82,6 +82,8 @@ const char *const kDemoTools =
     R"({"ok":true,"result":{"tools":[)"
     R"({"name":"look","description":"読む","inputSchema":{"type":"object"},"kind":"read"},)"
     R"({"name":"draw","description":"描く","inputSchema":{"type":"object"}},)"
+    R"({"name":"paint","description":"塗る","inputSchema":{},"kind":"write"},)"
+    R"({"name":"open","description":"開く","inputSchema":{},"kind":"app"},)"
     R"({"name":"future","description":"未来","inputSchema":{},"kind":"later"}]}})";
 
 FakeLink demoLink() {
@@ -141,11 +143,13 @@ TEST(InteropListProvider) {
 	auto listing = listProvider(link, "demo");
 	CHECK(listing.state == ProviderState::Listed);
 	// kind の無いものは write、未知の kind のものは掲載しない。
-	CHECK_EQ(listing.tools.size(), std::size_t{2});
-	if (listing.tools.size() == 2) {
+	CHECK_EQ(listing.tools.size(), std::size_t{4});
+	if (listing.tools.size() == 4) {
 		CHECK_EQ(listing.tools[0].name, std::string("look"));
 		CHECK(listing.tools[0].kind == ToolKind::Read);
 		CHECK(listing.tools[1].kind == ToolKind::Write);
+		CHECK(listing.tools[2].kind == ToolKind::Write);
+		CHECK(listing.tools[3].kind == ToolKind::App);
 	}
 	CHECK_EQ(link.calls.at(0).first, std::string("VwCli_demo"));
 	CHECK_EQ(must(link.calls.at(0).second), must(R"({"tool":"@tools"})"));
@@ -238,7 +242,9 @@ TEST(InteropToolsListsProviders) {
 	    must(
 	        R"([{"name":"own","description":"自身","inputSchema":{},"kind":"read"},)"
 	        R"({"name":"demo.look","description":"読む","inputSchema":{"type":"object"},"kind":"read"},)"
-	        R"({"name":"demo.draw","description":"描く","inputSchema":{"type":"object"},"kind":"write"}])"));
+	        R"({"name":"demo.draw","description":"描く","inputSchema":{"type":"object"},"kind":"write"},)"
+	        R"({"name":"demo.paint","description":"塗る","inputSchema":{},"kind":"write"},)"
+	        R"({"name":"demo.open","description":"開く","inputSchema":{},"kind":"app"}])"));
 	CHECK_EQ(*result.find("providers"),
 	         must(R"([{"name":"demo","state":"listed"},{"name":"gone","state":"absent"}])"));
 

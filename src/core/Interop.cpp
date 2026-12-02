@@ -183,10 +183,10 @@ std::string_view providerStateName(ProviderState state) {
 		return "listed";
 	case ProviderState::Absent:
 		return "absent";
-	case ProviderState::Invalid:
-		return "invalid";
 	case ProviderState::Busy:
 		return "busy";
+	case ProviderState::Invalid:
+		break;
 	}
 	return "invalid";
 }
