@@ -162,6 +162,10 @@ public:
 
 	bool inSession() const { return !session_.empty(); }
 
+	// serving は serve の途中か。ツールの SDK 呼び出しが処理したイベントから
+	// 再入した周期処理で真となる。
+	bool serving() const { return serving_; }
+
 private:
 	struct Outcome {
 		// 書き出した応答。

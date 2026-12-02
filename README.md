@@ -178,6 +178,30 @@ vw2026 uninstall cli
 # {"outcome":"uninstalled","name":"cli","hook":{…},"remaining":[],"left":[]}
 ```
 
+## 他のプラグインのインストール
+
+min-nano の他のプラグインは、[min-nano のレジストリ](docs/registry.md#min-nano-のレジストリ)から、Vectorworks を終了してからインストールします。
+レジストリの URL は毎回同じものを渡す必要があるので、環境変数に設定しておきます。
+
+mac（ターミナル。`~/.zshrc` などに記述しておく）:
+
+```bash
+export VW2026_REGISTRY=https://raw.githubusercontent.com/min-nano/vectorworks-plugin-command-line-interface/main/registry/vw2026.json
+vw2026 install <名前>@latest
+# {"outcome":"installed","name":"<名前>","requested":"latest","tag":"…",…}
+```
+
+Windows（PowerShell。利用者の環境変数に設定し、新しい端末で実行する）:
+
+```powershell
+[Environment]::SetEnvironmentVariable("VW2026_REGISTRY", "https://raw.githubusercontent.com/min-nano/vectorworks-plugin-command-line-interface/main/registry/vw2026.json", "User")
+# 新しい端末を開いてから実行する（設定した端末には反映されない）
+vw2026 install <名前>@latest
+# {"outcome":"installed","name":"<名前>","requested":"latest","tag":"…",…}
+```
+
+Vectorworks 2025 では、`VW2026_REGISTRY` を `VW2025_REGISTRY`、URL の `vw2026.json` を `vw2025.json`、コマンドを `vw2025` に置き換えます。
+
 ## 関連文書
 
 開発者向けの文書です。
