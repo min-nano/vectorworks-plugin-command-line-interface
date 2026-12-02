@@ -19,7 +19,7 @@ import (
 const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 
 // helperFailEnv が設定されていれば、起動される側は標識を書き込んだ後、その値を標準エラーに書き込んで
-// コード 1 で終了する（失敗する open の代替）。
+// コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
 func TestMain(m *testing.M) {
@@ -145,7 +145,7 @@ func TestStartWaitsForOpen(t *testing.T) {
 	if err != nil || argv[0] != fake {
 		t.Fatalf("got %v, %v", argv, err)
 	}
-	for _, message := range []string{"", "Unable to find application named 'Vectorworks'"} {
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'", " "} {
 		marker := filepath.Join(t.TempDir(), "started")
 		t.Setenv(helperEnv, marker)
 		t.Setenv(helperFailEnv, message)
@@ -159,6 +159,9 @@ func TestStartWaitsForOpen(t *testing.T) {
 			t.Errorf("success: %v", err)
 		case message != "" && (err == nil || !strings.Contains(err.Error(), message)):
 			t.Errorf("failure: %v", err)
+		case message == " " && strings.HasSuffix(err.Error(), ": "):
+			// 文言の無い失敗は、コマンドと終了の状態のみを示す（空の文言を付けない）。
+			t.Errorf("failure without a message: %q", err)
 		}
 	}
 }
