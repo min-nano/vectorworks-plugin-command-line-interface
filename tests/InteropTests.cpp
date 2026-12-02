@@ -50,6 +50,8 @@ public:
 	// 受け取った要求（ルーチンと要求のテキスト）。
 	std::vector<std::pair<std::string, std::string>> calls;
 	bool throws = false;
+	// std::exception から派生しない例外を送出する（catch (...) の確認）。
+	bool throwsInt = false;
 	// この tool の要求でのみ例外を送出する（空なら送出しない）。
 	std::string throwsFor;
 
@@ -58,6 +60,10 @@ public:
 		calls.emplace_back(routine, request);
 		std::optional<Json> json = Json::parse(request, 64);
 		std::string tool = json && json->find("tool") ? json->find("tool")->asString() : "";
+		if (throwsInt) {
+			// NOLINTNEXTLINE(bugprone-std-exception-baseclass)
+			throw 42;
+		}
 		if (throws || (!throwsFor.empty() && tool == throwsFor)) {
 			throw std::runtime_error("壊れた");
 		}
@@ -156,6 +162,9 @@ TEST(InteropListProvider) {
 
 	CHECK(listProvider(link, "gone").state == ProviderState::Absent);
 	link.throws = true;
+	CHECK(listProvider(link, "demo").state == ProviderState::Invalid);
+	link.throws = false;
+	link.throwsInt = true;
 	CHECK(listProvider(link, "demo").state == ProviderState::Invalid);
 }
 
