@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -81,6 +82,8 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 		if renameErr := rename(p.oldDir, p.dest); renameErr != nil {
 			return nil, fmt.Errorf("%w; %s cannot be put back (%v): move it back to %s by hand", err, p.oldDir, renameErr, p.dest)
 		}
+		// 戻したことも残す（durable.go）。
+		syncMoves(p.plugins, p.old)
 		_ = removeFile(p.marker)
 		return nil, fmt.Errorf("%w; %s is put back", err, p.dest)
 	}
@@ -146,7 +149,7 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		if err != nil {
 			return nil, false, err
 		}
-		if err := mkdirAll(p.old, 0o700); err != nil {
+		if err := mkdirAllSynced(p.old, 0o700); err != nil {
 			return nil, false, err
 		}
 		// uninstall は <Work>/old/<name>/ を削除しない（遵守事項 9）。install のフックが失敗して
@@ -158,15 +161,33 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 				"Run install %s@%s again (from the registry %s, into %s) to finish that install (it cleans this up), "+
 				"or delete it, then run uninstall again", p.oldDir, name, record.Tag, record.Registry, p.plugins)
 		}
-		// 標識を書き込んでからフォルダを移動する（移動した後で停止しても、次の uninstall が続きから
-		// 実行できる）。
+		// 標識を書き込んで <Work>/old を Sync してからフォルダを移動する（移動した後で停止しても、次の uninstall が
+		// 続きから実行できる。<Work>/old の Sync は最善の努力で、電源断の後に移動したことのみが残りにくいように。
+		// durable.go）。
+		// 失敗した場合に削除してよいのは、自身が作成した標識のみ（以前の回のものは削除しない。削除処理の制約）。
+		// 存在しないと確認できた場合のみ、自身が作成したとみなす（Lstat の他の誤りでは、存在するものとして扱う）。
+		_, statErr := os.Lstat(p.marker)
+		created := errors.Is(statErr, fs.ErrNotExist)
+		// 書き込みか名前の変更に失敗した標識を残さない（次の uninstall が、中断した uninstall と誤認しないように）。
+		// 削除できなければ、再実行の案内の前に削除するよう示す（案内と矛盾しないように、続く手順として付記する）。
+		leftMarker := func(err error) error {
+			if created && removeFile(p.marker) != nil && exists(p.marker) {
+				return fmt.Errorf("%w; before that, delete %s (it is left)", err, p.marker)
+			}
+			return err
+		}
+		// 誤り（OpenFile・Sync の *fs.PathError）は標識のパスを含むため、パスを重ねない。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			return nil, false, err
+			return nil, false, leftMarker(fmt.Errorf("cannot write the marker (%w); nothing is removed, run %s again",
+				err, uninstallCommand(name)))
 		}
+		syncMoves(p.old)
 		if err := rename(p.dest, p.oldDir); err != nil {
-			_ = removeFile(p.marker)
-			return nil, false, renameError(p.dest, err, uninstallCommand(name))
+			return nil, false, leftMarker(renameError(p.dest, err, uninstallCommand(name)))
 		}
+		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（最善の努力。install の置換の後と同じく、
+		// 移動先を先に Sync する）。電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから実行する。
+		syncMoves(p.old, p.plugins)
 		return record, false, nil
 	}
 	oldThere, err := checkOld()

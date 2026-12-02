@@ -15,7 +15,7 @@ import (
 // （docs/plugin/install-and-update.md「置換の手順」）。失敗したら <Plug-Ins> を元に戻す。
 func (o *Options) replace(p places, name, source, tag, previous string, asset registry.Asset) (json.RawMessage, error) {
 	for _, dir := range []string{p.staging, p.old} {
-		if err := mkdirAll(dir, 0o700); err != nil {
+		if err := mkdirAllSynced(dir, 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -62,13 +62,20 @@ func (o *Options) replace(p places, name, source, tag, previous string, asset re
 			_ = removeStaging(p)
 			return nil, fmt.Errorf("%w%s", renameError(p.dest, err, again), note)
 		}
+		// 1 つ目の移動を、2 つ目の移動で新しい版を公開する前に残す（durable.go）。
+		syncMoves(p.old, p.plugins)
 	}
-	if err := mkdirAll(p.plugins, 0o755); err != nil {
+	if err := mkdirAllSynced(p.plugins, 0o755); err != nil {
 		return nil, undoSwap(p, hadOld, moved, err)
 	}
 	if err := rename(p.stageDir, p.dest); err != nil {
 		return nil, undoSwap(p, hadOld, moved, err)
 	}
+	// 置換したことを、フックが外部のもの（PATH など）を変更する前に残す（durable.go）。2 つの移動（<Plug-Ins> から
+	// <Work>/old へ、<Work>/staging から <Plug-Ins> へ）の移動先を、移動元より先に Sync する（移動元から消えたこと
+	// のみが残らないように）。失敗しても置換は完了しており、巻き戻す理由にならないため、誤りは無視する（電源断で
+	// 置換の前に戻っても、次の install が old から続行する）。
+	syncMoves(p.old, p.plugins, p.staging)
 
 	hook, err := o.runHook("install", record.Hooks.Install, hookEnv{
 		name: name, tag: tag, previous: previous, target: o.Target, pluginDir: p.dest, installDir: p.dest,
@@ -139,6 +146,8 @@ func undoSwap(p places, hadOld bool, moved *movedCLI, cause error) error {
 			return fmt.Errorf("cannot put %s into %s (%v), nor put the previous version back (%v); "+
 				"move %s back to %s by hand%s", p.stageDir, p.dest, cause, err, p.oldDir, p.dest, moved.where())
 		}
+		// 戻したことも残す（durable.go）。
+		syncMoves(p.plugins, p.old)
 	}
 	note := moved.restore()
 	_ = removeStaging(p)
@@ -181,6 +190,8 @@ func undoHook(p places, hadOld bool, moved *movedCLI, again string, cause error)
 				cause, err, p.oldDir, p.dest, moved.where())
 		}
 	}
+	// 戻したことも残す（フックが外部のものを変更した後であっても、前の版の状態が残るように。durable.go）。
+	syncMoves(p.staging, p.plugins, p.old)
 	note := moved.restore()
 	_ = removeStaging(p)
 	if note != "" {
@@ -191,6 +202,11 @@ func undoHook(p places, hadOld bool, moved *movedCLI, again string, cause error)
 
 // removeStaging は構築の場所（<Work>/staging/<name>/ と <name>.zip）を削除する。
 func removeStaging(p places) error {
+	// 削除を始める前に、構築の場所へ移動したもの（discard が移動した前の版）の移動を残す（最善の努力。移動が永続化
+	// される前に記録が削除され、電源断の後に記録の無い半分のフォルダが old に戻りにくいように。durable.go）。
+	if exists(p.stageDir) {
+		syncMoves(p.staging, p.old)
+	}
 	if err := removeAll(p.stageDir); err != nil {
 		return err
 	}
@@ -258,6 +274,8 @@ func (o *Options) settleOld(p places, name, again, state, advice string) (string
 	if err := rename(p.oldDir, kept); err != nil {
 		return "", renameError(p.oldDir, err, again)
 	}
+	// 移動したことを残す（durable.go）。
+	syncMoves(p.old)
 	fmt.Fprintf(o.stderr(), edition.Command+": the previous folder of %s has no valid record or module, so it is kept in %s "+
 		"(it may hold your files); delete it when it is no longer needed\n", name, kept)
 	return kept, nil
@@ -275,14 +293,16 @@ func (o *Options) discard(p places, name, command string) error {
 		return fmt.Errorf("%w; run %s again", err, command)
 	}
 	// uninstall は空の <Work>/staging を削除するため、いずれの経路から来ても、ここで作成する。
-	if err := mkdirAll(p.staging, 0o700); err != nil {
+	if err := mkdirAllSynced(p.staging, 0o700); err != nil {
 		return fmt.Errorf("%w; run %s again", err, command)
 	}
 	if err := rename(p.oldDir, p.stageDir); err != nil {
 		return renameError(p.oldDir, err, command)
 	}
-	if err := removeAll(p.stageDir); err != nil {
-		fmt.Fprintf(o.stderr(), edition.Command+": %s cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
+	// 削除を始める前に、removeStaging が移動したことを残す。Sync・削除できなければ構築の場所に残す（次の
+	// install・uninstall が、Sync してから削除する）。
+	if err := removeStaging(p); err != nil {
+		fmt.Fprintf(o.stderr(), edition.Command+": %s (or its .zip) cannot be deleted yet (%v); the next install or uninstall of %s deletes it\n",
 			p.stageDir, err, name)
 	}
 	return nil
