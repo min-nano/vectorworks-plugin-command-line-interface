@@ -195,6 +195,7 @@ Windows（PowerShell。利用者の環境変数に設定し、新しい端末で
 
 ```powershell
 [Environment]::SetEnvironmentVariable("VW2026_REGISTRY", "https://raw.githubusercontent.com/min-nano/vectorworks-plugin-command-line-interface/main/registry/vw2026.json", "User")
+# 新しい端末を開いてから実行する（設定した端末には反映されない）
 vw2026 install <名前>@latest
 # {"outcome":"installed","name":"<名前>","requested":"latest","tag":"…",…}
 ```
