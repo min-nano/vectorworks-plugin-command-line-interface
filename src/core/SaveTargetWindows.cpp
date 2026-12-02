@@ -23,11 +23,11 @@ Probe failure(DWORD error) {
 	return {isMissing(code) ? Entry::Missing : Entry::Failed, code};
 }
 
-// unformed は、\\?\ の形にできないパスの答え（相対・ドライブ相対・\\.\ など）。
-// OS に聞かずに、確かめられない（ERROR_INVALID_NAME）とする。
-// 空のパスを OS に渡すと「無い」と答えうるので、確かめを素通りして、既にある
-// ファイルを上書きしないように、失敗する側に倒す。checkWindowsTo がこうした形を
-// 先に断るので、普通は来ない（2 つの関数の綴りが食い違ったときの歯止め）。
+// unformed は、\\?\ の形に変換できないパス（相対・ドライブ相対・\\.\ など）に対する結果。
+// OS に問い合わせずに、確認できない（ERROR_INVALID_NAME）とする。
+// 空のパスを OS に渡すと「存在しない」と返す場合があり、確認を経ずに既存のファイルを
+// 上書きすることを防ぐため、失敗とする。checkWindowsTo がこれらの形式を先に拒否するため、
+// 通常は到達しない（2 つの関数の判定が一致しない場合の防止策）。
 Probe unformed() { return {Entry::Failed, static_cast<std::int64_t>(ERROR_INVALID_NAME)}; }
 
 }

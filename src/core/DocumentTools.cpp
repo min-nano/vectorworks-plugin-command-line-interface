@@ -65,11 +65,10 @@ void restoreFront(Documents &docs, const Target &target, const std::vector<OpenD
 	}
 }
 
-// FrontGuard
-// は、指定した図面を前面にしてから抜けるまでの間を受け持ち、いずれの経路で抜けても前面を戻す。
-// restore
-// を呼び出さずに抜けたら（例外で抜けた場合も）、破棄する際に現在の一覧で戻す（利用者の前面の図面が
-// 変わったまま残らないように）。破棄する際は例外を送出しない（一覧を読み取れなければ戻さない）。
+// FrontGuard は、指定した図面を前面にしてから抜けるまでの間を受け持ち、いずれの経路で抜けても
+// 前面を戻す。restore を呼び出さずに抜けたら（例外で抜けた場合も）、破棄する際に現在の一覧で
+// 戻す（利用者の前面の図面が変わったまま残らないように）。破棄する際は例外を送出しない
+// （一覧を読み取れなければ戻さない）。
 class FrontGuard {
 public:
 	FrontGuard(Documents &docs, const Target &target) : docs_(docs), target_(target) {}
@@ -246,7 +245,7 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	if (!target.found) {
 		return Json();
 	}
-	// ここから抜けるまで、どの道でも前面を戻す（save と同じ）。
+	// ここから抜けるまで、いずれの経路でも前面を戻す（save と同じ）。
 	FrontGuard guard(docs, target);
 	if (!bringForward(docs, target, guard, status)) {
 		return Json();

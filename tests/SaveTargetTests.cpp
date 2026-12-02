@@ -475,9 +475,9 @@ TEST(WindowsPathRefusesFormsItDoesNotOpen) {
 	CHECK(windows_path::narrow(windows_path::widen("図面.vwx")) == "図面.vwx");
 }
 
-// \\?\ の形にできないパス（相対・ドライブ相対・\\.\）は、確認できない（Failed）とする。
-// OS には問い合わせない。「無い」と答えると、上書きの検証を素通りするため。
-// checkWindowsTo が先に拒否する形と同じ。
+// \\?\ の形に変換できないパス（相対・ドライブ相対・\\.\）は、確認できない（Failed）とする。
+// OS には問い合わせない。「存在しない」と返すと、上書きの検証を経ずに進むため。
+// checkWindowsTo が先に拒否する形式と同じ。
 TEST(ProbesRefuseFormsThatCannotBeExtended) {
 	for (const char *path : {"a.vwx", "C:a.vwx", "\\a.vwx", "\\\\.\\C:\\a.vwx"}) {
 		Probe target = save_target::probeTo(path);

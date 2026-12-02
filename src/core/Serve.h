@@ -146,7 +146,8 @@ public:
 
 	bool inSession() const { return !session_.empty(); }
 
-	// serving は serve の途中か（道具の SDK 呼び出しが回すイベントから入り直した刻みで真）。
+	// serving は serve の途中か。ツールの SDK 呼び出しが処理したイベントから
+	// 再入した周期処理で真となる。
 	bool serving() const { return serving_; }
 
 private:

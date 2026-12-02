@@ -21,19 +21,17 @@ public:
 	// 呼び出す（以後も通知されるが、設定したまま解除しない。docs/plugin/tools.md「quit」）。
 	void markStarted() { started_ = true; }
 
-	// markNotificationRegistered は、その通知を登録できた場合に呼び出す。
-	void markNotificationRegistered() { notificationRegistered_ = true; }
-
 	bool notificationRegistered() const { return notificationRegistered_; }
 
 	// registerNotification は、通知をまだ登録していなければ registerOnce を呼び出す。
 	// registerOnce が真を返したら（登録できたら）フラグを立てる。
-	// 受付処理の途中と終了の依頼の最中は呼び出さない。前者は、ツールの SDK 呼び出しが回す
+	// フラグを立てる経路はこれのみとする（抑止を経由せずに立てないため）。
+	// 受付処理の途中と終了の依頼の最中は呼び出さない。前者は、ツールの SDK 呼び出しが処理する
 	// イベントから再入した周期処理。いずれも SDK の呼び出しの途中で SDK を呼び出さないため
 	// （docs/plugin/architecture.md「受付処理の流れ」）。呼び出さなかった回は、次の周期処理で再試行する。
-	// registerOnce の途中は registering を真とする。registerOnce（SDK
-	// の呼び出し）がイベントを処理して
-	// 再入した周期処理は、登録を重ねて試行せず（ここで戻る）、受付処理も実行しない（tick）。
+	// registerOnce の途中は registering を真とする。registerOnce（SDK の呼び出し）が
+	// イベントを処理して再入した周期処理は、登録を重ねて試行せず（ここで戻る）、
+	// 受付処理も実行しない（tick）。
 	template <typename Register>
 	void registerNotification(const Server &server, Register &&registerOnce) {
 		if (notificationRegistered_ || registering_ || quitting_ || server.serving()) {
@@ -81,7 +79,9 @@ private:
 // （docs/plugin/architecture.md「受付処理の流れ」）。終了の依頼の処理中に再入した周期処理では、
 // 受付処理が Quitting で一覧のツールを拒否するため、終了の依頼は返らない（返っても lifecycle が
 // 2 度目を依頼しない）。通知の登録の途中に再入した周期処理では、受付処理を実行せずに戻る
-// （ツールに SDK を呼び出させないため。要求はスプールに残し、次の周期処理で処理する）。
+// （ツールに SDK を呼び出させないため。要求はスプールに残し、次の周期処理で処理する）。その場合の
+// 戻り値は既定の ServeResult で、phase は Serving だが、受付処理は行っていない（呼び出し元の
+// src/Clock.cpp は戻り値を参照しない）。
 template <typename Request>
 ServeResult tick(Server &server, std::span<const Tool> tools, std::int64_t nowNanos,
                  Lifecycle &lifecycle, Request &&request) {

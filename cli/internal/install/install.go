@@ -229,6 +229,8 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// 削除できなければ（ウイルス対策ソフトが開いている場合など）、差し替える経路は何も変更せずに失敗とする
 	// （標識を残置したまま差し替えへ進まない）。差し替えない経路（upToDate。フックのみを実行する）は、
 	// 標識が危険となる差し替えの途中の停止が生じないため、通知して続行する（以後の install・uninstall が再度削除する）。
+	// 削除した後、差し替えの前に <Work>/old を Sync する（最善の努力。電源断の後に、削除した標識が差し替えの途中の
+	// 状態と共に戻りにくいように。durable.go）。
 	if installed != nil {
 		if err := removeFile(p.marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 			if !upToDate {
@@ -237,6 +239,9 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 			}
 			fmt.Fprintf(o.stderr(), edition.Command+": cannot delete %s, left by an earlier uninstall (%v); it is left. "+
 				"Installing another tag of %s fails until it can be deleted (close what has it open)\n", p.marker, err, name)
+		}
+		if exists(p.old) {
+			syncMoves(p.old)
 		}
 	}
 	if upToDate {

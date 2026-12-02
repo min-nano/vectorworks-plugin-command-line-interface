@@ -651,8 +651,8 @@ TEST(SaveRestoresTheFrontWhenSavingThrows) {
 	      calls({"list", "switch 22", "list", "save /Users/me/tmp/a.vwx", "list", "switch 11"}));
 }
 
-// 前面を切り替えた後に一覧を読めずに投げたとき（前面を確かめる・保存や閉じるの後に読み直す）も、
-// 前面を戻してから投げる（Server が internal で応える）。どちらの道具も同じ。
+// 前面を切り替えた後に一覧を読み取れずに例外を送出した場合（前面の確認・保存や閉じた後の読み直し）も、
+// 前面を戻してから例外を送出する（Server が internal で応答する）。いずれのツールも同様。
 TEST(SaveAndCloseRestoreTheFrontWhenTheListThrows) {
 	struct Case {
 		const char *tool;
@@ -690,7 +690,7 @@ TEST(SaveAndCloseRestoreTheFrontWhenTheListThrows) {
 	}
 }
 
-// 前面を戻すための読み直しも失敗するときは、戻さずに、元の例外をそのまま投げる（壊すときに投げない）。
+// 前面を戻すための読み直しも失敗する場合は、戻さずに、元の例外をそのまま送出する（破棄する際に送出しない）。
 TEST(SaveKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
 	FakeDocuments docs = sample();
 	docs.listThrowsAt = 2;
