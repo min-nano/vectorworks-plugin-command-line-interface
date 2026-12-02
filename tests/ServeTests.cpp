@@ -198,16 +198,16 @@ TEST(ServeRefusesEveryRequestWhileNested) {
 	gServer = nullptr;
 }
 
-// 確かめられない待機標識の要求は、実行せずに no_wait
-// で応える（待っているかが分からないので、実行しない側に
-// 倒す）。待機標識は消さない。読めなくできない環境（POSIX の root）では確かめない。
+// 確認できない待機標識の要求は、実行せずに no_wait で応答する。
+// 待機しているか否かが不明であるため、実行しない側に倒す。待機標識は削除しない。
+// 読み取れなくできない環境（POSIX の root）では検証しない。
 TEST(ServeRefusesARequestWhoseWaitCannotBeChecked) {
 	TempDir dir;
 	gCalls.clear();
 	Server server(dir.utf8Path());
 	Caller caller(dir);
-	// 先にロックを取る（取るときの掃除で消えないように。確かめられない待機標識の id
-	// は掃除も残す）。
+	// 先にロックを取得する（取得する際の掃除で削除されないように。確認できない待機標識の
+	// id のファイルは掃除も残置する）。
 	server.serve(kTools, kNow);
 	CHECK(files::write(dir.sub("u.wait"), ""));
 	CHECK(files::write(dir.sub("u.req.json"), R"({"tool":"first"})"));

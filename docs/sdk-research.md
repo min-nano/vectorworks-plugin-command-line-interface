@@ -114,3 +114,6 @@ SDK リファレンスの `Findings/` に記載がありません。`vw2026 inst
   （[保存先の検証「ネットワークの場所」](plugin/save-target.md#ネットワークの場所)）。
 - **保存の途中で接続が切断された場合に、Vectorworks がダイアログを表示するか。** 表示されればダイアログを読み取る・押すコマンド（[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133)）で
   扱うので、表示されるかどうかで実装は変わりません。
+- **`RegisterNotificationProcedure` の呼び出しの途中に、Vectorworks がイベントを処理するか（周期処理が再入するか）。**
+  再入した周期処理は、登録を重ねて試行せず、受付処理も実行しない（`core::Lifecycle::registerNotification`・`core::tick`。
+  [構成「エントリポイント」](plugin/architecture.md#エントリポイント)）ので、処理するかどうかで実装は変わりません。

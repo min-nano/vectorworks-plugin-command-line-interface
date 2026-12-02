@@ -245,8 +245,8 @@ WaitState probe(const std::string &path) {
 	switch (opened.error) {
 	case ERROR_SHARING_VIOLATION:
 		return WaitState::Held;
-	// 0 は断った（通常のファイルでない・中身がローカルにない）。他は無い（名前が長すぎて置けない・
-	// 名前に使えないものも）。
+	// 0 は拒否した場合（通常のファイルでない・内容がローカルにない）。他は存在しない場合
+	// （名前が長すぎて配置できない・名前に使用できないものも）。
 	case 0:
 	case ERROR_FILE_NOT_FOUND:
 	case ERROR_PATH_NOT_FOUND:
@@ -254,14 +254,15 @@ WaitState probe(const std::string &path) {
 	case ERROR_FILENAME_EXCED_RANGE:
 		return WaitState::Missing;
 	case ERROR_ACCESS_DENIED:
-		// フォルダは、POSIX（開けてから通常のファイルでないと分かる）と同じく無いものとする（Windows
-		// では FILE_FLAG_BACKUP_SEMANTICS なしにフォルダを開けず、断られる）。
+		// フォルダは、POSIX（開いた後に通常のファイルでないと判明する）と同じく存在しないものとする
+		// （Windows では FILE_FLAG_BACKUP_SEMANTICS を指定せずにフォルダを開けず、拒否される）。
 		if (isDirectory(wide)) {
 			return WaitState::Missing;
 		}
 		break;
 	}
-	// 無い以外の理由で開けなければ、確かめられない（掃除が、待っている呼び出し元のものを消さないように）。
+	// 存在しない以外の理由で開けなければ、確認できない（掃除が、待機している呼び出し元のものを
+	// 削除しないように）。
 	return WaitState::Unknown;
 }
 

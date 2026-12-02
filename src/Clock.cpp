@@ -49,7 +49,8 @@ void onNotify(StatusID id, StatusData /*data*/) {
 // 渡したアドレスは残らない。周期処理はモジュールを固定してから作成したタイマーから届く。
 // docs/plugin/architecture.md「エントリポイント」）。登録できなければ次の周期処理で再試行する
 // （その間 quit は starting で拒否し、detail に登録できていないことを示す）。受付処理の入れ子の
-// 周期処理と終了の依頼の最中は呼び出さない（core::Lifecycle）。
+// 周期処理と終了の依頼の最中は呼び出さない。この呼び出しの途中に再入した周期処理は、登録を
+// 重ねて試行せず、受付処理も実行しない（core::Lifecycle・core::tick）。
 bool registerNotify() {
 	return gSDK->RegisterNotificationProcedure(&onNotify,
 	                                           static_cast<OSType>(kNotifyBeforePendingUpdate));

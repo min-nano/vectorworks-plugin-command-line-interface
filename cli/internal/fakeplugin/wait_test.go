@@ -9,8 +9,9 @@ import (
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
 
-// 無い以外の理由で開けない待つ印は、確かめられない。掃除はその id のファイルを残し、要求は実行せずに no_wait で
-// 応える（プラグインの BridgeKeepsTheFilesOfAWaitItCannotCheck と同じ）。root は権限を無視して開けるので確かめない。
+// 存在しない以外の理由で開けない待機標識は、確認できない。掃除はその id のファイルを残置し、要求は
+// 実行せずに no_wait で応答する（プラグインの BridgeKeepsTheFilesOfAWaitItCannotCheck と同じ）。
+// root は権限を無視して開けるため検証しない。
 func TestWaitThatCannotBeChecked(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a file that the user cannot open")
@@ -38,7 +39,7 @@ func TestWaitThatCannotBeChecked(t *testing.T) {
 	}
 }
 
-// 通常のファイルでない待つ印（フォルダ）は無いものとする（どの OS でも同じ）。
+// 通常のファイルでない待機標識（フォルダ）は存在しないものとする（いずれの OS でも同じ）。
 func TestWaitThatIsAFolderIsMissing(t *testing.T) {
 	dir := t.TempDir()
 	wait := filepath.Join(dir, "d"+spool.WaitSuffix)
