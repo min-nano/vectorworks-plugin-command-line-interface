@@ -116,6 +116,10 @@ func TestStartDetaches(t *testing.T) {
 	// テストの実行ファイルを別名で複製して起動する。Windows では同じ名前のプロセス
 	// （このテスト自身）が動作していると、起動済みとみなして起動しないため。
 	exe := copyTestBinary(t, filepath.Join(t.TempDir(), "helper"+exeSuffix()))
+	// 切り離した側は標識を書き込んだ後に終了するが、その終了を待機できない（Start は解放する）。Windows では
+	// 実行中のプロセスの実行ファイルを削除できず、TempDir の削除が失敗するため、終了するまで削除を再試行する
+	// （t.Cleanup は登録の逆順に実行されるため、TempDir の削除より先に実行される）。
+	t.Cleanup(func() { removeWhenReleased(t, exe) })
 	marker := filepath.Join(t.TempDir(), "started")
 	t.Setenv(helperEnv, marker)
 	if err := Start([]string{exe}); err != nil {
@@ -196,6 +200,23 @@ func TestStartSkipsWhenRunningOnWindows(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("started a second process")
+	}
+}
+
+// removeWhenReleased は、path を削除できるまで（それを実行しているプロセスが終了するまで）再試行する。
+func removeWhenReleased(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := os.Remove(path)
+		if err == nil || os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("cannot remove %s: %v", path, err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
