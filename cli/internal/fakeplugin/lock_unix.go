@@ -33,7 +33,7 @@ func waitStateOf(path string) waitState {
 		case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENAMETOOLONG):
 			return waitMissing
 		case errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK):
-			// 最後の名前がリンクなら、通常のファイルでない（親のリンクの循環なら確かめられない）。
+			// 最後の名前がリンクならば、通常のファイルでない（親のリンクの循環ならば確認できない）。
 			if link, err = os.Lstat(path); err == nil && link.Mode()&os.ModeSymlink != 0 {
 				return waitMissing
 			}

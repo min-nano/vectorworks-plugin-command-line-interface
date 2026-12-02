@@ -289,7 +289,7 @@ std::optional<std::string> Server::held(const std::string &id) {
 		                      .dump());
 		return std::nullopt;
 	case files::WaitState::Unknown:
-		// 待っているかが分からないので、無いときと同じく実行しない側に倒す。
+		// 待機しているか否かが不明であるため、存在しない場合と同じく実行しない側に倒す。
 		bridge_.reply(id, failure(protocol::kCodeNoWait,
 		                          "待つ印（" + id + ".wait）を確かめられないので実行しませんでした")
 		                      .dump());

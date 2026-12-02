@@ -213,8 +213,8 @@ TEST(BridgeWaitStateFollowsTheCaller) {
 	CHECK(!exists(dir, "y.wait"));
 }
 
-// フォルダの待つ印は、通常のファイルでないので無いものとする（どの OS でも同じ）。
-// Windows ではフォルダを開けずに断られるが、確かめられないものとはしない。
+// フォルダの待機標識は、通常のファイルでないため存在しないものとする（いずれの OS でも同じ）。
+// Windows ではフォルダを開けずに拒否されるが、確認できないものとはしない。
 TEST(BridgeWaitThatIsAFolderIsMissing) {
 	TempDir dir;
 	std::filesystem::create_directory(dir.path() / "d.wait");
@@ -222,9 +222,9 @@ TEST(BridgeWaitThatIsAFolderIsMissing) {
 	CHECK(bridge.waitState("d") == files::WaitState::Missing);
 }
 
-// 無い以外の理由で開けない待機標識は、確かめられない（Unknown）。
-// 掃除はその id のファイルを残す（待っている呼び出し元のものかもしれない）。
-// 読めなくできない環境（POSIX の root）では確かめない（CI の mac と Windows では確かめる）。
+// 存在しない以外の理由で開けない待機標識は、確認できない（Unknown）。
+// 掃除はその id のファイルを残置する（待機している呼び出し元のものである可能性があるため）。
+// 読み取れなくできない環境（POSIX の root）では検証しない（CI の mac と Windows では検証する）。
 TEST(BridgeKeepsTheFilesOfAWaitItCannotCheck) {
 	TempDir dir;
 	put(dir, "u.wait");
