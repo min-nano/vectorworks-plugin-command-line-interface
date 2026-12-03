@@ -29,13 +29,22 @@ issue を立てて `Findings/` に反映されてから、それを根拠に実�
 
 - 採用しなかった手段: メニューコマンドの起動（`ISDK::DoMenuName`。引数も結果も渡せない）・C の ABI（`dlsym` /
   `GetProcAddress`。推奨されていない）。
-- **待機中: 型ごとの受け渡し・名前の重複・登録されたシグネチャの読み取り**
-  （[SDK リファレンス #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
-  [他のプラグインのツール](plugin/interop.md)は `cli-tools.json` の記述に従って様々な型の引数を位置引数に並べますが、
-  実機で確認されているのは短い文字列・長整数・真偽の一部のみです。長い文字列・実数・入出力・角度・距離・点・ベクトル・色の
-  受け渡しと値の表し方、同じ名前のルーチンが 2 つ登録された場合の振る舞い、呼ぶ前にシグネチャを照合する手段の有無を
-  確認してから、SDK に依存する部分（`ProviderLink` の実装）を実装します（追跡は
+- 型ごとの受け渡し・名前と範囲（`scope`）・登録されたシグネチャの読み取りは
+  [#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335) で判明しました（Vectorworks 2025 / mac）。
+  [他のプラグインのツール](plugin/interop.md)での扱いは次の通りです（追跡は
   [#131](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/131)）。
+
+  | 判明したこと（Findings「Plug-in Interop」の節） | 扱い |
+  | --- | --- |
+  | `kVLIBScopeSDKOnly` のルーチンは `CallPluginLibrary` から呼べない（「呼べるかは提供側の `scope` 次第」） | 提供者は `kVLIBScopeUniversal` で登録する（[決定事項](plugin/interop.md#決定事項)） |
+  | Universal のルーチンの名前は Python の `vs` の属性になり、識別子でない名前は全ての Python のスクリプトを失敗させる。名前の照合は大文字と小文字を区別せず、同じ名前は先に登録された方が呼ばれる（「名前と scope の決め方」） | ルーチンの名前を `<接頭辞>_<名前>` に限り、重複は大文字と小文字を区別せずに判定する（[ルーチンの登録](plugin/interop.md#ルーチンの登録)） |
+  | 引数の表は型の照合も単位の換算もなく素通りし、全ての型の値が往復する。出力の欄は初期化されない（「型ごとの受け渡し」） | 長さは mm・角度は度を提供者の規約とし、出力の欄を 0 で埋める。色の番号と RGB を扱う（[型](plugin/interop.md#型)） |
+  | 登録されたシグネチャは `IExtensionVSFunctions` の列挙で読める（「登録されたシグネチャを呼ぶ前に読む」） | 呼ぶたびに記述と照合する（[呼び出しの手順](plugin/interop.md#呼び出しの手順)） |
+
+- **待機中: Vectorworks 2026（mac / Windows）で同じことが言えるか**
+  （[SDK リファレンス #338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338)）。2026 では、
+  Universal のルーチンを別のモジュールから呼べること（mac・Windows）と、OS タイマーの周期処理から呼べること（mac）は
+  確認されています。
 
 ## 3. 開いている図面の一覧と前面の図面の切り替え（判明）
 

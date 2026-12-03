@@ -73,9 +73,8 @@ void tick() {
 		// 周期処理で再試行する（通知も登録しない。受付処理を行わなければ quit も呼び出されない）。
 		static std::optional<core::Server> server;
 		// 他のプラグインの記述（<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口
-		// （docs/plugin/interop.md）。<Plug-Ins> はスプールの場所から導出する。ルーチンの呼び出し口
-		// （CallPluginLibrary）は SDK リファレンス #335
-		// の後に実装するので、まだ渡さない（掲載のみ）。
+		// （docs/plugin/interop.md）。<Plug-Ins> はスプールの場所から導出する。登録の読み取りと
+		// ルーチンの呼び出しの口（ProviderLink）はまだ実装していないので、渡さない（掲載のみ）。
 		static std::optional<core::DirectoryCatalog> catalog;
 		if (!server) {
 			std::optional<std::string> dir = core::defaultSpoolDir();

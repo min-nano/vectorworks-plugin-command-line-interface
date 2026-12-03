@@ -19,49 +19,49 @@ namespace {
 using enum ArgShape;
 using enum ArgDirection;
 
-// kArgTypes は cli-tools.json に記述できる SDK の定数名（MiniCadCallBacks.h の
+// kArgTypes は cli-tools.json に記述できる SDK の定数名と値（MiniCadCallBacks.h の
 // EPluginLibraryArgType）。ハンドル・ポインタ・関数参照・様式は JSON から安全に作れないので
-// 記述できない（docs/plugin/interop.md「型」）。
+// 記述できない。kColorVarArgType は値の置き場所が SDK の中で定まらない（intValue か colorVar
+// か）ので 記述できない（docs/plugin/interop.md「型」。Findings「Plug-in
+// Interop」「型ごとの受け渡し」）。
 constexpr ArgType kArgTypes[] = {
-    {"kIntegerArgType", Integer16, In},
-    {"kIntegerVarArgType", Integer16, Out},
-    {"kIntegerInOutArgType", Integer16, InOut},
-    {"kLongArgType", Integer32, In},
-    {"kLongVarArgType", Integer32, Out},
-    {"kLongInOutArgType", Integer32, InOut},
-    {"kRealArgType", Real, In},
-    {"kRealVarArgType", Real, Out},
-    {"kRealInOutArgType", Real, InOut},
-    {"kAngleArgType", Real, In},
-    {"kDistanceArgType", Real, In},
-    {"kBooleanArgType", Boolean, In},
-    {"kBooleanVarArgType", Boolean, Out},
-    {"kBooleanInOutArgType", Boolean, InOut},
-    {"kStringArgType", String, In},
-    {"kStringVarArgType", String, Out},
-    {"kStringInOutArgType", String, InOut},
-    {"kCharDynarrayArgType", String, In},
-    {"kCharDynarrayVarArgType", String, Out},
-    {"kCharDynarrayInOutArgType", String, InOut},
-    {"kPointArgType", Point2, In},
-    {"kGlobalPointArgType", Point2, In},
-    {"kGlobalPointVarArgType", Point2, Out},
-    {"kGlobalPointInOutArgType", Point2, InOut},
-    {"kPointRecArgType", Point2, In},
-    {"kPointRecVarArgType", Point2, Out},
-    {"k3DPointArgType", Point3, In},
-    {"k3DPointVarArgType", Point3, Out},
-    {"kVectorArgType", Point3, In},
-    {"kVectorVarArgType", Point3, Out},
-    {"kVectorInOutArgType", Point3, InOut},
-    {"kPoint3DRecArgType", Point3, In},
-    {"kPoint3DRecVarArgType", Point3, Out},
+    {"kIntegerArgType", 1, Integer16, In},
+    {"kIntegerVarArgType", 2, Integer16, Out},
+    {"kIntegerInOutArgType", 40, Integer16, InOut},
+    {"kLongArgType", 3, Integer32, In},
+    {"kLongVarArgType", 4, Integer32, Out},
+    {"kLongInOutArgType", 41, Integer32, InOut},
+    {"kRealArgType", 5, Real, In},
+    {"kRealVarArgType", 6, Real, Out},
+    {"kRealInOutArgType", 43, Real, InOut},
+    {"kAngleArgType", 7, Real, In},
+    {"kDistanceArgType", 8, Real, In},
+    {"kBooleanArgType", 16, Boolean, In},
+    {"kBooleanVarArgType", 17, Boolean, Out},
+    {"kBooleanInOutArgType", 42, Boolean, InOut},
+    {"kStringArgType", 18, String, In},
+    {"kStringVarArgType", 19, String, Out},
+    {"kStringInOutArgType", 45, String, InOut},
+    {"kCharDynarrayArgType", 22, String, In},
+    {"kCharDynarrayVarArgType", 23, String, Out},
+    {"kCharDynarrayInOutArgType", 46, String, InOut},
+    {"kPointArgType", 9, Point2, In},
+    {"kGlobalPointArgType", 10, Point2, In},
+    {"kGlobalPointVarArgType", 11, Point2, Out},
+    {"kGlobalPointInOutArgType", 47, Point2, InOut},
+    {"kPointRecArgType", 30, Point2, In},
+    {"kPointRecVarArgType", 31, Point2, Out},
+    {"k3DPointArgType", 12, Point3, In},
+    {"k3DPointVarArgType", 13, Point3, Out},
+    {"kVectorArgType", 14, Point3, In},
+    {"kVectorVarArgType", 15, Point3, Out},
+    {"kVectorInOutArgType", 48, Point3, InOut},
+    {"kPoint3DRecArgType", 32, Point3, In},
+    {"kPoint3DRecVarArgType", 33, Point3, Out},
+    {"kColorArgType", 27, Integer16, In},
+    {"kRGBColorRecArgType", 34, Rgb, In},
+    {"kRGBColorRecVarArgType", 35, Rgb, Out},
 };
-
-// kPendingArgTypes は表し方が未決定の型（色の番号か RGB か、成分の範囲が SDK リファレンス #335 で
-// 分かってから決める）。
-constexpr std::string_view kPendingArgTypes[] = {"kColorArgType", "kColorVarArgType",
-                                                 "kRGBColorRecArgType", "kRGBColorRecVarArgType"};
 
 // 記述の形式の版（cli-tools.json の format）。
 constexpr std::int64_t kToolsFormat = 1;
@@ -70,6 +70,19 @@ constexpr std::string_view kRoleStatus = "status";
 
 bool segmentChar(char c) {
 	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+bool asciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+bool asciiAlnum(char c) { return asciiLetter(c) || (c >= '0' && c <= '9'); }
+
+char asciiLower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+// routineKey は大文字と小文字を区別しない照合の鍵。
+std::string routineKey(std::string_view name) {
+	std::string key(name);
+	std::ranges::transform(key, key.begin(), asciiLower);
+	return key;
 }
 
 std::optional<ToolKind> kindOf(const std::string &name) {
@@ -118,6 +131,16 @@ Json shapeSchema(ArgShape shape) {
 		return Json::object({{"type", Json::string("string")}});
 	case Point2:
 		return point(false);
+	case Rgb: {
+		auto component = [&] { return integer(-2147483648LL, 2147483647); };
+		return Json::object(
+		    {{"type", Json::string("object")},
+			 {"properties",
+			  Json::object({{"red", component()}, {"green", component()}, {"blue", component()}})},
+			 {"required",
+			  Json::array({Json::string("red"), Json::string("green"), Json::string("blue")})},
+			 {"additionalProperties", Json::boolean(false)}});
+	}
 	case Point3:
 		break;
 	}
@@ -148,18 +171,49 @@ std::optional<double> readNumber(const Json &value) {
 std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::string &why) {
 	ArgValue arg;
 	arg.type = &type;
-	auto integer = [&](std::int64_t min, std::int64_t max) -> bool {
-		if (!value.isNumber()) {
+	auto integerOf = [&](const Json &number, std::int64_t min, std::int64_t max,
+	                     std::int64_t &out) -> bool {
+		if (!number.isNumber()) {
 			why = "整数ではありません";
 			return false;
 		}
-		IntegerValue read = value.signedIntegerValue();
+		IntegerValue read = number.signedIntegerValue();
 		if (read.check != IntegerCheck::Integer || read.value < min || read.value > max) {
 			why = "範囲内の整数（" + std::to_string(min) + "〜" + std::to_string(max) +
 			      "）ではありません";
 			return false;
 		}
-		arg.integer = read.value;
+		out = read.value;
+		return true;
+	};
+	auto integer = [&](std::int64_t min, std::int64_t max) -> bool {
+		return integerOf(value, min, max, arg.integer);
+	};
+	auto rgb = [&]() -> bool {
+		if (!value.isObject()) {
+			why = "オブジェクトではありません";
+			return false;
+		}
+		for (const Json::Member &member : value.members()) {
+			if (member.first != "red" && member.first != "green" && member.first != "blue") {
+				why = "知らないキーがあります: " + member.first;
+				return false;
+			}
+		}
+		for (auto [key, out] : {std::pair{"red", &arg.red}, std::pair{"green", &arg.green},
+		                        std::pair{"blue", &arg.blue}}) {
+			const Json *member = value.find(key);
+			std::int64_t read = 0;
+			if (!member) {
+				why = std::string(key) + " がありません";
+				return false;
+			}
+			if (!integerOf(*member, -2147483648LL, 2147483647, read)) {
+				why = std::string(key) + " が" + why;
+				return false;
+			}
+			*out = static_cast<std::int32_t>(read);
+		}
 		return true;
 	};
 	auto coordinate = [&](std::string_view key, double &out) -> bool {
@@ -231,6 +285,9 @@ std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::s
 	case Point3:
 		ok = point(true);
 		break;
+	case Rgb:
+		ok = rgb();
+		break;
 	}
 	if (!ok) {
 		return std::nullopt;
@@ -259,6 +316,10 @@ Json valueJson(const ArgValue &value) {
 		return Json::string(value.text);
 	case Point2:
 		return point(false);
+	case Rgb:
+		return Json::object({{"red", Json::integer(value.red)},
+		                     {"green", Json::integer(value.green)},
+		                     {"blue", Json::integer(value.blue)}});
 	case Point3:
 		break;
 	}
@@ -282,9 +343,6 @@ std::optional<std::string> readParam(const Json &entry, ProviderParam &param) {
 	}
 	param.name = name->asString();
 	const Json *type = entry.find("type");
-	if (type && type->isString() && pendingArgType(type->asString())) {
-		return "引数 " + param.name + " の型 " + type->asString() + " はまだ扱えません";
-	}
 	param.type = type && type->isString() ? findArgType(type->asString()) : nullptr;
 	if (!param.type) {
 		return "引数 " + param.name + " の type が記述できる型ではありません";
@@ -338,9 +396,9 @@ ToolDraft readTool(const std::string &provider, const Json &entry) {
 		tool.kind = *known;
 	}
 	const Json *routine = entry.find("routine");
-	if (!routine || !routine->isString() || routine->asString().empty() ||
-	    routine->asString().find('\0') != std::string::npos) {
-		draft.error = "routine が空でない文字列ではありません";
+	if (!routine || !routine->isString() || !validRoutineName(routine->asString())) {
+		draft.error =
+		    "routine が綴り <接頭辞>_<名前>（[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+）を満たしません";
 		return draft;
 	}
 	tool.routine = routine->asString();
@@ -385,10 +443,6 @@ ToolDraft readTool(const std::string &provider, const Json &entry) {
 	}
 	if (const Json *result = entry.find("return")) {
 		const Json *type = result->isObject() ? result->find("type") : nullptr;
-		if (type && type->isString() && pendingArgType(type->asString())) {
-			draft.error = "戻り値の型 " + type->asString() + " はまだ扱えません";
-			return draft;
-		}
 		tool.returnType = type && type->isString() ? findArgType(type->asString()) : nullptr;
 		if (!tool.returnType || tool.returnType->direction != In) {
 			draft.error = "return の type が記述できる型（Var・InOut でないもの）ではありません";
@@ -456,6 +510,32 @@ ProviderListing readListing(const ProviderSource &source, std::vector<ToolDraft>
 	return listing;
 }
 
+// registrationMismatch は登録されたルーチン（名前が一致するもの全て）が記述と一致しない理由を返す。
+// 一致すれば空。VW は引数の表の型を照合しないので（Findings「Plug-in
+// Interop」「型ごとの受け渡し」）、
+// 記述と登録が異なるまま呼ぶと、呼ばれた側が型の合わない値を読む。
+std::optional<std::string> registrationMismatch(const ProviderTool &tool,
+                                                const std::vector<RegisteredRoutine> &found) {
+	if (found.size() > 1) {
+		// CallPluginLibrary は先に登録されたものを呼び、それが提供者のものかを判別できない。
+		return "ルーチン " + tool.routine + " が " + std::to_string(found.size()) +
+		       " 個登録されています";
+	}
+	const RegisteredRoutine &routine = found.front();
+	std::vector<int> expected;
+	for (const ProviderParam &param : tool.params) {
+		expected.push_back(param.type->code);
+	}
+	if (tool.returnType) {
+		expected.push_back(tool.returnType->code);
+	}
+	if (routine.hasReturn != (tool.returnType != nullptr) || routine.types != expected) {
+		return "ルーチン " + tool.routine + " の登録されたシグネチャが " + std::string(kToolsFile) +
+		       " の記述と異なります";
+	}
+	return std::nullopt;
+}
+
 }
 
 const ArgType *findArgType(std::string_view name) {
@@ -463,8 +543,22 @@ const ArgType *findArgType(std::string_view name) {
 	return found == std::end(kArgTypes) ? nullptr : &*found;
 }
 
-bool pendingArgType(std::string_view name) {
-	return std::ranges::find(kPendingArgTypes, name) != std::end(kPendingArgTypes);
+std::span<const ArgType> argTypes() { return kArgTypes; }
+
+bool sameRoutineName(std::string_view a, std::string_view b) {
+	return std::ranges::equal(a, b, {}, asciiLower, asciiLower);
+}
+
+bool validRoutineName(std::string_view name) {
+	std::size_t separator = name.find('_');
+	if (separator == std::string_view::npos || separator == 0 || separator + 1 == name.size() ||
+	    !asciiLetter(name.front())) {
+		return false;
+	}
+	return std::all_of(name.begin(), name.begin() + static_cast<std::ptrdiff_t>(separator),
+	                   asciiAlnum) &&
+	       std::all_of(name.begin() + static_cast<std::ptrdiff_t>(separator) + 1, name.end(),
+	                   [](char c) { return asciiAlnum(c) || c == '_'; });
 }
 
 std::vector<ProviderSource> DirectoryCatalog::load() {
@@ -554,18 +648,19 @@ std::vector<ProviderListing> listProviders(ProviderCatalog &catalog) {
 		listings.push_back(readListing(source, drafts.back()));
 	}
 	// 同じルーチンを記述したツールが 2 つ以上あれば、いずれも掲載しない。CallPluginLibrary は名前
-	// のみで呼ぶので、どちらの記述が登録と一致するかを判別できない。
+	// のみで呼ぶので、どちらの記述が登録と一致するかを判別できない。名前は Vectorworks と同じく
+	// 大文字と小文字を区別せずに照合する。
 	std::map<std::string, int> routines;
 	for (const auto &list : drafts) {
 		for (const ToolDraft &draft : list) {
 			if (draft.error.empty()) {
-				++routines[draft.tool.routine];
+				++routines[routineKey(draft.tool.routine)];
 			}
 		}
 	}
 	for (std::size_t i = 0; i < listings.size(); ++i) {
 		for (ToolDraft &draft : drafts[i]) {
-			if (draft.error.empty() && routines[draft.tool.routine] > 1) {
+			if (draft.error.empty() && routines[routineKey(draft.tool.routine)] > 1) {
 				draft.error =
 				    "ルーチン " + draft.tool.routine + " を記述したツールが他にもあります";
 			}
@@ -666,6 +761,15 @@ Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &
 	if (tool.returnType) {
 		result.emplace();
 		result->type = tool.returnType;
+	}
+	std::vector<RegisteredRoutine> found = link.registered(tool.routine);
+	if (found.empty()) {
+		return internal("ルーチン " + tool.routine + " が登録されていません（" + tool.name +
+		                    " の提供者が読み込まれていません）",
+		                "provider_unavailable");
+	}
+	if (std::optional<std::string> mismatch = registrationMismatch(tool, found)) {
+		return internal(*mismatch, "provider_mismatch");
 	}
 	switch (link.call(tool.routine, values, result)) {
 	case CallOutcome::Called:

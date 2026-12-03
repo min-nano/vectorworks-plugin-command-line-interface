@@ -36,12 +36,15 @@ using VwCli::core::Providers;
 using VwCli::core::ProviderSource;
 using VwCli::core::ProviderState;
 using VwCli::core::ProviderTool;
+using VwCli::core::RegisteredRoutine;
+using VwCli::core::sameRoutineName;
 using VwCli::core::Server;
 using VwCli::core::Tool;
 using VwCli::core::ToolContext;
 using VwCli::core::ToolKind;
 using VwCli::core::ToolStatus;
 using VwCli::core::validProviderName;
+using VwCli::core::validRoutineName;
 using VwCli::core::validToolName;
 using VwCli::test::Caller;
 using VwCli::test::kNow;
@@ -61,16 +64,33 @@ public:
 	}
 };
 
-// FakeLink はルーチンを模倣する。routines に登録したルーチンのみを呼び出せ、関数が引数と戻り値を
-// 書き換える。
+// FakeLink はルーチンを模倣する。registrations は Vectorworks に登録されたシグネチャ（登録の順）、
+// routines は呼び出せるルーチンで、関数が引数と戻り値を書き換える。
 class FakeLink : public ProviderLink {
 public:
 	using Routine = CallOutcome (*)(std::vector<ArgValue> &, std::optional<ArgValue> &);
+	std::vector<std::pair<std::string, RegisteredRoutine>> registrations;
 	std::map<std::string, Routine> routines;
 	std::vector<std::string> calls;
 	// 最後の呼び出しの引数。
 	std::vector<ArgValue> lastArgs;
 	bool throws = false;
+
+	// add はルーチンを登録し、呼び出せるようにする。
+	void add(const std::string &name, Routine routine, bool hasReturn, std::vector<int> types) {
+		registrations.emplace_back(name, RegisteredRoutine{hasReturn, std::move(types)});
+		routines[name] = routine;
+	}
+
+	std::vector<RegisteredRoutine> registered(const std::string &routine) override {
+		std::vector<RegisteredRoutine> found;
+		for (const auto &[name, registration] : registrations) {
+			if (sameRoutineName(name, routine)) {
+				found.push_back(registration);
+			}
+		}
+		return found;
+	}
 
 	CallOutcome call(const std::string &routine, std::vector<ArgValue> &args,
 	                 std::optional<ArgValue> &result) override {
@@ -81,6 +101,14 @@ public:
 		auto found = routines.find(routine);
 		if (found == routines.end()) {
 			return CallOutcome::Absent;
+		}
+		// 出力の欄は 0 で受け取る（ProviderLink::call の規約）。
+		for (const ArgValue &arg : args) {
+			if (arg.type->direction == VwCli::core::ArgDirection::Out) {
+				CHECK(arg.integer == 0 && arg.real == 0 && !arg.boolean && arg.text.empty() &&
+				      arg.x == 0 && arg.y == 0 && arg.z == 0 && arg.red == 0 && arg.green == 0 &&
+				      arg.blue == 0);
+			}
 		}
 		CallOutcome outcome = found->second(args, result);
 		lastArgs = args;
@@ -145,8 +173,8 @@ const char *const kDemoTools = R"({"format":1,"tools":[
    "return":{"type":"kPointArgType"}},
   {"name":"plain","description":"既定の種類","routine":"Demo_Plain"},
   {"name":"later","description":"未知の種類","kind":"later","routine":"Demo_Later"},
-  {"name":"tint","description":"色","routine":"Demo_Tint",
-   "params":[{"name":"c","type":"kColorArgType"}]},
+  {"name":"tint","description":"色の出力（記述できない）","routine":"Demo_Tint",
+   "params":[{"name":"c","type":"kColorVarArgType"}]},
   {"name":"shapes","description":"型","kind":"app","routine":"Demo_Shapes",
    "params":[{"name":"small","type":"kIntegerArgType"},{"name":"flag","type":"kBooleanInOutArgType"},
              {"name":"where","type":"k3DPointArgType"},{"name":"dir","type":"kVectorVarArgType"},
@@ -158,12 +186,13 @@ ProviderSource demoSource() { return ProviderSource{"my-demo", kDemoTools, ""}; 
 
 FakeLink demoLink() {
 	FakeLink link;
-	link.routines["Demo_Import"] = demoImport;
-	link.routines["Demo_Look"] = demoLook;
-	link.routines["Demo_Shapes"] = demoShapes;
-	link.routines["Demo_Plain"] = [](std::vector<ArgValue> &, std::optional<ArgValue> &) {
-		return CallOutcome::Called;
-	};
+	// 型の値は SDK の EPluginLibraryArgType（戻り値は最後の欄）。
+	link.add("Demo_Import", demoImport, true, {18, 3, 4, 19, 16});
+	link.add("Demo_Look", demoLook, true, {9, 43, 9});
+	link.add("Demo_Shapes", demoShapes, true, {1, 42, 12, 15, 19, 5});
+	link.add("Demo_Plain",
+	         [](std::vector<ArgValue> &, std::optional<ArgValue> &) { return CallOutcome::Called; },
+	         false, {});
 	return link;
 }
 
@@ -197,7 +226,19 @@ TEST(InteropNames) {
 	CHECK(!validProviderName("My"));
 	CHECK(findArgType("kStringVarArgType") != nullptr);
 	CHECK(findArgType("kHandleArgType") == nullptr);
+	CHECK(findArgType("kColorVarArgType") == nullptr);
 	CHECK(findArgType("string") == nullptr);
+	CHECK_EQ(findArgType("kRGBColorRecVarArgType")->code, 35);
+	// ルーチンの名前は <接頭辞>_<名前>（ASCII の英数字と _。Python の識別子になる）。
+	for (const char *name : {"MinNanoStructure_ImportIfc", "a_b", "P1_x_2", "P__"}) {
+		CHECK(validRoutineName(name));
+	}
+	for (const char *name :
+	     {"", "Plain", "_P", "P_", "1P_x", "P-x_y", "P_x.y", "P_x y", "P_日本"}) {
+		CHECK(!validRoutineName(name));
+	}
+	CHECK(sameRoutineName("Demo_Import", "demo_IMPORT"));
+	CHECK(!sameRoutineName("Demo_Import", "Demo_Import2"));
 }
 
 TEST(InteropPluginsDir) {
@@ -244,7 +285,7 @@ TEST(InteropListsTools) {
 	        R"("at":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},)"
 	        R"("required":["x","y"],"additionalProperties":false},)"
 	        R"("turn":{"type":"number"}},"additionalProperties":false,"required":["at","turn"]})"));
-	// 未知の種類と、まだ扱えない型のツールは掲載せず、理由を示す。
+	// 未知の種類と、記述できない型のツールは掲載せず、理由を示す。
 	REQUIRE(listing.skipped.size() == 2);
 	CHECK_EQ(listing.skipped[0].name, std::string("my-demo.later"));
 	CHECK_EQ(listing.skipped[1].name, std::string("my-demo.tint"));
@@ -269,28 +310,33 @@ TEST(InteropRejectsInvalidFiles) {
 
 TEST(InteropSkipsInvalidTools) {
 	const char *const tools[] = {
-	    R"({"description":"","routine":"R"})",
-	    R"({"name":"A","description":"","routine":"R"})",
-	    R"({"name":"a","routine":"R"})",
+	    R"({"description":"","routine":"P_R"})",
+	    R"({"name":"A","description":"","routine":"P_R"})",
+	    R"({"name":"a","routine":"P_R"})",
 	    R"({"name":"a","description":""})",
 	    R"({"name":"a","description":"","routine":""})",
-	    R"({"name":"a","description":"","routine":"R","kind":1})",
-	    R"({"name":"a","description":"","routine":"R","params":{}})",
-	    R"({"name":"a","description":"","routine":"R","params":[1]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kHandleArgType"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"type":"kLongArgType"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kLongArgType"},{"name":"x","type":"kLongArgType"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kLongVarArgType","default":1}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kLongArgType","default":"1"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kLongVarArgType","role":"status"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kStringArgType","role":"status"}]})",
-	    R"({"name":"a","description":"","routine":"R","params":[{"name":"x","type":"kStringVarArgType","role":"other"}]})",
-	    R"({"name":"a","description":"","routine":"R","return":{"type":"kLongVarArgType"}})",
-	    R"({"name":"a","description":"","routine":"R","return":{"type":"kColorArgType"}})",
-	    R"({"name":"a","description":"","routine":"R","return":{"type":"kLongArgType","role":"status"}})",
-	    (R"({"name":"a","description":"","routine":"R","return":{"type":"kStringArgType","role":"status"},)"
+	    R"({"name":"a","description":"","routine":"P_R","kind":1})",
+	    R"({"name":"a","description":"","routine":"P_R","params":{}})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[1]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kHandleArgType"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"type":"kLongArgType"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kLongArgType"},{"name":"x","type":"kLongArgType"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kLongVarArgType","default":1}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kLongArgType","default":"1"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kLongVarArgType","role":"status"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kStringArgType","role":"status"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kStringVarArgType","role":"other"}]})",
+	    R"({"name":"a","description":"","routine":"P_R","return":{"type":"kLongVarArgType"}})",
+	    R"({"name":"a","description":"","routine":"P_R","return":{"type":"kRGBColorRecVarArgType"}})",
+	    R"({"name":"a","description":"","routine":"P_R","params":[{"name":"x","type":"kColorVarArgType"}]})",
+	    R"({"name":"a","description":"","routine":"R"})",
+	    R"({"name":"a","description":"","routine":"P.R"})",
+	    R"({"name":"a","description":"","routine":"P-x_R"})",
+	    R"({"name":"a","description":"","routine":1})",
+	    R"({"name":"a","description":"","routine":"P_R","return":{"type":"kLongArgType","role":"status"}})",
+	    (R"({"name":"a","description":"","routine":"P_R","return":{"type":"kStringArgType","role":"status"},)"
 		 R"("params":[{"name":"x","type":"kStringVarArgType","role":"status"}]})"),
-	    (R"({"name":"a","description":"","routine":"R","params":[)"
+	    (R"({"name":"a","description":"","routine":"P_R","params":[)"
 		 R"({"name":"a1","type":"kLongArgType"},{"name":"a2","type":"kLongArgType"},{"name":"a3","type":"kLongArgType"},)"
 		 R"({"name":"a4","type":"kLongArgType"},{"name":"a5","type":"kLongArgType"},{"name":"a6","type":"kLongArgType"},)"
 		 R"({"name":"a7","type":"kLongArgType"},{"name":"a8","type":"kLongArgType"},{"name":"a9","type":"kLongArgType"},)"
@@ -310,16 +356,17 @@ TEST(InteropSkipsInvalidTools) {
 
 TEST(InteropSkipsDuplicates) {
 	FakeCatalog catalog;
-	// 同じ名前のツールは 2 つ目を掲載しない。同じルーチンを記述したツールは、提供者を跨いでも
-	// いずれも掲載しない。
+	// 同じ名前のツールは 2 つ目を掲載しない。同じルーチン（大文字と小文字を区別しない）を記述した
+	// ツールは、提供者を跨いでも いずれも掲載しない。
 	catalog.sources = {
 	    ProviderSource{"a",
-		               R"({"format":1,"tools":[{"name":"x","description":"","routine":"R1"},)"
-		               R"({"name":"x","description":"","routine":"R2"},)"
-		               R"({"name":"y","description":"","routine":"Shared"}]})",
+		               R"({"format":1,"tools":[{"name":"x","description":"","routine":"A_R1"},)"
+		               R"({"name":"x","description":"","routine":"A_R2"},)"
+		               R"({"name":"y","description":"","routine":"P_Shared"}]})",
 		               ""},
 	    ProviderSource{
-	        "b", R"({"format":1,"tools":[{"name":"z","description":"","routine":"Shared"}]})", ""}};
+	        "b", R"({"format":1,"tools":[{"name":"z","description":"","routine":"p_SHARED"}]})",
+	        ""}};
 	std::vector<ProviderListing> listings = listProviders(catalog);
 	REQUIRE(listings.size() == 2);
 	REQUIRE(listings[0].tools.size() == 1);
@@ -391,13 +438,16 @@ TEST(InteropReadsStatusFromTheReturnValue) {
 	    ""}};
 	std::vector<ProviderListing> listings = listProviders(catalog);
 	FakeLink link;
-	link.routines["P_Check"] = [](std::vector<ArgValue> &args, std::optional<ArgValue> &result) {
-		if (result) {
-			result->text = args.at(0).boolean ? R"({"ok":false,"code":"internal","error":"だめ"})"
-			                                  : R"({"ok":true})";
-		}
-		return CallOutcome::Called;
-	};
+	link.add("P_Check",
+	         [](std::vector<ArgValue> &args, std::optional<ArgValue> &result) {
+		         if (result) {
+			         result->text = args.at(0).boolean
+					                    ? R"({"ok":false,"code":"internal","error":"だめ"})"
+					                    : R"({"ok":true})";
+		         }
+		         return CallOutcome::Called;
+	         },
+	         true, {16, 18});
 	// 成否を返す戻り値は結果に含めない。
 	ToolStatus status;
 	Json result =
@@ -409,6 +459,49 @@ TEST(InteropReadsStatusFromTheReturnValue) {
 	CHECK(status.code == ErrorCode::Internal);
 	CHECK_EQ(status.message, std::string("だめ"));
 	CHECK(status.detail.isNull());
+}
+
+TEST(InteropPassesColors) {
+	FakeCatalog catalog;
+	catalog.sources = {
+	    ProviderSource{"p",
+		               R"({"format":1,"tools":[{"name":"tint","description":"","routine":"P_Tint",)"
+		               R"("params":[{"name":"index","type":"kColorArgType"},)"
+		               R"({"name":"rgb","type":"kRGBColorRecArgType"},)"
+		               R"({"name":"mixed","type":"kRGBColorRecVarArgType"}],)"
+		               R"("return":{"type":"kColorArgType"}}]})",
+		               ""}};
+	std::vector<ProviderListing> listings = listProviders(catalog);
+	const ProviderTool &tint = mustFind(listings, "p.tint");
+	CHECK_EQ(tint.inputSchema.find("properties")->find("rgb")->find("required")->items().size(),
+	         std::size_t{3});
+	FakeLink link;
+	link.add("P_Tint",
+	         [](std::vector<ArgValue> &args, std::optional<ArgValue> &result) {
+		         args.at(2).red = args.at(1).red + 1;
+		         args.at(2).green = args.at(1).green + 1;
+		         args.at(2).blue = args.at(1).blue + 1;
+		         if (result) {
+			         result->integer = args.at(0).integer + 1;
+		         }
+		         return CallOutcome::Called;
+	         },
+	         true, {27, 34, 35, 27});
+	ToolStatus status;
+	Json result = callProviderTool(
+	    link, tint, must(R"({"index":5,"rgb":{"red":65535,"green":32768,"blue":0}})"), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, must(R"({"return":6,"out":{"mixed":{"red":65536,"green":32769,"blue":1}}})"));
+	for (const char *args : {R"({"index":32768,"rgb":{"red":0,"green":0,"blue":0}})",
+	                         R"({"index":1,"rgb":{"red":0,"green":0}})",
+	                         R"({"index":1,"rgb":{"red":0,"green":0,"blue":0,"alpha":0}})",
+	                         R"({"index":1,"rgb":{"red":0.5,"green":0,"blue":0}})",
+	                         R"({"index":1,"rgb":{"red":2147483648,"green":0,"blue":0}})",
+	                         R"({"index":1,"rgb":[0,0,0]})"}) {
+		status = {};
+		callProviderTool(link, tint, must(args), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+	}
 }
 
 TEST(InteropRejectsArguments) {
@@ -464,14 +557,49 @@ TEST(InteropReportsBrokenCalls) {
 	std::vector<ProviderListing> listings = listProviders(catalog);
 	const ProviderTool &import = mustFind(listings, "my-demo.import_ifc");
 
+	// 登録されていない。
 	FakeLink absent;
 	ToolStatus status;
 	callProviderTool(absent, import, must(R"({"ifc":"a"})"), status);
 	CHECK(status.code == ErrorCode::Internal);
 	CHECK_EQ(reasonOf(status), std::string("provider_unavailable"));
+	CHECK(absent.calls.empty());
+
+	// 登録されているが、呼び出せない（CallPluginLibrary が false）。
+	FakeLink unreachable;
+	unreachable.registrations.emplace_back("Demo_Import",
+	                                       RegisteredRoutine{true, {18, 3, 4, 19, 16}});
+	status = {};
+	callProviderTool(unreachable, import, must(R"({"ifc":"a"})"), status);
+	CHECK_EQ(reasonOf(status), std::string("provider_unavailable"));
+	CHECK_EQ(unreachable.calls.size(), std::size_t{1});
+
+	// 登録されたシグネチャが記述と異なる・同じ名前が他にも登録されている場合は呼ばない。
+	const RegisteredRoutine mismatches[] = {{false, {18, 3, 4, 19, 16}},
+	                                        {true, {18, 3, 4, 19}},
+	                                        {true, {18, 5, 4, 19, 16}},
+	                                        {true, {18, 3, 4, 19, 18}},
+	                                        {true, {}},
+	                                        {false, {18, 3, 4, 19}}};
+	for (const RegisteredRoutine &registration : mismatches) {
+		FakeLink link;
+		link.registrations.emplace_back("Demo_Import", registration);
+		link.routines["Demo_Import"] = demoImport;
+		status = {};
+		callProviderTool(link, import, must(R"({"ifc":"a"})"), status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(reasonOf(status), std::string("provider_mismatch"));
+		CHECK(link.calls.empty());
+	}
+	FakeLink twice = demoLink();
+	twice.registrations.emplace_back("DEMO_IMPORT", RegisteredRoutine{true, {18, 3, 4, 19, 16}});
+	status = {};
+	callProviderTool(twice, import, must(R"({"ifc":"a"})"), status);
+	CHECK_EQ(reasonOf(status), std::string("provider_mismatch"));
+	CHECK(twice.calls.empty());
 
 	FakeLink wrong;
-	wrong.routines["Demo_Import"] = wrongType;
+	wrong.add("Demo_Import", wrongType, true, {18, 3, 4, 19, 16});
 	status = {};
 	callProviderTool(wrong, import, must(R"({"ifc":"a"})"), status);
 	CHECK_EQ(reasonOf(status), std::string("provider_invalid_response"));
@@ -495,7 +623,7 @@ TEST(InteropReportsBrokenCalls) {
 		         return CallOutcome::Called;
 	         }}) {
 		FakeLink link;
-		link.routines["Demo_Import"] = routine;
+		link.add("Demo_Import", routine, true, {18, 3, 4, 19, 16});
 		status = {};
 		callProviderTool(link, import, must(R"({"ifc":"a"})"), status);
 		CHECK(status.code == ErrorCode::Internal);

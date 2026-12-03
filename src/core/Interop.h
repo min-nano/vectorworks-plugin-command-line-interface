@@ -7,8 +7,9 @@
 // の定数名）を記述する。このプラグインは <Plug-Ins> の各フォルダの cli-tools.json
 // を要求のたびに読み、ツールの一覧に <提供者>.<名前> で
 // 掲載する（提供者の名前はフォルダの名前）。呼び出しでは JSON の引数を記述の並びに従って位置引数に
-// 並べ、ISDK::CallPluginLibrary で呼ぶ。CallPluginLibrary は ProviderLink で、フォルダの読み取りは
-// ProviderCatalog で受け取るため、無 SDK のテストができる。
+// 並べ、Vectorworks に登録されたシグネチャが記述と一致することを確かめてから
+// ISDK::CallPluginLibrary で呼ぶ。登録の読み取りと CallPluginLibrary は ProviderLink で、フォルダの
+// 読み取りは ProviderCatalog で受け取るため、無 SDK のテストができる。
 
 #include "core/Json.h"
 #include "core/Serve.h"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +55,8 @@ enum class ArgShape {
 	Point2,
 	// {"x","y","z"}
 	Point3,
+	// {"red","green","blue"}（各成分は 32 ビットの整数。kRGBColorRec…の colorVar）
+	Rgb,
 };
 
 // ArgDirection は引数の向き（SDK の型の名前の Var・InOut）。
@@ -68,6 +72,10 @@ enum class ArgDirection {
 // ArgType は cli-tools.json に記述できる型（SDK の定数名。docs/plugin/interop.md「型」）。
 struct ArgType {
 	std::string_view name;
+	// SDK の EPluginLibraryArgType の値（MiniCadCallBacks.h）。登録されたシグネチャとの照合に使う。
+	// SDK を含まないので値を写して持ち、ProviderLink の実装が SDK の定数と一致することを
+	// コンパイル時に確かめる。
+	int code;
 	ArgShape shape;
 	ArgDirection direction;
 };
@@ -75,9 +83,8 @@ struct ArgType {
 // findArgType は SDK の定数名から型を返す。記述できない名前なら空。
 const ArgType *findArgType(std::string_view name);
 
-// pendingArgType は、扱う予定だが JSON での表し方が未決定の型（色。SDK リファレンス #335 の後に
-// 決める）か。この型を含むツールは、理由を示して掲載しない。
-bool pendingArgType(std::string_view name);
+// argTypes は記述できる型の全て（ProviderLink の実装が SDK の定数と照合するため）。
+std::span<const ArgType> argTypes();
 
 // ArgValue は位置引数・戻り値 1 つの値。type の shape に応じた欄のみを使用する。
 struct ArgValue {
@@ -89,6 +96,9 @@ struct ArgValue {
 	double x = 0;
 	double y = 0;
 	double z = 0;
+	std::int32_t red = 0;
+	std::int32_t green = 0;
+	std::int32_t blue = 0;
 };
 
 // CallOutcome は ProviderLink::call の結末。
@@ -101,16 +111,35 @@ enum class CallOutcome {
 	WrongType,
 };
 
-// ProviderLink はプラグインライブラリルーチンの呼び出し口。SDK の CallPluginLibrary で実装する。
+// RegisteredRoutine は Vectorworks に登録されたルーチン 1 つのシグネチャ（IExtensionVSFunctions の
+// GetFunctionHasReturnValue・GetFunctionParamType）。
+struct RegisteredRoutine {
+	bool hasReturn = false;
+	// fParams の型（EPluginLibraryArgType の値）の並び。戻り値があれば最後の欄が戻り値の型
+	// （Findings「Plug-in Interop」の【罠】）。
+	std::vector<int> types;
+};
+
+// ProviderLink はプラグインライブラリルーチンの登録の読み取りと呼び出しの口。SDK で実装する。
 class ProviderLink {
 public:
 	virtual ~ProviderLink() = default;
 
-	// call はルーチン routine を呼ぶ。args は位置引数の並びで、入力と入出力には値を設定済み。
-	// 呼んだ後、出力と入出力の値と、戻り値（result に型が設定されていれば）を書き戻す。
+	// registered は、名前が routine と一致する（sameRoutineName）登録されたルーチンを、
+	// Vectorworks が登録した順（CallPluginLibrary は先のものを呼ぶ）に全て返す。
+	virtual std::vector<RegisteredRoutine> registered(const std::string &routine) = 0;
+
+	// call はルーチン routine を呼ぶ。args は位置引数の並びで、入力と入出力には値を設定済み、
+	// 出力は値が 0（文字列は空）。出力の欄も値を書き込んでから渡す（Vectorworks も SDK も出力の
+	// 欄を初期化しない）。呼んだ後、出力と入出力の値と、戻り値（result に型が設定されていれば）を
+	// 書き戻す。
 	virtual CallOutcome call(const std::string &routine, std::vector<ArgValue> &args,
 	                         std::optional<ArgValue> &result) = 0;
 };
+
+// sameRoutineName はルーチンの名前が同じか（Vectorworks
+// の照合と同じく、大文字と小文字を区別しない。 名前は validRoutineName により ASCII のみ）。
+bool sameRoutineName(std::string_view a, std::string_view b);
 
 // ProviderSource は 1 つの提供者の記述（フォルダの名前と cli-tools.json の内容）。
 struct ProviderSource {
@@ -149,6 +178,11 @@ bool validToolName(std::string_view name);
 
 // validProviderName は提供者の名前（ツールの名前の 1 段）の綴り（[a-z0-9_-]+）を満たすか。
 bool validProviderName(std::string_view name);
+
+// validRoutineName はルーチンの名前の綴り（<接頭辞>_<名前>。[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+）を
+// 満たすか。Universal で登録したルーチンは Python の vs の属性になり、識別子でない名前は全ての
+// Python のスクリプトを失敗させる（Findings「Plug-in Interop」「名前と scope の決め方」）。
+bool validRoutineName(std::string_view name);
 
 // ProviderParam は記述の引数 1 つ。
 struct ProviderParam {
@@ -200,8 +234,9 @@ struct ProviderListing {
 	std::vector<SkippedTool> skipped;
 };
 
-// listProviders は提供者の記述を読み、掲載するツールを決める。同じルーチンの名前を記述した
-// ツールが 2 つ以上あれば、いずれも掲載しない（どちらが呼ばれるかが分からないため）。
+// listProviders は提供者の記述を読み、掲載するツールを決める。同じルーチンの名前（大文字と小文字を
+// 区別しない）を記述したツールが 2 つ以上あれば、いずれも掲載しない（どちらが呼ばれるかが分からない
+// ため）。
 std::vector<ProviderListing> listProviders(ProviderCatalog &catalog);
 
 // providerToolsJson は @tools に含める 1 行（name・description・inputSchema・kind）。
@@ -216,9 +251,10 @@ const ProviderTool *findProviderTool(const std::vector<ProviderListing> &listing
 
 // callProviderTool は提供者のツールを引数 args で実行する。結果と失敗は ToolFn と同じ規約で
 // 返す（失敗は status に書き込む）。引数の誤りは invalid_args。提供者が成否の出力で返した失敗は、
-// その code・error・detail をそのまま返す。呼び出せない・型が記述と異なる・成否の出力が規約に
-// 適合しない場合は internal で、detail の reason は provider_unavailable・
-// provider_invalid_response。
+// その code・error・detail をそのまま返す。ルーチンが登録されていない・呼び出せない場合、
+// 登録されたシグネチャが記述と一致しない（同じ名前が他にも登録されている場合を含む）場合、
+// 出力の型が記述と異なる・成否の出力が規約に適合しない場合は internal で、detail の reason は
+// provider_unavailable・provider_mismatch・provider_invalid_response。
 Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &args,
                       ToolStatus &status);
 
