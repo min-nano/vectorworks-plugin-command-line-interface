@@ -301,6 +301,8 @@ type release struct {
 	sha string
 	// latest としても配信する
 	latest bool
+	// マニフェストの live（nil なら記述しない）
+	live *registry.Live
 }
 
 // runs はフックの記録のファイル。
@@ -369,12 +371,14 @@ func (h *harness) publish(r release) string {
 		hooks = *r.hooks
 	}
 	zipPath := "/" + r.name + "/" + r.tag + "/" + r.name + "-" + testTarget + ".zip"
+	target := map[string]any{"asset": h.url(zipPath), "sha256": sha, "hooks": hooks}
+	if r.live != nil {
+		target["live"] = r.live
+	}
 	manifest, err := json.Marshal(map[string]any{
 		"manifest_version": 1,
 		"tag":              r.tag,
-		"targets": map[string]any{
-			testTarget: map[string]any{"asset": h.url(zipPath), "sha256": sha, "hooks": hooks},
-		},
+		"targets":          map[string]any{testTarget: target},
 	})
 	if err != nil {
 		h.t.Fatal(err)

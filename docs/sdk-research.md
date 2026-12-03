@@ -98,6 +98,21 @@ SDK リファレンスの `Findings/` に記載がありません。`vw2026 inst
 真になることが判明しました（[Findings「Layers and Stories」の「参照で入ってきたレイヤ」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Layers%20and%20Stories.md#参照で入ってきたレイヤ参照の方法で-2-通りの姿になる見分けは-isobjectfromreferencedfilelayer)）。
 使用方法は[ツール「`layers`」](plugin/tools.md#layers)にあります。
 
+## 9. 殻と本体の入れ替え（mac は判明。Windows と展開した本体の署名は待機中）
+
+`vw2026 install --live`（[インストール「動作中の差し替え」](plugin/install-and-update.md#動作中の差し替え--live)）のため。
+[Findings「Plug-in Modules」の「本体を外部モジュールへ出せば、再起動なしで入れ替えられる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#本体を外部モジュールへ出せば再起動なしで入れ替えられる)に
+まとめられています（mac で実測）。`vw2026` は殻と本体を読み込まず、提供側が宣言したパスの名前を変更するのみなので、
+本リポジトリが依存するのは次の 2 点です。
+
+- 殻が自ら読み込む本体は、Vectorworks を再起動せずに入れ替えられる（mac は判明。Windows の `LoadLibraryEx` / `FreeLibrary` は
+  [SDK リファレンス #342](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/342) で待機している）。
+- プラグインのフォルダの中の、モジュール以外のファイル・フォルダは、Vectorworks の動作中も名前を変更できる（[6](#6-プラグインのフォルダ内のモジュール以外のファイルとモジュールの読み込み元判明)。
+  殻が本体を開いたままにしないことは提供側の要件）。
+
+mac で、署名し直さずに展開した本体を読み込めるか（`vw2026` は署名し直さない）も #342 で待機しています。待機は本リポジトリの
+[#163](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/163) で追跡します。
+
 ## 調査しないと決定した事項
 
 利用者の判断で、SDK リファレンスで調査しないと決定した事項です（`CLAUDE.md` の 7 の例外）。

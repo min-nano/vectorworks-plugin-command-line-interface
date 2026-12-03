@@ -131,6 +131,9 @@ func (o *Options) finishInstall(p places, name, tag string, moved *movedCLI, had
 	}
 	_ = removeStaging(p)
 	_ = removeFile(p.marker)
+	// 動作中の差し替えが外した前の版の残存物（記録に live_pending の無い版をインストールしたため不要。
+	// 遵守事項 9）。
+	_ = removeAll(p.liveOld)
 	// この回が退避した CLI を前の版へ戻した場合（戻せなかった場合は、手作業で戻す場所として
 	// 通知している。undoHook の keep と同様）は、退避した CLI を削除しない。次の
 	// install・uninstall が削除する。退避していなければ、前の回までの残存物の削除を試みる。

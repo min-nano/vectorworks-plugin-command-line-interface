@@ -149,6 +149,8 @@ type places struct {
 	old      string
 	oldDir   string
 	marker   string
+	// 動作中の差し替えで外したもの（<Work>/old/<name>.live/）
+	liveOld string
 }
 
 func (o *Options) places(name string) (places, error) {
@@ -184,6 +186,7 @@ func (o *Options) places(name string) (places, error) {
 		old:      old,
 		oldDir:   filepath.Join(old, name),
 		marker:   filepath.Join(old, name+".uninstalling"),
+		liveOld:  filepath.Join(old, name+".live"),
 	}, nil
 }
 

@@ -247,6 +247,86 @@ type Asset struct {
 	URL    string
 	SHA256 string
 	Hooks  Hooks
+	// Vectorworks の動作中に差し替えられる部分（install --live）。宣言しなければ nil
+	Live *Live
+}
+
+// Live は、殻と本体に分割されたプラグインが、Vectorworks の動作中に差し替えられる部分の宣言
+// （docs/registry.md「動作中の差し替え（live）」）。記録にも同じ形で複製する。
+type Live struct {
+	// 殻の ID。同じ値の版どうしでは、Paths の外が互換であることを提供側が保証する
+	Shell string `json:"shell"`
+	// 差し替えるファイル・フォルダ（プラグインのフォルダからの相対パス）。載せる順に並べる
+	Paths []string `json:"paths"`
+}
+
+// livePart は live.paths の各段に使用できる文字（Windows でも綴りが変わらないもの）。
+var livePart = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// Check は live の記法を検証する。殻の ID はタグと同じ文字に限る（記録と文言にそのまま記述する）。
+// パスは、プラグインのフォルダの中の相対パスで、各段を livePart の文字に限り、. と .. と末尾が . の段
+// （Windows が末尾の . を除去する）を拒否する。同じパスと、一方が他方の中にあるパスは、大文字と小文字を
+// 区別せずに拒否する（mac と Windows はいずれも区別しないため）。
+func (l *Live) Check() error {
+	if !ValidTag(l.Shell) {
+		return fmt.Errorf("live.shell %q is invalid (use A-Z, a-z, 0-9, ., _ and -, starting with a letter or a digit)", l.Shell)
+	}
+	if len(l.Paths) == 0 {
+		return errors.New("live.paths is empty")
+	}
+	for i, p := range l.Paths {
+		if err := CheckInside(p); err != nil {
+			return fmt.Errorf("live.paths[%d]: %w", i, err)
+		}
+		for _, part := range strings.Split(p, "/") {
+			if !livePart.MatchString(part) || part == "." || strings.HasSuffix(part, ".") {
+				return fmt.Errorf("live.paths[%d]: %q has an invalid part %q (use A-Z, a-z, 0-9, ., _ and -; "+
+					"a part must not be . or end with .)", i, p, part)
+			}
+		}
+		for j := range i {
+			if PathWithin(p, l.Paths[j]) || PathWithin(l.Paths[j], p) {
+				return fmt.Errorf("live.paths has %q and %q, one in the other", l.Paths[j], p)
+			}
+		}
+	}
+	return nil
+}
+
+// SamePaths は、live の paths が集合として同一か（順は問わない。文字列が完全に一致するもの）。
+func (l *Live) SamePaths(other *Live) bool {
+	a, b := slices.Clone(l.Paths), slices.Clone(other.Paths)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// PathWithin は、/ で区切った相対パス p が、dir と同じか、その中か（大文字と小文字を区別しない）。
+func PathWithin(p, dir string) bool {
+	p, dir = strings.ToLower(p), strings.ToLower(dir)
+	return p == dir || strings.HasPrefix(p, dir+"/")
+}
+
+// CheckWith は、Check に加えて、フックのスクリプトが live.paths の外にあることを検証する（フックは
+// 殻の側に属し、動作中の差し替えでは変わらないため）。マニフェストと記録の両方がこれで検証する。
+// hooks の記法は検証済みであること。
+func (l *Live) CheckWith(hooks Hooks) error {
+	if err := l.Check(); err != nil {
+		return err
+	}
+	for _, argv := range [][]string{hooks.Install, hooks.Uninstall} {
+		if argv == nil {
+			continue
+		}
+		// 記法は Hooks.Check が検証済み。
+		script, _ := Script(argv)
+		for _, p := range l.Paths {
+			if PathWithin(script, p) {
+				return fmt.Errorf("the hook %q is in live.paths (%q); a hook belongs to the shell", script, p)
+			}
+		}
+	}
+	return nil
 }
 
 // Hooks は install と uninstall のフック。いずれも省略できる（nil）。
@@ -265,6 +345,7 @@ func ParseManifest(data []byte, remote bool) (*Manifest, error) {
 			Asset  string `json:"asset"`
 			SHA256 string `json:"sha256"`
 			Hooks  Hooks  `json:"hooks"`
+			Live   *Live  `json:"live"`
 		} `json:"targets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -291,7 +372,12 @@ func ParseManifest(data []byte, remote bool) (*Manifest, error) {
 		if err := asset.Hooks.Check(); err != nil {
 			return nil, fmt.Errorf("%s: %w", target, err)
 		}
-		manifest.Targets[target] = Asset{URL: asset.Asset, SHA256: asset.SHA256, Hooks: asset.Hooks}
+		if asset.Live != nil {
+			if err := asset.Live.CheckWith(asset.Hooks); err != nil {
+				return nil, fmt.Errorf("%s: %w", target, err)
+			}
+		}
+		manifest.Targets[target] = Asset{URL: asset.Asset, SHA256: asset.SHA256, Hooks: asset.Hooks, Live: asset.Live}
 	}
 	return manifest, nil
 }
