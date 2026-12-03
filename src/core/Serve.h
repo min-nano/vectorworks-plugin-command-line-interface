@@ -74,7 +74,7 @@ class ProviderLink;
 // （<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口、link はルーチンの呼び出し口（SDK の
 // CallPluginLibrary）。catalog が無ければ他のプラグインのツールを扱わない（@tools の結果に
 // providers を含めない）。link が無ければ掲載のみを行い、呼び出しは internal（reason は
-// provider_unavailable）で失敗する（SDK に依存する部分を実装するまで）。
+// provider_unavailable）で失敗する（プラグインは常に渡す。無 SDK のテストのため）。
 struct Providers {
 	ProviderCatalog *catalog = nullptr;
 	ProviderLink *link = nullptr;

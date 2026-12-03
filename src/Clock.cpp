@@ -6,6 +6,7 @@
 #include "core/Interop.h"
 #include "core/Lifecycle.h"
 #include "core/Serve.h"
+#include "tools/Providers.h"
 #include "tools/ToolTable.h"
 
 #include <chrono>
@@ -73,8 +74,8 @@ void tick() {
 		// 周期処理で再試行する（通知も登録しない。受付処理を行わなければ quit も呼び出されない）。
 		static std::optional<core::Server> server;
 		// 他のプラグインの記述（<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口
-		// （docs/plugin/interop.md）。<Plug-Ins> はスプールの場所から導出する。登録の読み取りと
-		// ルーチンの呼び出しの口（ProviderLink）はまだ実装していないので、渡さない（掲載のみ）。
+		// （docs/plugin/interop.md）。<Plug-Ins> はスプールの場所から導出する。ルーチンの登録の
+		// 読み取りと呼び出しは tools::providerLink（状態を持たない）。
 		static std::optional<core::DirectoryCatalog> catalog;
 		if (!server) {
 			std::optional<std::string> dir = core::defaultSpoolDir();
@@ -88,7 +89,7 @@ void tick() {
 		}
 		gLifecycle.registerNotification(*server, &registerNotify);
 		core::tick(*server, tools::table(), nowNanos(), gLifecycle, &requestQuit,
-		           core::Providers{catalog ? &*catalog : nullptr, nullptr});
+		           core::Providers{catalog ? &*catalog : nullptr, &tools::providerLink()});
 	} catch (...) {
 		// 次の周期処理で再試行する。
 		return;

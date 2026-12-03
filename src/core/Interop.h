@@ -17,7 +17,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,19 +71,60 @@ enum class ArgDirection {
 // ArgType は cli-tools.json に記述できる型（SDK の定数名。docs/plugin/interop.md「型」）。
 struct ArgType {
 	std::string_view name;
-	// SDK の EPluginLibraryArgType の値（MiniCadCallBacks.h）。登録されたシグネチャとの照合に使う。
-	// SDK を含まないので値を写して持ち、ProviderLink の実装が SDK の定数と一致することを
-	// コンパイル時に確かめる。
+	// SDK の EPluginLibraryArgType の値（MiniCadCallBacks.h）。登録されたシグネチャとの照合と、
+	// CallPluginLibrary の引数テーブルの argType に使う（下記 kArgTypes）。
 	int code;
 	ArgShape shape;
 	ArgDirection direction;
 };
 
+// kArgTypes は cli-tools.json に記述できる SDK の定数名と値（MiniCadCallBacks.h の
+// EPluginLibraryArgType）。ハンドル・ポインタ・関数参照・様式は JSON から安全に作れないので
+// 記述できない。kColorVarArgType は値の置き場所が SDK の中で定まらない（intValue か colorVar
+// か）ので 記述できない（docs/plugin/interop.md「型」。Findings「Plug-in
+// Interop」「型ごとの受け渡し」）。値は SDK を含まないので写して持ち、ProviderLink の実装
+// （src/tools/Providers.cpp）が SDK の定数と一致することをコンパイル時に確かめる。
+inline constexpr ArgType kArgTypes[] = {
+    {"kIntegerArgType", 1, ArgShape::Integer16, ArgDirection::In},
+    {"kIntegerVarArgType", 2, ArgShape::Integer16, ArgDirection::Out},
+    {"kIntegerInOutArgType", 40, ArgShape::Integer16, ArgDirection::InOut},
+    {"kLongArgType", 3, ArgShape::Integer32, ArgDirection::In},
+    {"kLongVarArgType", 4, ArgShape::Integer32, ArgDirection::Out},
+    {"kLongInOutArgType", 41, ArgShape::Integer32, ArgDirection::InOut},
+    {"kRealArgType", 5, ArgShape::Real, ArgDirection::In},
+    {"kRealVarArgType", 6, ArgShape::Real, ArgDirection::Out},
+    {"kRealInOutArgType", 43, ArgShape::Real, ArgDirection::InOut},
+    {"kAngleArgType", 7, ArgShape::Real, ArgDirection::In},
+    {"kDistanceArgType", 8, ArgShape::Real, ArgDirection::In},
+    {"kBooleanArgType", 16, ArgShape::Boolean, ArgDirection::In},
+    {"kBooleanVarArgType", 17, ArgShape::Boolean, ArgDirection::Out},
+    {"kBooleanInOutArgType", 42, ArgShape::Boolean, ArgDirection::InOut},
+    {"kStringArgType", 18, ArgShape::String, ArgDirection::In},
+    {"kStringVarArgType", 19, ArgShape::String, ArgDirection::Out},
+    {"kStringInOutArgType", 45, ArgShape::String, ArgDirection::InOut},
+    {"kCharDynarrayArgType", 22, ArgShape::String, ArgDirection::In},
+    {"kCharDynarrayVarArgType", 23, ArgShape::String, ArgDirection::Out},
+    {"kCharDynarrayInOutArgType", 46, ArgShape::String, ArgDirection::InOut},
+    {"kPointArgType", 9, ArgShape::Point2, ArgDirection::In},
+    {"kGlobalPointArgType", 10, ArgShape::Point2, ArgDirection::In},
+    {"kGlobalPointVarArgType", 11, ArgShape::Point2, ArgDirection::Out},
+    {"kGlobalPointInOutArgType", 47, ArgShape::Point2, ArgDirection::InOut},
+    {"kPointRecArgType", 30, ArgShape::Point2, ArgDirection::In},
+    {"kPointRecVarArgType", 31, ArgShape::Point2, ArgDirection::Out},
+    {"k3DPointArgType", 12, ArgShape::Point3, ArgDirection::In},
+    {"k3DPointVarArgType", 13, ArgShape::Point3, ArgDirection::Out},
+    {"kVectorArgType", 14, ArgShape::Point3, ArgDirection::In},
+    {"kVectorVarArgType", 15, ArgShape::Point3, ArgDirection::Out},
+    {"kVectorInOutArgType", 48, ArgShape::Point3, ArgDirection::InOut},
+    {"kPoint3DRecArgType", 32, ArgShape::Point3, ArgDirection::In},
+    {"kPoint3DRecVarArgType", 33, ArgShape::Point3, ArgDirection::Out},
+    {"kColorArgType", 27, ArgShape::Integer16, ArgDirection::In},
+    {"kRGBColorRecArgType", 34, ArgShape::Rgb, ArgDirection::In},
+    {"kRGBColorRecVarArgType", 35, ArgShape::Rgb, ArgDirection::Out},
+};
+
 // findArgType は SDK の定数名から型を返す。記述できない名前なら空。
 const ArgType *findArgType(std::string_view name);
-
-// argTypes は記述できる型の全て（ProviderLink の実装が SDK の定数と照合するため）。
-std::span<const ArgType> argTypes();
 
 // ArgValue は位置引数・戻り値 1 つの値。type の shape に応じた欄のみを使用する。
 struct ArgValue {
@@ -118,7 +158,16 @@ struct RegisteredRoutine {
 	// fParams の型（EPluginLibraryArgType の値）の並び。戻り値があれば最後の欄が戻り値の型
 	// （Findings「Plug-in Interop」の【罠】）。
 	std::vector<int> types;
+	// 登録の範囲（GetFunctionScope。下記 kScopeUniversal）。
+	int scope = 0;
 };
+
+// kScopeUniversal・kScopeVSOnly は CallPluginLibrary から呼べる登録の範囲（SDK の
+// kVLIBScopeUniversal・kVLIBScopeVSOnly）。kVLIBScopeSDKOnly（2）と kVLIBScopeNemetschekOnly
+// （GetFunctionScope は Sint8 なので -1 と読める）で登録したルーチンは呼べない（Findings「Plug-in
+// Interop」の「呼べるかは提供側の scope 次第」。ヘッダの説明とは異なる）。
+inline constexpr int kScopeUniversal = 0;
+inline constexpr int kScopeVSOnly = 1;
 
 // ProviderLink はプラグインライブラリルーチンの登録の読み取りと呼び出しの口。SDK で実装する。
 class ProviderLink {

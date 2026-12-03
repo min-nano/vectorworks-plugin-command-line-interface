@@ -591,6 +591,23 @@ TEST(InteropReportsBrokenCalls) {
 		CHECK_EQ(reasonOf(status), std::string("provider_mismatch"));
 		CHECK(link.calls.empty());
 	}
+	// SDKOnly（2）・NemetschekOnly（-1）で登録したルーチンは CallPluginLibrary から呼べない。
+	// VSOnly（1）は呼べる。
+	for (int scope : {2, -1, 1}) {
+		FakeLink link;
+		link.add("Demo_Import", demoImport, true, {18, 3, 4, 19, 16});
+		link.registrations.front().second.scope = scope;
+		status = {};
+		callProviderTool(link, import, must(R"({"ifc":"a"})"), status);
+		if (scope == 1) {
+			CHECK(status.code == ErrorCode::None);
+			CHECK_EQ(link.calls.size(), std::size_t{1});
+		} else {
+			CHECK_EQ(reasonOf(status), std::string("provider_mismatch"));
+			CHECK(status.message.find("fScope " + std::to_string(scope)) != std::string::npos);
+			CHECK(link.calls.empty());
+		}
+	}
 	FakeLink twice = demoLink();
 	twice.registrations.emplace_back("DEMO_IMPORT", RegisteredRoutine{true, {18, 3, 4, 19, 16}});
 	status = {};

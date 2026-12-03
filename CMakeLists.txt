@@ -177,7 +177,8 @@ if(VW_BUILD_PLUGIN)
 		 @ONLY)
 
 	set(VW_PLUGIN_SOURCES src/Clock.cpp src/ModuleMain.cpp src/tools/Documents.cpp
-						  src/tools/Ping.cpp src/tools/ReadTools.cpp src/tools/ToolTable.cpp)
+						  src/tools/Ping.cpp src/tools/Providers.cpp src/tools/ReadTools.cpp
+						  src/tools/ToolTable.cpp)
 
 	# add_vw_plugin はプラグイン 1 つ（name はファイル名・フォルダ名・.vwr の名前）。
 	function(add_vw_plugin target name bundleId)

@@ -21,16 +21,16 @@ vw2026 call --session … my-plugin.import_ifc '{"ifc":"/Users/me/house.ifc"}'
 | --- | --- |
 | SDK に依存しない部分（`src/core/Interop`。`cli-tools.json` の読み取りと検証・`@tools` への掲載・占有との照合・引数と結果の変換・登録されたシグネチャとの照合・成否の読み取り） | 実装済み。無 SDK のテスト（`tests/InteropTests.cpp`）で検証する |
 | `vw2026 tools` への掲載（タイマーが `<Plug-Ins>` の読み取り口 `core::DirectoryCatalog` を渡す） | 実装済み。ファイルの読み取りのみで SDK を呼び出さない |
-| 登録の読み取りとルーチンの呼び出し（`IExtensionVSFunctions` を列挙し、`CallPluginLibrary` を呼ぶ `ProviderLink`） | **未実装。** 根拠となる調査（型ごとの受け渡し・名前の重複・登録されたシグネチャの読み取り）は [SDK リファレンス #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335) で判明した（Vectorworks 2025 / mac。2026 と Windows は [SDK リファレンス #338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338) で確認中。[SDK の調査 1](../sdk-research.md#1-他のプラグインの機能を名前で呼び出す手段判明)）。それまで、掲載したツールを呼ぶと、占有と照合した後に `internal`（`detail` の `reason` は `provider_unavailable`）で失敗する |
+| 登録の読み取りとルーチンの呼び出し（`IExtensionVSFunctions` を列挙し、`CallPluginLibrary` を呼ぶ `ProviderLink`） | 実装済み（`src/tools/Providers.cpp`）。core の型の値（`core::kArgTypes`）と SDK の定数の一致はコンパイル時に確かめる。根拠は [SDK リファレンス #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)・[#338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338)・[#339](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/339)（mac の Vectorworks 2025・2026 と Windows の 2025 で同じ結果。Windows の 2026 は測定されていないが同じものとする。[SDK の調査 1](../sdk-research.md#1-他のプラグインの機能を名前で呼び出す手段判明)） |
 
 ## 決定事項
 
 | 項目 | 決定 | 理由・補足 |
 | --- | --- | --- |
 | 呼び出す手段 | **`ISDK::CallPluginLibrary`**（プラグインライブラリルーチンを名前で呼び出す） | 引数と結果を型付きで受け渡せ、相手が居なければ `false` を返して異常終了しない。OS タイマーの周期処理の中からも呼び出せる（[Findings「Plug-in Interop」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md)） |
-| ルーチンの登録の範囲（`fScope`） | **`kVLIBScopeUniversal`** | `kVLIBScopeSDKOnly` で登録したルーチンは、Vectorworks 2025 では `CallPluginLibrary` から呼べない（[Findings「Plug-in Interop」の「呼べるかは提供側の `scope` 次第」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#呼べるかは提供側の-scope-次第訂正ヘッダの説明と実際が食い違うvw-2025)）。2026 で呼べるかは確認していないが、2025 でも動作させるため、版を問わず Universal とする。Universal のルーチンは VectorScript・Python からも呼べる |
-| ルーチンの名前 | **`<接頭辞>_<名前>`（`[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+`）**。接頭辞は提供者が自身のプラグインの名前から決める。名前の空間は提供者が管理する | Universal のルーチンは、名前がそのまま Python の `vs` の属性になる。Python の識別子でない名前（ドット・ハイフン・空白）は全ての Python のスクリプトを失敗させ、内蔵の関数と同じ名前は `vs` のその関数を置き換える（[Findings「Plug-in Interop」の「名前と scope の決め方」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#名前と-scope-の決め方335vw-2025--macos)）。`CallPluginLibrary` は名前のみで呼ぶので、名前は全てのプラグインで 1 つの空間を成す |
-| 呼ぶ前の照合 | **呼ぶたびに、Vectorworks に登録されたシグネチャを読み、`cli-tools.json` の記述と一致する場合のみ呼ぶ**。同じ名前のルーチンが 2 つ以上登録されていれば呼ばない | Vectorworks は引数の表の型を照合せずにそのまま渡し、呼ばれた側が型の合わない値を読んでも止めない。同じ名前のルーチンは警告なしに先に登録された方が呼ばれる（[Findings「Plug-in Interop」の「型ごとの受け渡し」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#型ごとの受け渡し335vw-2025--macos)・「名前と scope の決め方」）。記述と登録の食い違い・他のプラグインとの名前の衝突を、呼ぶ前に検出する |
+| ルーチンの登録の範囲（`fScope`） | **`kVLIBScopeUniversal`** | `kVLIBScopeSDKOnly`・`kVLIBScopeNemetschekOnly` で登録したルーチンは `CallPluginLibrary` から呼べない（ヘッダの説明とは異なる。[Findings「Plug-in Interop」の「呼べるかは提供側の `scope` 次第」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#呼べるかは提供側の-scope-次第訂正ヘッダの説明と実際が食い違うvw-20252026--macosvw-2025--windows)）。`kVLIBScopeVSOnly` も呼べるが、名前の通り VectorScript 向けの範囲なので使用しない。Universal のルーチンは VectorScript・Python からも呼べる。このプラグインは、呼べない範囲で登録されたルーチンを呼ばずに失敗する（[呼び出しの手順](#呼び出しの手順)） |
+| ルーチンの名前 | **`<接頭辞>_<名前>`（`[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+`）**。接頭辞は提供者が自身のプラグインの名前から決める。名前の空間は提供者が管理する | Universal のルーチンは、名前がそのまま Python の `vs` の属性になる。Python の識別子でない名前（ドット・ハイフン・空白）は全ての Python のスクリプトを失敗させ、内蔵の関数と同じ名前は `vs` のその関数を置き換える（[Findings「Plug-in Interop」の「名前と scope の決め方」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#名前と-scope-の決め方335338339vw-20252026--macosvw-2025--windows)）。`CallPluginLibrary` は名前のみで呼ぶので、名前は全てのプラグインで 1 つの空間を成す |
+| 呼ぶ前の照合 | **呼ぶたびに、Vectorworks に登録されたシグネチャを読み、`cli-tools.json` の記述と一致する場合のみ呼ぶ**。同じ名前のルーチンが 2 つ以上登録されていれば呼ばない | Vectorworks は引数の表の型を照合せずにそのまま渡し、呼ばれた側が型の合わない値を読んでも止めない。同じ名前のルーチンは警告なしに先に登録された方が呼ばれる（[Findings「Plug-in Interop」の「型ごとの受け渡し」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md#型ごとの受け渡し335338339vw-20252026--macosvw-2025--windows)・「名前と scope の決め方」）。記述と登録の食い違い・他のプラグインとの名前の衝突を、呼ぶ前に検出する |
 | シグネチャの登録 | **提供者の配布物の直下に `cli-tools.json` を同梱する**（`<Plug-Ins>/<name>/cli-tools.json`） | `vw2026 install` は zip の内容をそのまま配置するので、install のコードを変更せずに済む。モジュールと同じ zip から同時に配置され、更新は Vectorworks の終了後にしか行わないので、記述と登録が常に同じ版になる。アンインストールでフォルダごと消える |
 | 提供者 | **`vw2026 install` でインストールしたプラグインのみ**（インストールの記録と `cli-tools.json` の両方があるフォルダ）。提供者の名前はフォルダの名前（レジストリの名前） | フォルダの名前は同じ `<Plug-Ins>` の中で一意なので、ツールの名前も一意になる。手動で配置したプラグインは扱わない |
 | ツールの名前 | **`<フォルダの名前>.<cli-tools.json の name>`**（[通信規則「予約ツール」](../protocol.md#予約ツール)） | レジストリの名前はハイフンを含みうるので、ツールの名前の綴りにハイフンを許す（`[a-z0-9_-]+(\.[a-z0-9_-]+)*`） |
@@ -175,8 +175,14 @@ vw2026 call --session … my-plugin.import_ifc '{"ifc":"/Users/me/house.ifc"}'
      Findings「Plug-in Interop」の「登録されたシグネチャを呼ぶ前に読む」）。
    - 1 つも無ければ `internal`（`detail` の `reason` は `provider_unavailable`）です。
    - 2 つ以上あれば `internal`（`provider_mismatch`）です（先に登録された方が呼ばれ、それが提供者のものかを判別できない）。
+   - 登録の範囲（`GetFunctionScope`）が `kVLIBScopeUniversal`・`kVLIBScopeVSOnly` 以外なら `internal`（`provider_mismatch`）です
+     （`CallPluginLibrary` は `false` を返すのみで、読み込まれていない場合と区別できないため、呼ぶ前に理由を示す）。
    - 戻り値の有無と、引数（と最後の欄の戻り値）の型の並びが記述の SDK の定数と一致しなければ `internal`（`provider_mismatch`）です。
-6. ルーチンを呼び、成否の出力があれば読み、結果を返します。
+6. ルーチンを呼び、成否の出力があれば読み、結果を返します（`ProviderLink::call`）。
+   - 引数の表は `VWPluginLibraryArgTable` で作成し（全ての欄の `argType` を `kNullArgType` にする）、全ての欄に `argType` と
+     共用体の値を直に書き込みます（setter の無い型があるため。Findings「Plug-in Interop」の「型ごとの受け渡し」）。第 3 引数は `0` です。
+   - 呼んだ後、出力・入出力の欄と戻り値の欄の `argType` が記述の型であることを確かめてから値を読みます（型の合わない欄を
+     読むと、異常終了せずに違う値になる。同）。
    - 呼び出せない（`CallPluginLibrary` が `false`）場合は `internal`（`provider_unavailable`）です。
    - 出力・戻り値の型が記述と異なる、成否の出力が規約に適合しない場合は `internal`（`provider_invalid_response`）です。
 

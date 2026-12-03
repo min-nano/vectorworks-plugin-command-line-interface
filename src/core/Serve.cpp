@@ -429,7 +429,7 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 		});
 	} else {
 		reply.response = failure(protocol::kCodeInternal,
-		                         "他のプラグインのツールの呼び出しはまだ実装していません: " + name,
+		                         "他のプラグインのツールを呼び出す口がありません: " + name,
 		                         Json::object({{"reason", Json::string("provider_unavailable")}}));
 	}
 	// ツールは既に実行したため、ここで例外が送出されると、実行した要求に internal で応答することに

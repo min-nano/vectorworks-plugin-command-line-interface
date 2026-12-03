@@ -19,50 +19,6 @@ namespace {
 using enum ArgShape;
 using enum ArgDirection;
 
-// kArgTypes は cli-tools.json に記述できる SDK の定数名と値（MiniCadCallBacks.h の
-// EPluginLibraryArgType）。ハンドル・ポインタ・関数参照・様式は JSON から安全に作れないので
-// 記述できない。kColorVarArgType は値の置き場所が SDK の中で定まらない（intValue か colorVar
-// か）ので 記述できない（docs/plugin/interop.md「型」。Findings「Plug-in
-// Interop」「型ごとの受け渡し」）。
-constexpr ArgType kArgTypes[] = {
-    {"kIntegerArgType", 1, Integer16, In},
-    {"kIntegerVarArgType", 2, Integer16, Out},
-    {"kIntegerInOutArgType", 40, Integer16, InOut},
-    {"kLongArgType", 3, Integer32, In},
-    {"kLongVarArgType", 4, Integer32, Out},
-    {"kLongInOutArgType", 41, Integer32, InOut},
-    {"kRealArgType", 5, Real, In},
-    {"kRealVarArgType", 6, Real, Out},
-    {"kRealInOutArgType", 43, Real, InOut},
-    {"kAngleArgType", 7, Real, In},
-    {"kDistanceArgType", 8, Real, In},
-    {"kBooleanArgType", 16, Boolean, In},
-    {"kBooleanVarArgType", 17, Boolean, Out},
-    {"kBooleanInOutArgType", 42, Boolean, InOut},
-    {"kStringArgType", 18, String, In},
-    {"kStringVarArgType", 19, String, Out},
-    {"kStringInOutArgType", 45, String, InOut},
-    {"kCharDynarrayArgType", 22, String, In},
-    {"kCharDynarrayVarArgType", 23, String, Out},
-    {"kCharDynarrayInOutArgType", 46, String, InOut},
-    {"kPointArgType", 9, Point2, In},
-    {"kGlobalPointArgType", 10, Point2, In},
-    {"kGlobalPointVarArgType", 11, Point2, Out},
-    {"kGlobalPointInOutArgType", 47, Point2, InOut},
-    {"kPointRecArgType", 30, Point2, In},
-    {"kPointRecVarArgType", 31, Point2, Out},
-    {"k3DPointArgType", 12, Point3, In},
-    {"k3DPointVarArgType", 13, Point3, Out},
-    {"kVectorArgType", 14, Point3, In},
-    {"kVectorVarArgType", 15, Point3, Out},
-    {"kVectorInOutArgType", 48, Point3, InOut},
-    {"kPoint3DRecArgType", 32, Point3, In},
-    {"kPoint3DRecVarArgType", 33, Point3, Out},
-    {"kColorArgType", 27, Integer16, In},
-    {"kRGBColorRecArgType", 34, Rgb, In},
-    {"kRGBColorRecVarArgType", 35, Rgb, Out},
-};
-
 // 記述の形式の版（cli-tools.json の format）。
 constexpr std::int64_t kToolsFormat = 1;
 
@@ -522,6 +478,13 @@ std::optional<std::string> registrationMismatch(const ProviderTool &tool,
 		       " 個登録されています";
 	}
 	const RegisteredRoutine &routine = found.front();
+	if (routine.scope != kScopeUniversal && routine.scope != kScopeVSOnly) {
+		// CallPluginLibrary は false を返すのみで、読み込まれていない場合と区別できないため、
+		// 呼ぶ前に理由を示す。
+		return "ルーチン " + tool.routine + " は CallPluginLibrary から呼べない範囲（fScope " +
+		       std::to_string(routine.scope) +
+		       "）で登録されています（kVLIBScopeUniversal で登録する）";
+	}
 	std::vector<int> expected;
 	for (const ProviderParam &param : tool.params) {
 		expected.push_back(param.type->code);
@@ -542,8 +505,6 @@ const ArgType *findArgType(std::string_view name) {
 	auto found = std::ranges::find(kArgTypes, name, &ArgType::name);
 	return found == std::end(kArgTypes) ? nullptr : &*found;
 }
-
-std::span<const ArgType> argTypes() { return kArgTypes; }
 
 bool sameRoutineName(std::string_view a, std::string_view b) {
 	return std::ranges::equal(a, b, {}, asciiLower, asciiLower);
