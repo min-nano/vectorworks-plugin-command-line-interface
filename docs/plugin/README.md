@@ -9,6 +9,7 @@ Vectorworks の内部で動作するプラグイン（`cli`）の設計です。
 | [architecture.md](architecture.md) | モジュール・エントリポイント・受付処理の流れ・ソースの配置 |
 | [bridge.md](bridge.md) | 受付処理（スプール・ツールの一覧・終了の依頼） |
 | [tools.md](tools.md) | ツールの仕様 |
+| [interop.md](interop.md) | 他のプラグインのツール（提供者の規約・`CallPluginLibrary` での呼び出しの手順） |
 | [save-target.md](save-target.md) | `save` の保存先（`to`）の検証 |
 | [identifiers.md](identifiers.md) | 名前・配置場所・リリースのタグ |
 | [editions.md](editions.md) | 版（Vectorworks 2026 と 2025）ごとの名前・配置場所・ビルド・リリース |
@@ -41,6 +42,7 @@ Vectorworks の内部で動作するプラグイン（`cli`）の設計です。
 | `src/ModuleMain.cpp`・`PluginPrefix.h`・`Module-Info.plist.in`・`resources/cli.vwr`・`CMakeLists.txt` | SDK リファレンスの `plugin/`（実機で読み込まれている形式）・[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)（VCOM の初期化・SDK の静的ライブラリをリンクするモジュールが定義するもの） |
 | `src/Clock.{h,cpp}` | [Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4・6・7（[構成](architecture.md#受付処理の流れ)）。終了の依頼と起動完了の目印は同 4 の 9（周期処理から終了を依頼する・「終了の呼び出しの最中」のフラグ・戻った後の 2 度目・起動完了の目印。`RegisterNotificationProcedure` で `kNotifyBeforePendingUpdate` を登録する） |
 | `src/tools/*` | [SDK の調査 4](../sdk-research.md#4-ツールが使用する-sdk-呼び出し) |
+| `src/tools/Providers.cpp` | [Findings「Plug-in Interop」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Interop.md)の「型ごとの受け渡し」・「名前と scope の決め方」・「登録されたシグネチャを呼ぶ前に読む」・「【罠】生の `PluginLibraryArgTable` を自分で宣言しない」（[SDK の調査 1](../sdk-research.md#1-他のプラグインの機能を名前で呼び出す手段判明)） |
 | `scripts/fetch-vw-sdk.sh` と CI の共通部 | SDK リファレンスの `scripts/`（`fetch-vw-sdk.sh`・`ci-common.sh`・`ci-wait.sh`） |
 | `.github/workflows/*` | [ビルドとリリース](build-and-release.md) |
 | 整形と検査の設定 | [整形](../format.md)・[検査](../lint.md) |

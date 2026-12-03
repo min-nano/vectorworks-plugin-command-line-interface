@@ -67,12 +67,26 @@ struct ToolContext {
 // 書き込み（失敗した場合の戻り値は使用しない）、例外は Server が internal で応答する。
 using ToolFn = Json (*)(const Json &args, const ToolContext &context, ToolStatus &status);
 
+class ProviderCatalog;
+class ProviderLink;
+
+// Providers は他のプラグイン（提供者）のツール（docs/plugin/interop.md）。catalog は提供者の記述
+// （<Plug-Ins>/<提供者>/cli-tools.json）の読み取り口、link はルーチンの呼び出し口（SDK の
+// CallPluginLibrary）。catalog が無ければ他のプラグインのツールを扱わない（@tools の結果に
+// providers を含めない）。link が無ければ掲載のみを行い、呼び出しは internal（reason は
+// provider_unavailable）で失敗する（プラグインは常に渡す。無 SDK のテストのため）。
+struct Providers {
+	ProviderCatalog *catalog = nullptr;
+	ProviderLink *link = nullptr;
+};
+
 // ToolSpec はツールの一覧の 1 行の内 SDK に依存しない部分（名前・説明・inputSchema・種類）。
 // ツールごとに src/core に定数で配置し、src/tools/ToolTable.cpp が SDK に依存する内容と組み合わせる
 // （種類を取り違えて占有なしで呼び出せるようにしないことを、無 SDK のテストで検証するため）。
 struct ToolSpec {
-	// [a-z0-9_]+(\.[a-z0-9_]+)*。通信規則の綴り（core/Protocol.h の std::string_view）をそのまま
-	// 使用できるように、string_view で保持する。
+	// [a-z0-9_]+（通信規則の綴りは [a-z0-9_-]+(\.[a-z0-9_-]+)* で、. を含む名前は他のプラグインの
+	// ツール。本プラグインのツールは - も使用しない）。通信規則の綴り（core/Protocol.h の
+	// std::string_view）をそのまま使用できるように、string_view で保持する。
 	std::string_view name;
 	// 日本語。呼び出し元がそのまま読み取る。
 	const char *description;
@@ -140,9 +154,11 @@ public:
 	// が既に列挙していた要求も拒否する（外の回の一覧を入れ子の側へ公開する状態を保持しないため）。
 	//
 	// activity と startup は受付処理の外の状態（タイマーが core/Lifecycle.h から渡す）。startup は
-	// ツールに ToolContext で渡す。
+	// ツールに ToolContext で渡す。providers は他のプラグインのツール（@tools に掲載し、
+	// <提供者>.<名前> で呼び出す）。
 	ServeResult serve(std::span<const Tool> tools, std::int64_t nowNanos,
-	                  Activity activity = Activity::Idle, Startup startup = {});
+	                  Activity activity = Activity::Idle, Startup startup = {},
+	                  Providers providers = {});
 
 	bool inSession() const { return !session_.empty(); }
 
@@ -164,7 +180,7 @@ private:
 	// 書き込めた場合のみ（書き込めなければ呼び出し元は結果を受け取れないのに、占有のみが残存する・
 	// 消失する、Vectorworks が終了する）。
 	Outcome answer(const std::string &text, std::span<const Tool> tools, std::int64_t nowNanos,
-	               Activity activity, Startup startup);
+	               Activity activity, Startup startup, Providers providers);
 
 	// held は要求を取り出し、呼び出し元が待機していれば内容を返す（通信規則「待機標識」）。待機する
 	// 者が存在しなければ待機標識を削除し、待機標識が無ければ no_wait で応答して、いずれも空を返す。

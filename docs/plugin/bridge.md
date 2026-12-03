@@ -17,9 +17,11 @@
 | `src/core/Serve.{h,cpp}` | 依らない | 1 回の受付処理の手順と占有のセッション ID（[1 回の受付処理](#1-回の受付処理coreserverserve)） |
 | `src/core/Args.{h,cpp}` | 依らない | ツールの引数の読み取り方と、失敗の `detail` に `reason` を付加するインタフェース（[ツール「共通の規則」](tools.md#共通の規則)） |
 | `src/core/Ping`・`ReadTools`・`DocumentTools`・`Quit`（`.{h,cpp}`） | 依らない | ツールの処理内容の内、SDK に依らない部分（一覧の行 `ToolSpec`・引数の検査・検証の順序・結果の形式）。SDK から読み取る値と SDK の呼び出しは、ツールごとのインタフェース（`Drawing`・`Documents`）で受け取る |
+| `src/core/Interop.{h,cpp}` | 依らない | 他のプラグイン（提供者）のツール。`cli-tools.json` の読み取りと検証・`@tools` への掲載・引数と結果の変換・成否の読み取り。ルーチンの呼び出し（`CallPluginLibrary`）は `ProviderLink`、フォルダの読み取りは `ProviderCatalog` で受け取る（[他のプラグインのツール](interop.md)） |
 | `src/core/Lifecycle.h` | 依らない | 起動の完了を示すフラグと終了の依頼の処理中を示すフラグ（`core::Lifecycle`）と、1 回の周期処理の手順（`core::tick`） |
 | `src/tools/ToolTable.cpp` | 依る | ツールの一覧 |
 | `src/tools/<ツール>.cpp`・`Text.h` | 依る | ツールの処理内容の内、SDK を呼び出す部分（`Drawing`・`Documents` を SDK で生成する）と、`TXString` を UTF-8 に変換する `utf8` |
+| `src/tools/Providers.{h,cpp}` | 依る | 他のプラグインのルーチンの登録の読み取りと呼び出し（`ProviderLink` を SDK で実装する。[他のプラグインのツール「呼び出しの手順」](interop.md#呼び出しの手順)） |
 | `src/Clock.cpp` | 依る | OS タイマー・通知の登録・終了の呼び出し（[構成「エントリポイント」](architecture.md#エントリポイント)） |
 
 - **SDK を呼び出す処理と、その前後の手順を分離します。** 手順は `src/core` に配置し、SDK の呼び出しは
@@ -108,7 +110,8 @@ Windows では Vectorworks 2026 を 2 つ起動でき、どちらのプラグイ
 - ツールが返す失敗の種別は `invalid_args` と `internal` のみです（区別の方針は[ツール「共通の規則」](tools.md#共通の規則)）。
   他の `code` は `core::Server::serve` が付加します。呼び出し元が機械的に読み取る原因は `ToolStatus::detail` に
   記述します（格納の規則は[通信規則「応答」](../protocol.md#応答idresjson)）。
-- **種類 `write` のツールは、undo の手順に対応するまで一覧に含めません。**
+- **種類 `write` のツールは、undo の手順に対応するまで一覧に含めません。** 他のプラグインのツール（一覧ではなく
+  提供者の `cli-tools.json` から掲載する）は、提供者が undo の手順に従います（[他のプラグインのツール「提供者の義務」](interop.md#提供者の義務)）。
 - **種類 `write` のツールは、自身で undo の記録を開始し、受付処理から戻る前に必ず終了します**（要求 1 件で
   undo 1 つ）。終了せずに戻ると記録が数十秒開いたままになり、その間の書き込みがそこへ含まれるためです
   （[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 7「落とし穴」）。自身で終了する限り、

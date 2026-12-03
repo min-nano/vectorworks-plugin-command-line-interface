@@ -390,6 +390,9 @@ vw2026 install my-plugin@latest
   「有効化」をモジュールのフルパスで記憶するので、名前が変わると利用者は有効化をやり直すことに
   なります（[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)の「開発元不明のプラグイン」のダイアログ）。
 - **独自のインストーラ・アップデータと併用しないこと。** `vw2026` でインストールしたものは `vw2026` で更新します。
+- **ツールを `vw2026` から呼び出せるようにする場合は、zip の直下に `cli-tools.json` を同梱すること**（任意）。
+  記法と提供者の義務は[他のプラグインのツール](plugin/interop.md)にあります。ツールの名前はフォルダの名前（レジストリの
+  名前）で始まるので、記述にはフォルダの名前を書きません。
 
 **同一のプラグインを二重にインストールしないのは利用者の責任です。** 同一のプラグインが 2 つ存在する場合に Vectorworks が
 何をもって衝突とみなすかは、SDK リファレンスで確認されていません（`Findings/` に記載が無い）。

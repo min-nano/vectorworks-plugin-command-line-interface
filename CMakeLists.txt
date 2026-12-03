@@ -101,7 +101,7 @@ endif()
 
 # --- 共通部（SDK に依存しない。プラグインとテストがリンクする） -------------------------------
 add_library(VwCliCore STATIC src/core/Args.cpp src/core/Bridge.cpp src/core/DocumentTools.cpp
-						   src/core/Files.cpp src/core/Json.cpp src/core/Ping.cpp src/core/Quit.cpp
+						   src/core/Files.cpp src/core/Interop.cpp src/core/Json.cpp src/core/Ping.cpp src/core/Quit.cpp
 						   src/core/ReadTools.cpp src/core/SaveTarget.cpp src/core/Serve.cpp)
 if(WIN32)
 	# WindowsPath は \\?\ を付ける処理で、スプールと保存先の検証が共に使用する。
@@ -177,7 +177,8 @@ if(VW_BUILD_PLUGIN)
 		 @ONLY)
 
 	set(VW_PLUGIN_SOURCES src/Clock.cpp src/ModuleMain.cpp src/tools/Documents.cpp
-						  src/tools/Ping.cpp src/tools/ReadTools.cpp src/tools/ToolTable.cpp)
+						  src/tools/Ping.cpp src/tools/Providers.cpp src/tools/ReadTools.cpp
+						  src/tools/ToolTable.cpp)
 
 	# add_vw_plugin はプラグイン 1 つ（name はファイル名・フォルダ名・.vwr の名前）。
 	function(add_vw_plugin target name bundleId)
@@ -248,7 +249,7 @@ if(VW_BUILD_TESTS)
 	# PathCompareTests.cpp はいずれの OS でも列挙する（内容は VWCLI_HAS_PATH_COMPARE で囲み、
 	# Linux では空。mac と Windows でフラグが無ければコンパイルで停止する）。
 	add_executable(VwCliTests tests/ArgsTests.cpp tests/BridgeTests.cpp tests/DocumentToolsTests.cpp
-							  tests/FixtureTests.cpp tests/JsonTests.cpp tests/NumberTests.cpp
+							  tests/FixtureTests.cpp tests/InteropTests.cpp tests/JsonTests.cpp tests/NumberTests.cpp
 							  tests/PathCompareTests.cpp tests/PingTests.cpp tests/QuitTests.cpp
 							  tests/ReadToolsTests.cpp tests/SaveTargetTests.cpp
 							  tests/ServeTests.cpp tests/TestMain.cpp tests/TestSupport.cpp)

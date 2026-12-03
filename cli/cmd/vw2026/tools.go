@@ -22,6 +22,12 @@ or app (works on Vectorworks, its files, or its windows, but does not change
 the drawing). A tool of kind write or app runs only in a session (see
 "${cmd} help session").
 
+The list also has the tools of other plug-ins (providers) that "${cmd}
+install" installed with a cli-tools.json, named <provider>.<name> after their
+folder, and then "providers" tells for each of them whether the plug-in could
+read its cli-tools.json: listed (with "skipped" for the tools it left out and
+why) or invalid ("error" tells why). docs/plugin/interop.md describes them.
+
 Tools runs for every call, in a session or not, and even while Vectorworks is
 quitting. While another tool runs (saving a large drawing, for example), tools
 waits behind it like every other call and exits with 3 when --timeout runs out.

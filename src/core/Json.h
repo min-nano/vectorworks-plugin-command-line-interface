@@ -40,7 +40,7 @@ enum class IntegerCheck {
 
 struct IntegerValue {
 	IntegerCheck check = IntegerCheck::OutOfRange;
-	// check が Integer の場合のみ意味を持つ。
+	// check が Integer の場合のみ意味を持つ（signedIntegerValue では負の値もとる）。
 	std::int64_t value = 0;
 };
 
@@ -90,6 +90,9 @@ public:
 	// 値が整数ならば表記に関わらず受け付ける（2・2.0・2e0・-0・0e99999999）。指数は飽和させて
 	// 数えるため、長い指数でも溢れず、長時間を要しない。
 	IntegerValue integerValue() const;
+	// signedIntegerValue は integerValue と同じ読み方で、負の値も受け付ける（-2147483648 以上
+	// kMaxIntegerArg 以下。他のプラグインのツールの整数の引数。docs/plugin/interop.md「型」）。
+	IntegerValue signedIntegerValue() const;
 	const Array &items() const;
 	const Object &members() const;
 
