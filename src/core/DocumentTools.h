@@ -50,7 +50,7 @@ inline constexpr ToolSpec kCloseSpec{
 inline constexpr ToolSpec kExportPdfSpec{
     "export_pdf",
     "名指した図面のシートレイヤを、sheets の順に 1 枚 1 頁で to の新しい PDF へ書き出す"
-    "（ダイアログを出さない。既にあるファイルは断る）。前面の図面は書き出した後に戻す",
+    "（ダイアログを表示しない。既存のファイルは拒否する）。前面の図面は書き出した後に戻す",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
     R"("sheets":{"type":"array","items":{"type":"string"},"minItems":1,)"
@@ -117,10 +117,10 @@ public:
 	// eWholeAreaAsOnePage）にしてから path の PDF を開く（OpenPDFDocument）。VCOMError を返す
 	// （0 は成功）。失敗した場合は設定を戻してから返す。
 	virtual std::uint32_t open(const std::string &path) = 0;
-	// page は開いた PDF にシート sheet の頁を足す（ExportPDFPages）。VCOMError を返す。
+	// page は開いた PDF にシート sheet の頁を追加する（ExportPDFPages）。VCOMError を返す。
 	virtual std::uint32_t page(const std::string &sheet) = 0;
 	// close は PDF を閉じて書き終え（ClosePDFDocument）、退避した設定を戻す。open が成功した
-	// 場合にのみ、1 回呼ぶ。VCOMError（ClosePDFDocument の戻り値）を返す。
+	// 場合にのみ、1 回呼び出す。VCOMError（ClosePDFDocument の戻り値）を返す。
 	virtual std::uint32_t close() = 0;
 };
 

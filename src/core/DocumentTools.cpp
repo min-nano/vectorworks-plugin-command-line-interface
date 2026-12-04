@@ -4,6 +4,7 @@
 #include "core/Files.h"
 
 #include <algorithm>
+#include <exception>
 #include <iterator>
 #include <optional>
 
@@ -129,13 +130,14 @@ void exportFailed(ToolStatus &status, std::string message, std::string_view step
 	args::fail(status, ErrorCode::Internal, std::move(message), std::move(detail));
 }
 
-// exportFront は前面にした図面のシートを確かめ、書き出す先の状態を確かめてから書き出す
-// （export_pdf の検証の順の 3 の残りと 4、書き出し）。前面は呼び出し元が戻す。
+// exportFront は前面にした図面のシートレイヤの名前を検証し、書き出す先の状態を検証してから書き出す
+// （export_pdf の検証の順序の 3 の残りと 4、書き出し）。前面は呼び出し元が戻す。
 Json exportFront(const std::string &document, const std::vector<std::string> &sheets,
                  const std::string &to, const std::string &parent, SheetPdf &pdf,
                  const SaveEnvironment &environment, ToolStatus &status) {
-	// 無い名前を渡すと、ExportPDFPages は失敗を返し、頁の欠けた PDF が残るため、書き出す前に全てを
-	// 確かめる（Findings「PDF Export」の「失敗の見え方」）。デザインレイヤの名前も断る。
+	// 存在しない名前を渡すと、ExportPDFPages は失敗を返し、頁の欠落した PDF が残るため、書き出す
+	// 前に全てを検証する（Findings「PDF Export」の「失敗の見え方」）。デザインレイヤの名前も
+	// 拒否する。
 	std::vector<std::string> present = pdf.sheets();
 	for (const std::string &sheet : sheets) {
 		if (std::ranges::find(present, sheet) == present.end()) {
@@ -146,7 +148,7 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 			return Json();
 		}
 	}
-	// 開いている図面は .vwx なので、.pdf の to と比べない（to_is_open は返さない）。
+	// 開いている図面は .vwx であるため、.pdf の to と比較しない（to_is_open は返さない）。
 	if (!save_target::check(to, parent, {}, environment.checks, status)) {
 		return Json();
 	}
@@ -169,16 +171,22 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 		}
 	} catch (...) {
 		// 開いた PDF を閉じ、設定を戻してから、Server に internal で応答させる。
-		(void)pdf.close();
+		std::exception_ptr reason = std::current_exception();
+		try {
+			(void)pdf.close();
+		} catch (...) {
+			// 閉じる処理が例外を送出しても、抜ける理由の例外を差し替えない（FrontGuard と同じ）。
+			std::rethrow_exception(reason);
+		}
 		throw;
 	}
 	std::uint32_t closed = pdf.close();
-	// 途中で失敗しても、書きかけの PDF は消さない（CLAUDE.md の 9）。
+	// 途中で失敗しても、書き込みの途中の PDF は削除しない（CLAUDE.md の 9）。
 	if (failedSheet) {
 		exportFailed(status,
 		             "シート " + *failedSheet + " を書き出せませんでした（ExportPDFPages が " +
 		                 std::to_string(error) + " を返した）。" + to +
-		                 " に書きかけの PDF が残っていることがあります",
+		                 " に書き込みの途中の PDF が残っている可能性があります",
 		             "page",
 		             Json::object({{"sheet", Json::string(*failedSheet)},
 		                           {"vcom_error", Json::integer(error)}}));
@@ -191,7 +199,7 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 		             "close", Json::object({{"vcom_error", Json::integer(closed)}}));
 		return Json();
 	}
-	// 戻り値が成功でもファイルができないことがあるため、書き終えた後に確かめる（同じ節）。
+	// 戻り値が成功でもファイルが作成されない場合があるため、書き終えた後に確認する（同じ節）。
 	save_target::Probe written = environment.checks.to(to);
 	if (written.entry != save_target::Entry::File) {
 		Json detail = Json::object();
@@ -379,21 +387,21 @@ Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvir
 		args::noDocument(status);
 		return Json();
 	}
-	// 3. 指定する図面。シートレイヤは前面の図面からしか読めず、前面でない図面のシートは書き出せない
-	// ため、前面にしてから確かめる（Findings「PDF Export」）。
+	// 3. 指定する図面。シートレイヤは前面の図面からのみ読み取れ、前面でない図面のシートは書き出せ
+	// ないため、前面にしてから検証する（Findings「PDF Export」）。
 	Target target = findTarget(before, document, kExportPdfSpec.name, "書き出し", status);
-	if (!target.found || !bringForward(docs, target, status)) {
+	if (!target.found) {
 		return Json();
 	}
-	Json result;
-	try {
-		result = exportFront(document, sheets, to, *checked, pdf, environment, status);
-	} catch (...) {
-		restoreFront(docs, target, docs.list());
-		throw;
+	// ここから抜けるまで、いずれの経路でも前面を戻す（書き出しの途中で例外を送出した・一覧を読み取れずに
+	// 例外を送出した場合も。送出した例外は Server が internal で応答する）。
+	FrontGuard guard(docs, target);
+	if (!bringForward(docs, target, guard, status)) {
+		return Json();
 	}
+	Json result = exportFront(document, sheets, to, *checked, pdf, environment, status);
 	// 成否に関わらず前面を戻す。
-	restoreFront(docs, target, docs.list());
+	guard.restore(docs.list());
 	return result;
 }
 

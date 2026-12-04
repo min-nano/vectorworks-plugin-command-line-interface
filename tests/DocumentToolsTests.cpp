@@ -713,7 +713,7 @@ namespace {
 using VwCli::core::SheetPdf;
 
 // FakePdf は IExportPDF の代わり。呼び出しを図面の呼び出しと同じ列（docs.calls）に記録し、
-// 書き終えたら差し替えのファイルシステムにファイルを置く。
+// 書き終えたら差し替えのファイルシステムにファイルを配置する。
 class FakePdf : public SheetPdf {
 public:
 	FakePdf(std::vector<std::string> &log, Fs &fs) : log_(log), fs_(fs) {}
@@ -721,11 +721,13 @@ public:
 	std::vector<std::string> names = {"S-1", "S-2", "S-3"};
 	std::uint32_t openError = 0;
 	std::uint32_t closeError = 0;
-	// この名前の頁で失敗する（1 を返す。無い名前を渡した場合の ExportPDFPages と同じ）。
+	// この名前の頁で失敗する（1 を返す。存在しない名前を渡した場合の ExportPDFPages と同じ）。
 	std::string failsAt;
-	// この名前の頁で投げる。
+	// この名前の頁で例外を送出する。
 	std::string throwsAt;
-	// 書き終えてもファイルを置かない（出力先のフォルダが無い場合を模倣する）。
+	// 閉じる際に例外を送出する（閉じた記録の後）。
+	bool closeThrows = false;
+	// 書き終えてもファイルを配置しない（出力先のフォルダが存在しない場合を再現する）。
 	bool writes = true;
 	// 書き終えた後の to の問い合わせを失敗させる。
 	std::optional<Probe> probeAfterClose;
@@ -753,6 +755,9 @@ public:
 		}
 		if (probeAfterClose) {
 			fs_.toFails = probeAfterClose;
+		}
+		if (closeThrows) {
+			throw std::runtime_error("close");
 		}
 		return closeError;
 	}
@@ -783,8 +788,8 @@ TEST(ExportPdfSpec) {
 	CHECK(must(VwCli::core::kExportPdfSpec.inputSchema).isObject());
 }
 
-// 前面でない図面は前面にしてからシートを確かめ、sheets の順に書き出し、書き終えたファイルを
-// 確かめてから前面を戻す。
+// 前面でない図面は前面にしてからシートレイヤの名前を検証し、sheets の順に書き出し、書き終えた
+// ファイルを確認してから前面を戻す。
 TEST(ExportPdfWritesTheSheetsInOrderAndRestoresTheFront) {
 	FakeDocuments docs = sample();
 	Fs fs;
@@ -805,7 +810,7 @@ TEST(ExportPdfWritesTheSheetsInOrderAndRestoresTheFront) {
 	CHECK(fs.asked == asked);
 }
 
-// 前面の図面なら切り替えない。同じシートを 2 度渡せば 2 頁になる（重複を断らない）。
+// 前面の図面ならば切り替えない。同じシートを 2 度渡せば 2 頁になる（重複を拒否しない）。
 TEST(ExportPdfExportsTheFrontDocumentWithoutSwitching) {
 	FakeDocuments docs = sample();
 	Fs fs;
@@ -895,8 +900,8 @@ TEST(ExportPdfRejectsADocumentThatIsNotOpenOrAmbiguous) {
 	CHECK(fs.asked.empty());
 }
 
-// 無い名前（デザインレイヤの名前・空の名前・大文字と小文字だけが違う名前を含む）は、書き出す
-// 先を確かめる前・PDF を開く前に invalid_args で断り、前面を戻す。
+// 存在しない名前（デザインレイヤの名前・空の名前・大文字と小文字のみが異なる名前を含む）は、書き出す
+// 先を検証する前・PDF を開く前に invalid_args で拒否し、前面を戻す。
 TEST(ExportPdfRejectsNamesThatAreNotSheets) {
 	for (const char *sheet : {"S-4", "1F", "", "s-1"}) {
 		FakeDocuments docs = sample();
@@ -913,7 +918,7 @@ TEST(ExportPdfRejectsNamesThatAreNotSheets) {
 	}
 }
 
-// 書き出す先の状態は save と同じ順で確かめ、PDF を開く前に断る（to_is_open は返さない）。
+// 書き出す先の状態は save と同じ順序で検証し、PDF を開く前に拒否する（to_is_open は返さない）。
 TEST(ExportPdfRefusesTargetsBeforeOpening) {
 	struct Case {
 		std::vector<std::string> files;
@@ -967,7 +972,7 @@ TEST(ExportPdfReportsAnOpenFailure) {
 	                           "list", "switch 11"}));
 }
 
-// 頁の失敗では残りを書かずに閉じ、書きかけの PDF を消さない。
+// 頁の失敗では残りを書き出さずに閉じ、書き込みの途中の PDF を削除しない。
 TEST(ExportPdfStopsAtAFailedPageAndCloses) {
 	FakeDocuments docs = sample();
 	Fs fs;
@@ -995,7 +1000,8 @@ TEST(ExportPdfReportsACloseFailure) {
 	CHECK_EQ(status.detail, must(R"({"reason":"export_failed","step":"close","vcom_error":1})"));
 }
 
-// 全てが成功を返してもファイルが無ければ失敗にする（出力先のフォルダが無い場合の IExportPDF）。
+// 全てが成功を返してもファイルが存在しなければ失敗とする（出力先のフォルダが存在しない場合の
+// IExportPDF）。
 TEST(ExportPdfChecksTheFileAfterWriting) {
 	FakeDocuments docs = sample();
 	Fs fs;
@@ -1009,7 +1015,7 @@ TEST(ExportPdfChecksTheFileAfterWriting) {
 	CHECK(docs.calls == calls({"list", "switch 22", "list", "sheets", "open /Users/me/tmp/a.pdf",
 	                           "page S-1", "close pdf", "list", "switch 11"}));
 
-	// 書き終えた後の問い合わせが「無い」以外で失敗したら、os_error を付ける。
+	// 書き終えた後の問い合わせが「存在しない」以外の理由で失敗したら、os_error を付与する。
 	FakeDocuments failing = sample();
 	Fs probe;
 	FakePdf failingPdf(failing.calls, probe);
@@ -1020,7 +1026,8 @@ TEST(ExportPdfChecksTheFileAfterWriting) {
 	CHECK_EQ(failed.detail, must(R"({"reason":"export_failed","step":"file","os_error":13})"));
 }
 
-// 頁の途中で投げた場合も、PDF を閉じ、前面を戻してから投げる（Server が internal で応答する）。
+// 頁の途中で例外を送出した場合も、PDF を閉じ、前面を戻してから送出する（Server が internal で
+// 応答する）。
 TEST(ExportPdfClosesAndRestoresTheFrontWhenAPageThrows) {
 	FakeDocuments docs = sample();
 	Fs fs;
@@ -1037,4 +1044,73 @@ TEST(ExportPdfClosesAndRestoresTheFrontWhenAPageThrows) {
 	CHECK(threw);
 	CHECK(docs.calls == calls({"list", "switch 22", "list", "sheets", "open /Users/me/tmp/a.pdf",
 	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
+}
+
+// 頁の途中の例外の後に閉じる処理も例外を送出した場合は、頁の例外をそのまま送出する（前面は戻す）。
+TEST(ExportPdfKeepsThePageExceptionWhenClosingThrows) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.throwsAt = "S-2";
+	pdf.closeThrows = true;
+	ToolStatus status;
+	std::string message;
+	try {
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+	} catch (const std::runtime_error &error) {
+		message = error.what();
+	}
+	CHECK_EQ(message, std::string("page"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "sheets", "open /Users/me/tmp/a.pdf",
+	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
+}
+
+// 前面を切り替えた後に一覧を読み取れずに例外を送出した場合（前面の確認・書き出した後の読み直し）も、
+// 前面を戻してから例外を送出する（save・close と同様）。
+TEST(ExportPdfRestoresTheFrontWhenTheListThrows) {
+	struct Case {
+		int throwsAt;
+		std::vector<std::string> calls;
+	};
+	const std::vector<Case> cases = {
+	    {2, calls({"list", "switch 22", "list", "list", "switch 11"})},
+	    {3, calls({"list", "switch 22", "list", "sheets", "open /Users/me/tmp/a.pdf", "page S-1",
+		           "close pdf", "list", "list", "switch 11"})},
+	};
+	for (const Case &c : cases) {
+		FakeDocuments docs = sample();
+		docs.listThrowsAt = c.throwsAt;
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		bool threw = false;
+		try {
+			VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+			                       fs.environment(), status);
+		} catch (const std::runtime_error &) {
+			threw = true;
+		}
+		CHECK(threw);
+		CHECK(docs.calls == c.calls);
+	}
+}
+
+// 前面を戻すための読み直しも失敗する場合は、戻さずに、元の例外をそのまま送出する。
+TEST(ExportPdfKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
+	FakeDocuments docs = sample();
+	docs.listThrowsAt = 2;
+	docs.listKeepsThrowing = true;
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	std::string message;
+	try {
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+		                       fs.environment(), status);
+	} catch (const std::runtime_error &error) {
+		message = error.what();
+	}
+	CHECK_EQ(message, std::string("cannot read the list"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "list"}));
 }

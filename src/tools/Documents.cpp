@@ -81,9 +81,20 @@ public:
 };
 
 // SdkSheetPdf は IExportPDF で前面の図面のシートを書き出す（Findings「PDF Export」の「呼び方」）。
-// ダイアログは出さず、undo の記録も開かない（書き出しは記録を残さない）。
+// ダイアログは表示せず、undo の記録も開かない（書き出しは記録を残さない）。
 class SdkSheetPdf final : public core::SheetPdf {
 public:
+	SdkSheetPdf() = default;
+	SdkSheetPdf(const SdkSheetPdf &) = delete;
+	SdkSheetPdf &operator=(const SdkSheetPdf &) = delete;
+	// 設定を変更したまま破棄する場合（close が例外を送出した場合など）も、利用者の設定を戻す
+	// （fOpenInViewer と範囲が変更されたまま残らないように）。
+	~SdkSheetPdf() override {
+		if (changed_) {
+			restore();
+		}
+	}
+
 	std::vector<std::string> sheets() override {
 		std::vector<std::string> names;
 		// レイヤの列挙は読み取りツールと同じ（GetDrawingHeader の子の内、型が kLayerNode のもの。
@@ -110,16 +121,19 @@ public:
 		if (!pdf_ || pdf_->GetOptions(saved_) != kVCOMError_NoError) {
 			throw std::runtime_error("IExportPDF を作れませんでした");
 		}
-		// fOpenInViewer の既定は起動によって変わるため、毎回偽にする（書き出す度に PDF を開く
-		// アプリが前面に出ないように）。範囲は、シートを用紙の大きさの 1 頁にする
-		// eWholeAreaAsOnePage にする（eCurrentView は画面の大きさの頁になる）。他は利用者の設定の
+		// fOpenInViewer の既定値は起動ごとに変化するため、毎回偽にする（書き出す度に PDF を開く
+		// アプリケーションが前面に表示されないように）。範囲は、シートを用紙の大きさの 1 頁にする
+		// eWholeAreaAsOnePage とする（eCurrentView は画面の大きさの頁になる）。他は利用者の設定の
 		// まま（Findings「PDF Export」の「設定」）。
 		VectorWorks::Filing::SExportPDFOptions options = saved_;
 		options.fOpenInViewer = false;
 		options.fExportRangeKind = VectorWorks::Filing::SExportPDFOptions::eWholeAreaAsOnePage;
+		// SetOptions を呼び出す前に記録する（SetOptions が例外を送出した場合も、破棄する際に
+		// 戻す）。
+		changed_ = true;
 		if (pdf_->SetOptions(options) != kVCOMError_NoError) {
 			restore();
-			throw std::runtime_error("PDF の書き出しの設定を変えられませんでした");
+			throw std::runtime_error("PDF の書き出しの設定を変更できませんでした");
 		}
 		VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
 		if (!file || file->Set(TXString(path)) != kVCOMError_NoError) {
@@ -137,7 +151,7 @@ public:
 		return static_cast<std::uint32_t>(pdf_->ExportPDFPages(TXString(sheet)));
 	}
 
-	// ClosePDFDocument から戻った時点で書き終わっている（Findings「PDF Export」の結論）。
+	// ClosePDFDocument から戻った時点で書き込みは完了している（Findings「PDF Export」の結論）。
 	std::uint32_t close() override {
 		auto error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
 		restore();
@@ -145,11 +159,17 @@ public:
 	}
 
 private:
-	// restore は退避した利用者の設定を戻す（fOpenInViewer は保存される設定であるため）。
-	void restore() { (void)pdf_->SetOptions(saved_); }
+	// restore は退避した利用者の設定を戻す（fOpenInViewer は保存される設定であるため）。1 度のみ
+	// 戻す（破棄する際に戻し直さない）。
+	void restore() {
+		changed_ = false;
+		(void)pdf_->SetOptions(saved_);
+	}
 
 	VectorWorks::Filing::IExportPDFPtr pdf_{VectorWorks::Filing::IID_ExportPDF};
 	VectorWorks::Filing::SExportPDFOptions saved_;
+	// open で設定を変更し、まだ戻していないか。
+	bool changed_ = false;
 };
 
 }
