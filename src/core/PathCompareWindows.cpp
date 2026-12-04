@@ -27,17 +27,12 @@ std::wstring normalized(std::string_view text) {
 	if (wide.empty()) {
 		return wide;
 	}
-	// NormalizeString の長さは int であるため、収まらない長さは
-	// 正規化せずに返す（比較が厳格になるのみ）。
-	if (wide.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-		return wide;
-	}
+	// 長さは要求の大きさの上限（1 MiB）で抑えられるため、int に収まる。
 	int size = static_cast<int>(wide.size());
 	// NFC で長くなる文字も存在する（U+0958 は 2 つになる）。領域が不足すれば、返された見積もりと
 	// 現在の 2 倍の大きい方で繰り返す（見積もりが現在の長さ以下でも、正規化を断念しない）。回数に
 	// 上限を設け、停止しなくなることを防止する（2^16 倍で、要求の大きさの上限を十分に超える）。
-	// 2 倍が int に収まらなければ、それ以上は繰り返さない
-	// （桁あふれして負の長さで確保しないように）。
+	// 2 倍は int の上限で抑える（桁あふれして負の長さで確保しないように）。
 	int length = size;
 	for (int attempt = 0; attempt < 16; ++attempt) {
 		std::wstring out(static_cast<std::size_t>(length), L'\0');
@@ -49,10 +44,8 @@ std::wstring normalized(std::string_view text) {
 		if (::GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
 			break;
 		}
-		if (length > std::numeric_limits<int>::max() / 2) {
-			break;
-		}
-		length = std::max(-written, length * 2);
+		length = static_cast<int>(std::min<long long>(std::numeric_limits<int>::max(),
+		                                              std::max<long long>(-written, 2LL * length)));
 	}
 	return wide;
 }

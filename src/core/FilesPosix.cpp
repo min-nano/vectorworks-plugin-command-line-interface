@@ -149,15 +149,14 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 		std::size_t want = std::min(kReadChunk, limit - before);
 		data.resize(before + want);
 		ssize_t got = ::read(fd, data.data() + before, want);
+		data.resize(before + static_cast<std::size_t>(std::max<ssize_t>(got, 0)));
 		if (got < 0) {
-			data.resize(before);
 			if (errno == EINTR) {
 				continue;
 			}
 			closeQuietly(fd);
 			return std::nullopt;
 		}
-		data.resize(before + static_cast<std::size_t>(got));
 		if (got == 0) {
 			break;
 		}
@@ -176,13 +175,15 @@ bool write(const std::string &path, std::string_view data) {
 		return false;
 	}
 	while (!data.empty()) {
+		// 書き込めたのが 0 バイトの成功も失敗とする（同じ呼び出しを
+		// 繰り返して停止しなくならないように）。成功の write は errno を
+		// 変更しないため、事前に 0 とし、EINTR と取り違えない。
+		errno = 0;
 		ssize_t put = ::write(fd, data.data(), data.size());
-		if (put < 0 && errno == EINTR) {
-			continue;
-		}
-		// 書き込めたのが 0 バイトの成功も失敗とする
-		// （同じ呼び出しを繰り返して停止しなくならないように）。
 		if (put <= 0) {
+			if (errno == EINTR) {
+				continue;
+			}
 			closeQuietly(fd);
 			return false;
 		}
