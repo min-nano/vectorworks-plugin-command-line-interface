@@ -310,10 +310,9 @@ func answer(t *testing.T, dir, text string) {
 // 待機を中止した時点で要求が既に受け取られており、猶予の間にも応答が無ければ ErrNoResponse
 // （「実行されていない」と区別する）。
 func TestCallTakenWithoutResponse(t *testing.T) {
-	SetTakenGrace(t, 200*time.Millisecond)
 	dir, _ := fakeplugin.NewHeldDir(t)
 	taken := takeRequest(t, dir)
-	_, err := Open(dir).Call("ping", nil, "", 200*time.Millisecond)
+	_, err := WithTakenGrace(Open(dir), 200*time.Millisecond).Call("ping", nil, "", 200*time.Millisecond)
 	if !errors.Is(err, ErrNoResponse) || errors.Is(err, ErrTimeout) {
 		t.Fatalf("want ErrNoResponse, got %v", err)
 	}
@@ -347,7 +346,6 @@ func TestCallTakenThenAnsweredInGrace(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			SetTakenGrace(t, 5*time.Second)
 			dir, _ := fakeplugin.NewHeldDir(t)
 			taken := takeRequest(t, dir)
 			go func() {

@@ -14,10 +14,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/alecthomas/kong"
 
@@ -44,7 +47,7 @@ const (
 	exitFailure = 1
 	// 使用方法の誤り
 	exitUsage = 2
-	// 待機しきれなかった（no_wait を含む）。要求は実行されない。Vectorworks は実行中である
+	// 待機しきれなかった（no_wait と、待機の中断を含む）。要求は実行されない。Vectorworks は実行中である
 	// （周期処理が届かない重い処理の最中など）。exitDown と区別するのは、呼び出し元が再起動せずに
 	// 待機すればよいと判定できるようにするため。
 	exitTimeout = 3
@@ -91,6 +94,9 @@ type env struct {
 	// 実行中の CLI の実行ファイル。本番環境では os.Executable。install / uninstall が、差し替える
 	// フォルダの中にあれば退避する。
 	executable func() (string, error)
+	// interrupts は、応答を待機する間の中断（本番環境では SIGINT・SIGTERM）で終了する context と、
+	// その通知を解除する関数を返す。テストは任意の時点で取り消す context を返す。
+	interrupts func() (context.Context, context.CancelFunc)
 }
 
 func main() {
@@ -109,6 +115,9 @@ func defaultEnv() env {
 		workDir:    install.WorkDir,
 		pluginsDir: install.DefaultPluginsDir,
 		executable: os.Executable,
+		interrupts: func() (context.Context, context.CancelFunc) {
+			return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		},
 	}
 }
 
@@ -209,8 +218,8 @@ The commands exit with
 	1  any other failure (cannot write, cannot start, cannot locate the spool,
 	   cannot write the output of a success: a tool or install has run then)
 	2  wrong usage
-	3  timed out, or refused for a missing wait file (the tool did not run and will not run;
-	   Vectorworks is running)
+	3  timed out, interrupted while waiting, or refused for a missing wait file (the
+	   tool did not run and will not run; Vectorworks is running)
 	4  the plug-in took the request but no response came (the tool may have run)
 	5  the bridge is not running (or this ${cmd} looks at another spool)
 	6  Vectorworks is running, so install or uninstall did nothing
