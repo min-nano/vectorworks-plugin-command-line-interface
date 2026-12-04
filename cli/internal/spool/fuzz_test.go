@@ -16,7 +16,7 @@ import (
 
 // NestingDepth は手書きの字句処理なので、encoding/json と同じ深さを返すことをファジングで検証する。
 // プラグイン（src/core）の数え方との一致は、通信規則のフィクスチャの depth-64・depth-65 で検証する
-// （docs/fixtures.md）。go test ではシードのみを検証し、CI（go.yml）が -fuzz で定められた時間のみ
+// （docs/fixtures.md）。go test ではシードのみを検証し、CI（test-go.yml）が -fuzz で定められた時間のみ
 // 実行する。
 
 // FuzzNestingDepth は任意のバイト列を与える。シードはプラグイン側のファジング

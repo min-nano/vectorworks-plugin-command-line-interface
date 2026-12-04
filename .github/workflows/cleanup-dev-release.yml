@@ -16,8 +16,8 @@ jobs:
   cleanup:
     # プレリリースを作成するのは同じリポジトリの PR のみ。
     if: github.event.pull_request.head.repo.full_name == github.repository
-    # build.yml と同じグループで実行され、その PR の実行中のビルドを停止してから削除する（削除した
-    # 後に公開されない）。グループの式は build.yml と同じものにする（片方のみを変更すると
+    # ci.yml（build.yml・release.yml を呼び出す）と同じグループで実行され、その PR の実行中のビルドを停止してから
+    # 削除する（削除した後に公開されない）。グループの式は ci.yml と同じものにする（片方のみを変更すると
     # 同じグループに入らない）。PR では PR 番号になる。github.ref で構成すると、マージで閉じた
     # PR では main になり、main の push のビルドを停止して main のリリースが作成されない。ジョブの
     # 段に配置し、後処理が実行される場合（同じリポジトリの PR）のみグループを取得する。
@@ -33,7 +33,7 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       # 形式は scripts/dev-tag.sh が生成するもの（slug が空ならば dev-<PR 番号>-<短い sha>）。
-      # build.yml が下書きを識別するのと同じ形式で照合する。
+      # release.yml が下書きを識別するのと同じ形式で照合する。
       - run: |
           set -eu
           api="repos/$GH_REPO"

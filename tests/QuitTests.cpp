@@ -212,12 +212,14 @@ TEST(QuitRejectsArguments) {
 }
 
 TEST(LifecycleStartsWhenMarked) {
+	TempDir dir;
+	Server server(dir.utf8Path());
 	Lifecycle lifecycle;
 	CHECK(!lifecycle.startup().started);
 	CHECK(!lifecycle.startup().notificationRegistered);
 	CHECK(!lifecycle.notificationRegistered());
 	CHECK(lifecycle.activity() == Activity::Idle);
-	lifecycle.markNotificationRegistered();
+	lifecycle.registerNotification(server, [] { return true; });
 	CHECK(lifecycle.notificationRegistered());
 	CHECK(lifecycle.startup().notificationRegistered);
 	CHECK(!lifecycle.startup().started);
@@ -247,7 +249,7 @@ TEST(LifecycleRaisesTheMarkWhileQuitting) {
 	CHECK(lifecycle.activity() == Activity::Idle);
 }
 
-// 終了の呼び出しが投げても、フラグを下ろす（下ろさないと以後のツールを拒否し続ける）。
+// 終了の呼び出しが例外を送出しても、フラグを解除する（解除しなければ以後のツールを拒否し続ける）。
 TEST(LifecycleLowersTheMarkWhenTheRequestThrows) {
 	Lifecycle lifecycle;
 	bool thrown = false;
@@ -312,7 +314,7 @@ TEST(TickQuitsOnlyAfterStartingWithoutDocuments) {
 	CHECK_EQ(caller.code("b1"), std::string("internal"));
 	CHECK_EQ(caller.member("b1", "detail"),
 	         must(R"({"reason":"starting","notification_registered":false})"));
-	lifecycle.markNotificationRegistered();
+	lifecycle.registerNotification(server, [] { return true; });
 	docs.open.clear();
 	caller.put("b2", quit);
 	VwCli::core::tick(server, kTools, kNow, lifecycle, noRequest);
@@ -369,4 +371,114 @@ TEST(TickQuitsOnlyAfterStartingWithoutDocuments) {
 	CHECK(lifecycle.activity() == Activity::Idle);
 	CHECK(docs.actions().empty());
 	gDocs = nullptr;
+}
+
+namespace {
+
+// 通知の登録を、受付処理の途中（ツールの中）から試みるツール（再入した周期処理で登録を試みる場合を再現する）。
+Lifecycle *gRegisterLifecycle = nullptr;
+Server *gRegisterServer = nullptr;
+int gRegisters = 0;
+
+bool countRegister() {
+	++gRegisters;
+	return true;
+}
+
+Json registersInside(const Json & /*args*/, const ToolContext & /*context*/,
+                     ToolStatus & /*status*/) {
+	gRegisterLifecycle->registerNotification(*gRegisterServer, &countRegister);
+	return Json();
+}
+
+const Tool kRegisterTools[] = {{{"registers", "", "{}", ToolKind::Read}, registersInside}};
+
+}
+
+// 通知の登録は、受付処理の途中と終了の依頼の最中には試みない。
+// いずれも SDK の呼び出しの途中であるため。
+// 前者は、ツールの SDK 呼び出しが処理したイベントから再入した周期処理。
+// 登録できなければフラグを立てずに次回に再試行し、登録できた後は再度試みない。
+TEST(LifecycleRegistersTheNotificationOnlyOutsideServeAndQuit) {
+	TempDir dir;
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	Lifecycle lifecycle;
+	gRegisterLifecycle = &lifecycle;
+	gRegisterServer = &server;
+	gRegisters = 0;
+
+	caller.put("a", R"({"tool":"registers"})");
+	server.serve(kRegisterTools, kNow);
+	CHECK(caller.ok("a"));
+	CHECK_EQ(gRegisters, 0);
+
+	(void)lifecycle.quit([&] { lifecycle.registerNotification(server, &countRegister); });
+	CHECK_EQ(gRegisters, 0);
+	CHECK(!lifecycle.notificationRegistered());
+
+	lifecycle.registerNotification(server, [] {
+		++gRegisters;
+		return false;
+	});
+	CHECK_EQ(gRegisters, 1);
+	CHECK(!lifecycle.notificationRegistered());
+	lifecycle.registerNotification(server, &countRegister);
+	CHECK_EQ(gRegisters, 2);
+	CHECK(lifecycle.notificationRegistered());
+	lifecycle.registerNotification(server, &countRegister);
+	CHECK_EQ(gRegisters, 2);
+	gRegisterLifecycle = nullptr;
+	gRegisterServer = nullptr;
+}
+
+// 通知の登録の途中に再入した周期処理（登録の SDK 呼び出しがイベントを処理した場合）は、登録を
+// 重ねて試行せず、受付処理も実行しない（要求は残し、次の周期処理で処理する）。登録の途中に例外が
+// 送出されても、registering を解除する。
+TEST(LifecycleSkipsTicksReenteredWhileRegistering) {
+	TempDir dir;
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	Lifecycle lifecycle;
+	int registers = 0;
+	int requests = 0;
+	auto noRequest = [&] { ++requests; };
+
+	caller.put("t1", R"({"tool":"@tools"})");
+	lifecycle.registerNotification(server, [&] {
+		++registers;
+		CHECK(lifecycle.registering());
+		lifecycle.registerNotification(server, [&] {
+			++registers;
+			return true;
+		});
+		VwCli::core::tick(server, kTools, kNow, lifecycle, noRequest);
+		CHECK(caller.response("t1").isNull());
+		return false;
+	});
+	CHECK_EQ(registers, 1);
+	CHECK(!lifecycle.registering());
+	CHECK(!lifecycle.notificationRegistered());
+	CHECK(caller.response("t1").isNull());
+
+	VwCli::core::tick(server, kTools, kNow, lifecycle, noRequest);
+	CHECK(caller.ok("t1"));
+
+	bool thrown = false;
+	try {
+		lifecycle.registerNotification(
+		    server, []() -> bool { throw std::runtime_error("通知を登録できなかった"); });
+	} catch (const std::runtime_error &) {
+		thrown = true;
+	}
+	CHECK(thrown);
+	CHECK(!lifecycle.registering());
+	CHECK(!lifecycle.notificationRegistered());
+	lifecycle.registerNotification(server, [&] {
+		++registers;
+		return true;
+	});
+	CHECK_EQ(registers, 2);
+	CHECK(lifecycle.notificationRegistered());
+	CHECK_EQ(requests, 0);
 }

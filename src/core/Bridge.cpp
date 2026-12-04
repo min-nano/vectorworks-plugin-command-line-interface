@@ -72,7 +72,10 @@ void Bridge::sweep() {
 			continue;
 		}
 		std::string id = name.substr(0, name.find('.'));
-		if (waitState(id) != files::WaitState::Held) {
+		// 待機標識を確認できない id のファイルも残置する（待機している呼び出し元のものである
+		// 可能性があるため）。
+		files::WaitState state = waitState(id);
+		if (state == files::WaitState::Released || state == files::WaitState::Missing) {
 			files::remove(path(name));
 		}
 	}

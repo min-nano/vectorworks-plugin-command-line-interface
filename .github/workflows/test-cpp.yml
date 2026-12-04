@@ -1,10 +1,7 @@
-name: cpp
+name: test-cpp
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
@@ -12,12 +9,10 @@ permissions:
 # SDK に依存しない共通部（src/core）の単体テストとファジング（docs/plugin/build-and-release.md
 # 「CI」）。
 # テストは通信規則のフィクスチャ（protocol/fixtures）も読み込む。同じフィクスチャを読み込む Go の
-# テストは go.yml が実行する。
+# テストは test-go.yml が実行する。
 jobs:
   test:
-    # ジョブ名に cpp を付与する。go.yml と同じ名前ではチェックの名前が重複し、必須の
-    # チェックがいずれのジョブを指すか区別できないため（fuzz も同様）。
-    name: cpp test (${{ matrix.os }})
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       # Vectorworks の対応 OS（darwin・windows）でテストする。MSVC には
@@ -77,9 +72,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Test-Path build/Testing/Temporary/LastTestsFailed.log) { throw 'tests failed' }
           if (-not (Test-Path build/coverage.cobertura.xml)) { throw 'no coverage report' }
-      # Go（go.yml の go）と区別して参照できるように、フラグを cpp にする（llvm と msvc は
+      # Go（test-go.yml の go）と区別して参照できるように、フラグを cpp にする（llvm と msvc は
       # 同じフラグに統一する）。
-      # go.yml と同じコミットに固定する。
+      # test-go.yml と同じコミットに固定する。
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -90,7 +85,7 @@ jobs:
   # libFuzzer は Apple の clang に無いため、ubuntu の clang で実行する。単体テストも同じビルドで
   # 実行する。
   fuzz:
-    name: cpp fuzz
+    name: fuzz
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -1,5 +1,5 @@
 // core/Json の解析のファジングのエントリポイント（libFuzzer）。ASan・UBSan と共にビルドし、
-// CI（cpp.yml）が定められた時間のみ実行する。シードは protocol/fixtures/requests（深い入れ子・
+// CI（test-cpp.yml）が定められた時間のみ実行する。シードは protocol/fixtures/requests（深い入れ子・
 // 長い文字列・不正な UTF-8 を含む）。
 //
 // 検証事項: いかなる入力でも異常終了しない（スタックを溢れさせない）。読み取れたものは書き出して

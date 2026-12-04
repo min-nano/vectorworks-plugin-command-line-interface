@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-	Microsoft.CodeCoverage.Console の設定（cpp.yml の Windows の行）。clang の分（llvm-cov に
+	Microsoft.CodeCoverage.Console の設定（test-cpp.yml の Windows の行）。clang の分（llvm-cov に
 	src/core を渡す）と同様に、共通部（src/core）のみを計測する。テストのコードと標準ライブラリの
 	ヘッダは計測しない。正規表現は ECMAScript で、パスの区切りは \。
 -->

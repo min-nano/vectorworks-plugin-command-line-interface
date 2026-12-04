@@ -213,6 +213,37 @@ TEST(BridgeWaitStateFollowsTheCaller) {
 	CHECK(!exists(dir, "y.wait"));
 }
 
+// フォルダの待機標識は、通常のファイルでないため存在しないものとする（いずれの OS でも同じ）。
+// Windows ではフォルダを開けずに拒否されるが、確認できないものとはしない。
+TEST(BridgeWaitThatIsAFolderIsMissing) {
+	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "d.wait");
+	Bridge bridge(dir.utf8Path());
+	CHECK(bridge.waitState("d") == files::WaitState::Missing);
+}
+
+// 存在しない以外の理由で開けない待機標識は、確認できない（Unknown）。
+// 掃除はその id のファイルを残置する（待機している呼び出し元のものである可能性があるため）。
+// 読み取れなくできない環境（POSIX の root）では検証しない（CI の mac と Windows では検証する）。
+TEST(BridgeKeepsTheFilesOfAWaitItCannotCheck) {
+	TempDir dir;
+	put(dir, "u.wait");
+	put(dir, "u.req.json", R"({"tool":"ping"})");
+	put(dir, "u.res.json", R"({"ok":true})");
+	VwCli::test::Deny denied = VwCli::test::denyRead(dir.path() / "u.wait");
+	REQUIRE(denied != VwCli::test::Deny::Failed);
+	if (denied == VwCli::test::Deny::Unsupported) {
+		return;
+	}
+	Bridge bridge(dir.utf8Path());
+	CHECK(bridge.waitState("u") == files::WaitState::Unknown);
+	bridge.sweep();
+	CHECK(exists(dir, "u.wait"));
+	CHECK(exists(dir, "u.req.json"));
+	CHECK(exists(dir, "u.res.json"));
+	VwCli::test::allowRead(dir.path() / "u.wait");
+}
+
 TEST(BridgeReplyPublishesWithoutLeavingTemp) {
 	TempDir dir;
 	Bridge bridge(dir.utf8Path());

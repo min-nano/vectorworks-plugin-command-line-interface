@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -35,9 +36,16 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// インストールされていなくても作業領域を整理する（removeStaging・finishUninstall）ため、常に検証する。
+	// precheck より先に検証するため、作業領域の誤りは vectorworks_running より優先する（precheck はロックを
+	// <Work>/old の下でも読み取るため、リンクを経由させない。また、作業領域の誤りは Vectorworks の終了を待機しても
+	// 解消しないため、待機する呼び出し元に 6 を返さない）。
+	if err := p.plainWork(); err != nil {
+		return nil, err
+	}
 	// install と同じ precheck で、cli の記録を Vectorworks が動作しているかより先に検証する。
-	// ErrRunning（何もしていない）を返すのはここのみであり、後で判明した場合は何かを変更した
-	// 後であるため失敗とする。
+	// ErrRunning（何もしていない）を返すのはここのみであり（上の作業領域の検証の後）、後で判明した場合は
+	// 何かを変更した後であるため失敗とする。
 	if err := precheck(p, name, true); errors.Is(err, ErrRunning) {
 		return &UninstallResult{Outcome: outcomeRunning, Name: name, Remaining: []string{}, Left: []string{}}, err
 	} else if err != nil {
@@ -74,6 +82,8 @@ func Uninstall(o Options, name string) (*UninstallResult, error) {
 		if renameErr := rename(p.oldDir, p.dest); renameErr != nil {
 			return nil, fmt.Errorf("%w; %s cannot be put back (%v): move it back to %s by hand", err, p.oldDir, renameErr, p.dest)
 		}
+		// 戻したことも残す（durable.go）。
+		syncMoves(p.plugins, p.old)
 		_ = removeFile(p.marker)
 		return nil, fmt.Errorf("%w; %s is put back", err, p.dest)
 	}
@@ -107,8 +117,18 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("%w; nothing is removed", err)
 	}
-	switch {
-	case found:
+	// old も、確認できなければ何も変更せずに失敗とする（存在しないとみなすと、old に残存した唯一の版を見落とす）。
+	// 確認するのは、その判定に必要になった時点（found の場合は記録と実行中の CLI の検証の後。その案内を、old を
+	// 確認できない誤りで隠さないため）。なお、<Work>/old そのものを参照できない場合は、先に precheck のロックの
+	// 調査が失敗する（old/<name>/ のみを確認できない場合に、この順序が意味を持つ）。
+	checkOld := func() (bool, error) {
+		there, err := present(p.oldDir)
+		if err != nil {
+			return false, fmt.Errorf("%w; nothing is removed", checkError(p.oldDir, err, uninstallCommand(name)))
+		}
+		return there, nil
+	}
+	if found {
 		// 安全弁: 記録の名前がフォルダ名と一致し、記録の module が実在する場合のみ進行する。
 		record, ok := checkedRecord(p.dest, name)
 		if !ok {
@@ -125,33 +145,65 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 		if _, _, inside := o.runsFrom(p.dest); inside {
 			return nil, false, &RunsInsideError{Dir: p.dest, Tag: record.Tag}
 		}
-		if err := mkdirAll(p.old, 0o700); err != nil {
+		oldThere, err := checkOld()
+		if err != nil {
+			return nil, false, err
+		}
+		if err := mkdirAllSynced(p.old, 0o700); err != nil {
 			return nil, false, err
 		}
 		// uninstall は <Work>/old/<name>/ を削除しない（遵守事項 9）。install のフックが失敗して
 		// Vectorworks が起動した場合の前の版などで、通知せずに削除すると戻せなくなるため。
 		// 同じタグ・同じレジストリ・同じ <Plug-Ins> の install が、その install を完了して
 		// 整理する。
-		if exists(p.oldDir) {
+		if oldThere {
 			return nil, false, fmt.Errorf("%s is left by an install that stopped or kept the new version; nothing is removed. "+
 				"Run install %s@%s again (from the registry %s, into %s) to finish that install (it cleans this up), "+
 				"or delete it, then run uninstall again", p.oldDir, name, record.Tag, record.Registry, p.plugins)
 		}
-		// 標識を書き込んでからフォルダを移動する（移動した後で停止しても、次の uninstall が続きから
-		// 実行できる）。
+		// 標識を書き込んで <Work>/old を Sync してからフォルダを移動する（移動した後で停止しても、次の uninstall が
+		// 続きから実行できる。<Work>/old の Sync は最善の努力で、電源断の後に移動したことのみが残りにくいように。
+		// durable.go）。
+		// 失敗した場合に削除してよいのは、自身が作成した標識のみ（以前の回のものは削除しない。削除処理の制約）。
+		// 存在しないと確認できた場合のみ、自身が作成したとみなす（Lstat の他の誤りでは、存在するものとして扱う）。
+		_, statErr := os.Lstat(p.marker)
+		created := errors.Is(statErr, fs.ErrNotExist)
+		// 書き込みか名前の変更に失敗した標識を残さない（次の uninstall が、中断した uninstall と誤認しないように）。
+		// 削除できなければ、再実行の案内の前に削除するよう示す（案内と矛盾しないように、続く手順として付記する）。
+		leftMarker := func(err error) error {
+			if created && removeFile(p.marker) != nil && exists(p.marker) {
+				return fmt.Errorf("%w; before that, delete %s (it is left)", err, p.marker)
+			}
+			return err
+		}
+		// 誤り（OpenFile・Sync の *fs.PathError）は標識のパスを含むため、パスを重ねない。
 		if err := writeFile(p.marker, nil, 0o600); err != nil {
-			return nil, false, err
+			return nil, false, leftMarker(fmt.Errorf("cannot write the marker (%w); nothing is removed, run %s again",
+				err, uninstallCommand(name)))
 		}
+		syncMoves(p.old)
 		if err := rename(p.dest, p.oldDir); err != nil {
-			_ = removeFile(p.marker)
-			return nil, false, renameError(p.dest, err, uninstallCommand(name))
+			return nil, false, leftMarker(renameError(p.dest, err, uninstallCommand(name)))
 		}
+		// 移動したことを、フックが外部のもの（PATH など）を変更する前に残す（最善の努力。install の置換の後と同じく、
+		// 移動先を先に Sync する）。電源断で移動の前に戻っても、標識が残るため次の uninstall が続きから実行する。
+		syncMoves(p.old, p.plugins)
 		return record, false, nil
-	case exists(p.oldDir):
+	}
+	oldThere, err := checkOld()
+	if err != nil {
+		return nil, false, err
+	}
+	if oldThere {
 		// 前の uninstall が、フォルダを移動した後で停止した。標識が無ければ、install が差し替えの
 		// 途中で停止したのと区別できない（old が唯一の版かもしれない）。
+		// 標識も、確認できなければ何も変更せずに失敗とする（存在しないとみなしても進まないが、理由を取り違えない）。
+		markerThere, err := present(p.marker)
+		if err != nil {
+			return nil, false, fmt.Errorf("%w; nothing is removed", checkError(p.marker, err, uninstallCommand(name)))
+		}
 		record, ok := checkedRecord(p.oldDir, name)
-		if !exists(p.marker) || !ok {
+		if !markerThere || !ok {
 			return nil, false, fmt.Errorf("%s was left by an install or uninstall that stopped halfway, and %s is not there; "+
 				"it may be the only copy of %s. Move it back to %s or delete it", p.oldDir, p.dest, name, p.dest)
 		}

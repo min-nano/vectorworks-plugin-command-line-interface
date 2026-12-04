@@ -198,6 +198,32 @@ TEST(ServeRefusesEveryRequestWhileNested) {
 	gServer = nullptr;
 }
 
+// 確認できない待機標識の要求は、実行せずに no_wait で応答する。
+// 待機しているか否かが不明であるため、実行しない側に倒す。待機標識は削除しない。
+// 読み取れなくできない環境（POSIX の root）では検証しない。
+TEST(ServeRefusesARequestWhoseWaitCannotBeChecked) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	// 先にロックを取得する（取得する際の掃除で削除されないように。確認できない待機標識の
+	// id のファイルは掃除も残置する）。
+	server.serve(kTools, kNow);
+	CHECK(files::write(dir.sub("u.wait"), ""));
+	CHECK(files::write(dir.sub("u.req.json"), R"({"tool":"first"})"));
+	VwCli::test::Deny denied = VwCli::test::denyRead(dir.path() / "u.wait");
+	REQUIRE(denied != VwCli::test::Deny::Failed);
+	if (denied == VwCli::test::Deny::Unsupported) {
+		return;
+	}
+	server.serve(kTools, kNow);
+	VwCli::test::allowRead(dir.path() / "u.wait");
+	CHECK(gCalls.empty());
+	CHECK_EQ(caller.code("u"), std::string("no_wait"));
+	CHECK(!std::filesystem::exists(dir.path() / "u.req.json"));
+	CHECK(std::filesystem::exists(dir.path() / "u.wait"));
+}
+
 TEST(ServeAnswersAnyExceptionWithInternal) {
 	TempDir dir;
 	Server server(dir.utf8Path());

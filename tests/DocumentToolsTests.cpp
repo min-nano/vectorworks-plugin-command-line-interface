@@ -651,6 +651,63 @@ TEST(SaveRestoresTheFrontWhenSavingThrows) {
 	      calls({"list", "switch 22", "list", "save /Users/me/tmp/a.vwx", "list", "switch 11"}));
 }
 
+// 前面を切り替えた後に一覧を読み取れずに例外を送出した場合（前面の確認・保存や閉じた後の読み直し）も、
+// 前面を戻してから例外を送出する（Server が internal で応答する）。いずれのツールも同様。
+TEST(SaveAndCloseRestoreTheFrontWhenTheListThrows) {
+	struct Case {
+		const char *tool;
+		int throwsAt;
+		std::vector<std::string> calls;
+	};
+	const std::vector<Case> cases = {
+	    {"save", 2, calls({"list", "switch 22", "list", "list", "switch 11"})},
+	    {"save", 3,
+		 calls({"list", "switch 22", "list", "save /Users/me/tmp/a.vwx", "list", "list",
+		        "switch 11"})},
+	    {"close", 2, calls({"list", "switch 22", "list", "list", "switch 11"})},
+	    {"close", 3, calls({"list", "switch 22", "list", "close", "list", "list", "switch 11"})},
+	};
+	for (const Case &c : cases) {
+		FakeDocuments docs = sample();
+		docs.listThrowsAt = c.throwsAt;
+		Fs fs;
+		ToolStatus status;
+		bool threw = false;
+		try {
+			if (std::string_view(c.tool) == "save") {
+				VwCli::core::save(saveArgs(kUntitled, "/Users/me/tmp/a.vwx"), docs,
+				                  fs.environment(), status);
+			} else {
+				VwCli::core::close(
+				    Json::object({{"document", Json::string(std::string(kUntitled))}}), docs,
+				    status);
+			}
+		} catch (const std::runtime_error &) {
+			threw = true;
+		}
+		CHECK(threw);
+		CHECK(docs.calls == c.calls);
+	}
+}
+
+// 前面を戻すための読み直しも失敗する場合は、戻さずに、元の例外をそのまま送出する（破棄する際に送出しない）。
+TEST(SaveKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
+	FakeDocuments docs = sample();
+	docs.listThrowsAt = 2;
+	docs.listKeepsThrowing = true;
+	Fs fs;
+	ToolStatus status;
+	std::string message;
+	try {
+		VwCli::core::save(saveArgs(kUntitled, "/Users/me/tmp/a.vwx"), docs, fs.environment(),
+		                  status);
+	} catch (const std::runtime_error &error) {
+		message = error.what();
+	}
+	CHECK_EQ(message, std::string("cannot read the list"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "list"}));
+}
+
 namespace {
 
 using VwCli::core::SheetPdf;
