@@ -115,10 +115,14 @@ func defaultEnv() env {
 		workDir:    install.WorkDir,
 		pluginsDir: install.DefaultPluginsDir,
 		executable: os.Executable,
-		interrupts: func() (context.Context, context.CancelFunc) {
-			return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		},
+		interrupts: notifyInterrupts,
 	}
+}
+
+// notifyInterrupts は、SIGINT（Windows では Ctrl-C も）・SIGTERM で終了する context と、その通知を解除する
+// 関数を返す（env.interrupts の本番環境の値）。
+func notifyInterrupts() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
 // cli is the whole command line.
