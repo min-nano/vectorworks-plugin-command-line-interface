@@ -825,6 +825,26 @@ TEST(ExportPdfExportsTheFrontDocumentWithoutSwitching) {
 	                           "close pdf", "list"}));
 }
 
+// 前面にできなければ（SwitchToOpenFile が偽を返す・真を返しても前面が変化しない）、シートレイヤの
+// 名前も書き出す先も検証せず、PDF を開かずに internal（reason なし）で失敗し、前面を戻す。
+TEST(ExportPdfFailsWhenItCannotSwitch) {
+	for (bool ignored : {false, true}) {
+		FakeDocuments docs = sample();
+		docs.switchFails = !ignored;
+		docs.switchIgnored = ignored;
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		Json result = VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"),
+		                                     docs, pdf, fs.environment(), status);
+		CHECK(result.isNull());
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK(status.detail.isNull());
+		CHECK(docs.calls == calls({"list", "switch 22", "list", "switch 11"}));
+		CHECK(fs.asked.empty());
+	}
+}
+
 TEST(ExportPdfRejectsBadArguments) {
 	for (
 	    const char *args : {
