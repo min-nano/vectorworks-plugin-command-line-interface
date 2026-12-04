@@ -46,7 +46,7 @@ type Handler func(tool string, args json.RawMessage) spool.Response
 // NewDir は 0700 のスプールを作成する。
 func NewDir(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), spool.SpoolDirName)
+	dir := spool.DirIn(t.TempDir())
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

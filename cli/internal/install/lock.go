@@ -17,8 +17,9 @@ import (
 // （判定そのもの、spool.Open の意味は変更しない）。
 func lockState(p places) (bool, error) {
 	var unknown error
-	for _, dir := range []string{filepath.Join(p.plugins, cliName), filepath.Join(p.old, cliName)} {
-		held, err := spool.LockHeld(filepath.Join(dir, spool.SpoolDirName))
+	dest, oldDir := p.foldersOf(cliName)
+	for _, dir := range []string{dest, oldDir} {
+		held, err := spool.LockHeld(spool.DirIn(dir))
 		if held {
 			return true, nil
 		}

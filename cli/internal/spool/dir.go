@@ -32,7 +32,14 @@ func Dir() (string, error) {
 //
 // リンクを解決できなければ、解決する前のパスから導出する（ResolveLinks）。
 func DirOf(executable string) string {
-	return filepath.Join(filepath.Dir(filepath.Dir(ResolveLinks(executable))), SpoolDirName)
+	return DirIn(filepath.Dir(filepath.Dir(ResolveLinks(executable))))
+}
+
+// DirIn は、cli のプラグインのフォルダ folder（<Plug-Ins>/cli、または install が退避した <Work>/old/cli）の
+// 下のスプールの場所を返す。実行ファイルから導出する場合（DirOf）と、install がロックを確認する場合が、
+// 同じ組み立てを使用する。
+func DirIn(folder string) string {
+	return filepath.Join(folder, SpoolDirName)
 }
 
 // ResolveLinks は、実行ファイルのパスのリンクを解決したものを返す（mac の ~/.local/bin/vw2026 は

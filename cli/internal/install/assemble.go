@@ -308,14 +308,21 @@ func writeEntry(file *zip.File, path string) error {
 	return err
 }
 
+// モジュールの拡張子（mac は *.vwlibrary のフォルダ、Windows は *.vlb のファイル）。展開した zip の検証
+// （findModule）と、インストールされた CLI のフォルダの判定（PluginsDirOf）が使用する。
+const (
+	macModuleExt     = ".vwlibrary"
+	windowsModuleExt = ".vlb"
+)
+
 // findModule は、dir に展開した直下の項目の名前 top の内、モジュール（mac は *.vwlibrary の
 // フォルダ、Windows は *.vlb のファイル）が丁度 1 つ存在することを確認し、その名前を返す。
 // 拡張子のみでなく、フォルダかファイルかも確認する（Vectorworks が読み込めない形の zip を
 // インストールしない）。
 func findModule(dir string, top []string, target string) (string, error) {
-	ext, folder, kind := ".vlb", false, "file"
+	ext, folder, kind := windowsModuleExt, false, "file"
 	if strings.HasPrefix(target, "macos-") {
-		ext, folder, kind = ".vwlibrary", true, "folder"
+		ext, folder, kind = macModuleExt, true, "folder"
 	}
 	var found []string
 	for _, name := range top {
