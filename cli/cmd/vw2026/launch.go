@@ -56,8 +56,9 @@ run again.
 `)
 }
 
-// run does not wait: waiting is the caller's choice
-// (docs/design.md「CLI のプリミティブ性の維持」).
+// run does not wait for the bridge: waiting is the caller's choice
+// (docs/design.md「CLI のプリミティブ性の維持」). On macOS it waits only for
+// open to finish, up to launch's limit.
 func (c *launchCmd) run(e *env) int {
 	bridge := open(e)
 	if bridge == nil {

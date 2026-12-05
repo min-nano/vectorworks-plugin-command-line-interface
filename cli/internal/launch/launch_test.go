@@ -177,7 +177,7 @@ func TestStartWaitsForOpen(t *testing.T) {
 	}
 }
 
-// open が上限までに終了しなければ（初回の起動の確認のダイアログの間など）、待機をやめて成功とする（launch が
+// open が上限までに終了しなければ（初回の起動の確認のダイアログの間など）、待機を止めて成功とする（launch が
 // 戻らなくならないように）。
 func TestStartStopsWaitingForOpen(t *testing.T) {
 	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))

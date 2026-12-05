@@ -73,7 +73,7 @@ func command(goos, app string) ([]string, error) {
 	}
 }
 
-// Start は起動して切り離す（CLI が終了しても Vectorworks は残る）。Windows で同一の実行ファイルが
+// Start は起動して切り離す（CLI が終了しても Vectorworks は残る。macOS の open は下記の通り終了を待機する）。Windows で同一の実行ファイルが
 // 既に動作していれば、2 つ目を起動せずに成功とする（macOS の open -a が前面に表示するのみで成功する
 // のと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
 //
