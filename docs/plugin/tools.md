@@ -596,8 +596,8 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
   - `file`: 全ての呼び出しが成功を返したにも関わらず、`to` にファイルが存在しない（ファイルでないものが存在する場合も）。戻り値のみでは
     成否を判定できないため、書き終えた後に確認します。問い合わせが「存在しない」以外の理由で失敗した場合は `os_error` を付与します。
 - **ツールが戻った時点で、PDF の書き込みは完了しています**（`ClosePDFDocument` から戻った時点で完了する）。
-- **時間を要します。** 起動後の最初の書き出しは小さなシートでも 6〜10 秒、A3 のシートは 1 枚 0.4〜1.1 秒、12 枚を 1 つにすると
-  12〜17 秒でした（[Findings「出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#出力)）。
+- **時間を要します。** 起動後の最初の書き出しは小さなシートでも時間を要し、シートの枚数に応じて長くなります
+  （[Findings「出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#出力)）。
   多くのシートを書き出す場合は、`vw2026 call` に長い `--timeout` を指定します（既定は 30 秒）。上限を超えても、プラグインは
   書き出しを継続します（`save` と同じ）。
 - **埋め込む書体は、Vectorworks が動作する計算機にインストールされている書体で決まります。** 書体によっては、描画される文字は正しいものの、PDF の

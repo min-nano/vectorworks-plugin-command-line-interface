@@ -594,16 +594,17 @@ Json serveOnce(Server &server, Caller &caller, std::span<const Tool> tools, cons
 
 }
 
-// ツールの一覧と同じ種類で登録した save・close は、セッション ID なしなら no_session、
+// ツールの一覧と同じ種類で登録した save・close・export_pdf は、セッション ID なしなら no_session、
 // 他のセッション ID なら occupied で、実行されずに拒否される。
-TEST(ServeRefusesSaveAndCloseOutsideTheSession) {
+TEST(ServeRefusesWriteToolsOutsideTheSession) {
 	const Tool tools[] = {VwCli::core::toolOf(VwCli::core::kSaveSpec, &counts),
-	                      VwCli::core::toolOf(VwCli::core::kCloseSpec, &counts)};
+	                      VwCli::core::toolOf(VwCli::core::kCloseSpec, &counts),
+	                      VwCli::core::toolOf(VwCli::core::kExportPdfSpec, &counts)};
 	TempDir dir;
 	Caller caller(dir);
 	Server server(dir.utf8Path());
 	gRuns = 0;
-	for (const char *tool : {"save", "close"}) {
+	for (const char *tool : {"save", "close", "export_pdf"}) {
 		Json refused = serveOnce(server, caller, tools, std::string("a") + tool,
 		                         std::string(R"({"tool":")") + tool + "\"}");
 		CHECK_EQ(*refused.find("code"), Json::string("no_session"));
@@ -611,7 +612,7 @@ TEST(ServeRefusesSaveAndCloseOutsideTheSession) {
 	Json started = serveOnce(server, caller, tools, "b", R"({"tool":"@session_start"})");
 	REQUIRE(started.find("result"));
 	std::string session = started.find("result")->find("session")->asString();
-	for (const char *tool : {"save", "close"}) {
+	for (const char *tool : {"save", "close", "export_pdf"}) {
 		Json other = serveOnce(server, caller, tools, std::string("c") + tool,
 		                       std::string(R"({"tool":")") + tool + R"(","session":"other"})");
 		CHECK_EQ(*other.find("code"), Json::string("occupied"));

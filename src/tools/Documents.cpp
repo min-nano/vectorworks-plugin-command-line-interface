@@ -93,8 +93,15 @@ public:
 	// する時点では FrontGuard が前面の図面を戻しており、他の図面のイベントを閉じるため）。open と
 	// close が、例外を送出する前に閉じる。
 	~SdkSheetPdf() override {
-		if (changed_) {
+		if (!changed_) {
+			return;
+		}
+		try {
 			restore();
+		} catch (...) {
+			// 破棄する際は例外を送出しない（例外の経路で破棄されると
+			// std::terminate になるため。FrontGuard と同じ）。
+			return;
 		}
 	}
 
@@ -149,14 +156,18 @@ public:
 		// ExportPDFPages は現在のレイヤと異なるシートごとに「画面移動」の段を積むため、自身の
 		// イベントで囲み、close で破棄する（Findings「PDF Export」の「段を残さずに書き出す」）。
 		// 名前は破棄するため表示されない。
-		gSDK->SetUndoMethod(kUndoSwapObjects);
-		gSDK->NameUndoEvent("Export PDF");
+		bool undoOpened = false;
 		std::uint32_t error = 0;
 		try {
+			gSDK->SetUndoMethod(kUndoSwapObjects);
+			undoOpened = true;
+			gSDK->NameUndoEvent("Export PDF");
 			error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
 		} catch (...) {
 			// 書き出す図面が前面にある間に閉じる（破棄する際には閉じない）。
-			removeUndo();
+			if (undoOpened) {
+				removeUndo();
+			}
 			throw;
 		}
 		if (error != 0) {
