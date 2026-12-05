@@ -11,7 +11,6 @@
 package launch
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -94,11 +93,22 @@ func Start(argv []string) error {
 
 // runOpen は open を実行して終了を待機し、失敗すればその標準エラーの文言を付けた誤りを返す。コマンドは
 // 引数ごとに引用符で囲んで示す（既定のアプリの名前は空白を含むため）。
+//
+// 標準エラーは一時ファイルで受け取る（パイプで受け取ると、open が終了しても、その標準エラーを受け継いだ
+// 子のプロセスが残っている間は待機が終わらないため。ファイルならば open の終了のみを待機する）。
 func runOpen(cmd *exec.Cmd) error {
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr, err := os.CreateTemp("", edition.Command+"-open-*")
+	if err != nil {
+		return fmt.Errorf("%q: cannot capture its standard error: %w", cmd.Args, err)
+	}
+	defer func() {
+		_ = stderr.Close()
+		_ = os.Remove(stderr.Name())
+	}()
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		if message := strings.TrimSpace(stderr.String()); message != "" {
+		output, _ := os.ReadFile(stderr.Name())
+		if message := strings.TrimSpace(string(output)); message != "" {
 			return fmt.Errorf("%q: %w: %s", cmd.Args, err, message)
 		}
 		return fmt.Errorf("%q: %w", cmd.Args, err)

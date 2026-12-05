@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -22,9 +23,27 @@ const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 // コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
+// helperOrphanEnv が設定されていれば、起動される側は、その値の時間だけ待機する子のプロセスを、自身の標準エラーを
+// 受け継がせて起動し、直ちに終了する（終了した後も、標準エラーを保持するプロセスが残る open の代替）。
+const helperOrphanEnv = edition.EnvPrefix + "LAUNCH_TEST_ORPHAN"
+
+// helperSleepEnv が設定されていれば、起動される側はその時間だけ待機してから終了する。
+const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
+
 func TestMain(m *testing.M) {
+	if sleep, err := time.ParseDuration(os.Getenv(helperSleepEnv)); err == nil {
+		time.Sleep(sleep)
+		os.Exit(0)
+	}
 	if marker := os.Getenv(helperEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("started"), 0o600)
+		if orphan := os.Getenv(helperOrphanEnv); orphan != "" {
+			child := exec.Command(os.Args[0])
+			child.Env = append(os.Environ(), helperSleepEnv+"="+orphan)
+			child.Stderr = os.Stderr
+			_ = child.Start()
+			os.Exit(0)
+		}
 		if message := os.Getenv(helperFailEnv); message != "" {
 			fmt.Fprintln(os.Stderr, message)
 			os.Exit(1)
@@ -167,6 +186,39 @@ func TestStartWaitsForOpen(t *testing.T) {
 			// 文言の無い失敗は、コマンドと終了の状態のみを示す（空の文言を付けない）。
 			t.Errorf("failure without a message: %q", err)
 		}
+	}
+}
+
+// open の終了を待機するのは open のみで、open の標準エラーを受け継いだ子のプロセスが残っていても戻る。
+func TestStartDoesNotWaitForTheChildrenOfOpen(t *testing.T) {
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	t.Cleanup(func() { removeWhenReleased(t, fake) })
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
+	t.Setenv(helperOrphanEnv, "3s")
+	start := time.Now()
+	if err := Start([]string{fake, "-a", "Vectorworks"}); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("waited for the child of open: %s", elapsed)
+	}
+}
+
+// open の標準エラーを受け取る一時ファイルを作成できなければ、open を実行せずに誤りを返す。
+func TestStartReportsWhenItCannotCaptureOpen(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, missing)
+	}
+	original := macOpen
+	macOpen = "open-that-does-not-run"
+	t.Cleanup(func() { macOpen = original })
+	if err := Start([]string{macOpen, "-a", "Vectorworks"}); err == nil ||
+		!strings.Contains(err.Error(), "cannot capture") {
+		t.Fatalf("want an error, got %v", err)
 	}
 }
 
