@@ -271,6 +271,23 @@ func TestInstallFromLocalRegistry(t *testing.T) {
 	if r.code != exitRunning || !strings.Contains(r.stdout, `"outcome":"vectorworks_running"`) {
 		t.Fatalf("running: %+v", r)
 	}
+	// --live（と環境変数）ならば、同じタグはフックを実行せずに up_to_date とする。
+	r = invoke(t, opts{plugins: plugins, vars: vars}, "install", "demo@d1", "--live")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"outcome":"up_to_date"`) {
+		t.Fatalf("--live: %+v", r)
+	}
+	liveVars := map[string]string{edition.EnvPrefix + "REGISTRY": registryPath, edition.EnvPrefix + "INSTALL_LIVE": "true"}
+	r = invoke(t, opts{plugins: plugins, vars: liveVars}, "install", "demo@d1")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"outcome":"up_to_date"`) {
+		t.Fatalf(edition.EnvPrefix+"INSTALL_LIVE: %+v", r)
+	}
+	// live を宣言していない版は、動作中には差し替えず、理由を message に記載して 6 で終了する。
+	os.WriteFile(filepath.Join(tmp, "d2.json"), bytes.Replace(manifest, []byte(`"d1"`), []byte(`"d2"`), 1), 0o644)
+	r = invoke(t, opts{plugins: plugins, vars: vars}, "install", "demo@d2", "--live")
+	if r.code != exitRunning || !strings.Contains(r.stdout, `"outcome":"vectorworks_running"`) ||
+		!strings.Contains(r.stdout, `"message":`) || !strings.Contains(r.stderr, "declares no live") {
+		t.Fatalf("--live without live: %+v", r)
+	}
 }
 
 func exist(path string) bool {

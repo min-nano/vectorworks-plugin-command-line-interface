@@ -289,3 +289,64 @@ func TestFilePath(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestParseManifestLive(t *testing.T) {
+	sha := strings.Repeat("0a", 32)
+	hooks := `,"hooks":{"install":["sh","hooks/install.sh"]}`
+	live := func(body string) string {
+		return manifestJSON("https://x/a.zip", sha, hooks+`,"live":`+body)
+	}
+	m, err := ParseManifest([]byte(live(`{"shell":"s-1","paths":["Payload.vwpayload","payload/sub"]}`)), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.Targets["macos-arm64"].Live
+	if got == nil || got.Shell != "s-1" || strings.Join(got.Paths, " ") != "Payload.vwpayload payload/sub" {
+		t.Fatalf("%+v", got)
+	}
+	if m, err := ParseManifest([]byte(manifestJSON("https://x/a.zip", sha, hooks)), true); err != nil || m.Targets["macos-arm64"].Live != nil {
+		t.Fatalf("a manifest without live: %v", err)
+	}
+	for name, body := range map[string]string{
+		"no shell":          `{"paths":["p"]}`,
+		"bad shell":         `{"shell":"-s","paths":["p"]}`,
+		"no paths":          `{"shell":"s"}`,
+		"empty paths":       `{"shell":"s","paths":[]}`,
+		"empty path":        `{"shell":"s","paths":[""]}`,
+		"absolute":          `{"shell":"s","paths":["/p"]}`,
+		"dotdot":            `{"shell":"s","paths":["a/../p"]}`,
+		"dot":               `{"shell":"s","paths":["./p"]}`,
+		"trailing dot":      `{"shell":"s","paths":["p."]}`,
+		"empty part":        `{"shell":"s","paths":["a//p"]}`,
+		"trailing slash":    `{"shell":"s","paths":["p/"]}`,
+		"backslash":         `{"shell":"s","paths":["a\\p"]}`,
+		"space":             `{"shell":"s","paths":["a p"]}`,
+		"twice":             `{"shell":"s","paths":["p","p"]}`,
+		"twice in case":     `{"shell":"s","paths":["p","P"]}`,
+		"nested":            `{"shell":"s","paths":["a","a/b"]}`,
+		"nested in case":    `{"shell":"s","paths":["A/b","a"]}`,
+		"hook inside":       `{"shell":"s","paths":["hooks"]}`,
+		"hook is the path":  `{"shell":"s","paths":["HOOKS/install.sh"]}`,
+		"paths not a list":  `{"shell":"s","paths":"p"}`,
+		"shell not a value": `{"shell":1,"paths":["p"]}`,
+	} {
+		if _, err := ParseManifest([]byte(live(body)), true); err == nil {
+			t.Errorf("%s: should fail", name)
+		}
+	}
+	// 名前の前方が一致するだけのものは、中にあるとみなさない。
+	if _, err := ParseManifest([]byte(live(`{"shell":"s","paths":["hooksdata","a","ab"]}`)), true); err != nil {
+		t.Errorf("a prefix of a name is not nesting: %v", err)
+	}
+}
+
+func TestLiveSamePaths(t *testing.T) {
+	a := &Live{Shell: "s", Paths: []string{"x", "y"}}
+	for paths, want := range map[string]bool{
+		"y x": true, "x y": true, "x": false, "x y z": false, "x Y": false,
+	} {
+		if got := a.SamePaths(&Live{Shell: "s", Paths: strings.Fields(paths)}); got != want {
+			t.Errorf("%s: %v", paths, got)
+		}
+	}
+}
