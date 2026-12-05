@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -144,7 +145,20 @@ type Bridge struct {
 	// afterWithdraw は、要求が受け取られていた場合に、応答を最後に確認する直前に呼び出す関数（テストが、
 	// その間に届いた応答を確実に再現する。newID と同じ理由で、パッケージの変数にしない）。
 	afterWithdraw func(id string)
+	// lockInterval は、待機する間にロックを確認する間隔。0 ならば defaultLockInterval（テストが短縮する）。
+	lockInterval time.Duration
+	// lockHeld は、待機する間にロックが取得されているかを確認する関数。nil ならばスプールのロックを
+	// 確認する（テストが、確認の結果の列を与える）。
+	lockHeld func() bool
 }
+
+// defaultLockInterval は、待機する間にロックを確認する間隔。
+const defaultLockInterval = time.Second
+
+// stoppedChecks は、待機を中止するまでに、ロックが解放されているのを続けて確認する回数。1 度のみでは
+// 中止しない（ロックが一時的に解放される間 ― 他の Vectorworks が引き継ぐ間など ― を停止と
+// 取り違えないため）。
+const stoppedChecks = 2
 
 // LockHeld は、スプール dir のロックが取得されているか（Open と同じ判定。
 // docs/protocol.md「生存の判定」）。存在しない以外の理由でロックを調査できなければ、そのエラーも
@@ -229,6 +243,10 @@ func NewID(now time.Time) string {
 //     待機せずに ErrNoResponse（実行されたかは判明しない）とする（期限まで応答しなかったツールが
 //     直後に応答することは稀であり、待機を延長しても得るものが少ないため）。
 //
+// 待機する間も lockInterval ごとにロックを確認し、続けて stoppedChecks 回解放されていれば、期限の前でも
+// 同じ手順で待機を中止する（Vectorworks が終了・異常終了したことを、期限まで待機せずに示すため）。
+// 要求を削除できれば ErrNotRunning、削除できなければ ErrNoResponse とする。
+//
 // no_wait の応答は通信規則の種別で「実行しなかった」を意味するので、ツールの失敗ではなく
 // ErrNoWait として返す（中止した後にプラグインが受け取った場合や、.wait が想定外に消失した場合に
 // 届く）。busy / occupied / no_session も「実行しなかった」なので、ErrBusy / ErrOccupied /
@@ -276,6 +294,18 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 	}
 
 	deadline := time.Now().Add(timeout)
+	// 待機する間にロックの解放を監視し、停止と判定したら waitCtx を終了する。
+	waitCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	var stopped atomic.Bool
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		b.watchLock(waitCtx, func() {
+			stopped.Store(true)
+			stopWatching()
+		})
+	}()
 	// receive は until まで応答を待機する。届けば arrived を真にして、検証した結果を返す。
 	receive := func(ctx context.Context, until time.Time) (response *Response, arrived bool, err error) {
 		response, malformed := pollResponse(ctx, responsePath, until)
@@ -288,17 +318,23 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 		response, err = checkResponse(tool, response)
 		return response, true, err
 	}
-	if response, arrived, err := receive(ctx, deadline); arrived {
+	response, arrived, err := receive(waitCtx, deadline)
+	stopWatching()
+	<-watched
+	if arrived {
 		return response, err
 	}
 	interrupted := ctx.Err() != nil
+	bridgeStopped := stopped.Load()
 
 	// 待機を中止してから要求を削除する（削除してから中止すると、その間にプラグインが要求を
 	// 取り出して .wait を試し、実行してしまうことがある）。削除できれば、誰も待機しない応答も
 	// 残らない。
 	stopWaiting()
 	if os.Remove(requestPath) == nil {
-		if !Open(b.Dir).Running {
+		// 停止と判定した後にロックが再び取得されていても（他の Vectorworks が引き継いだなど）、要求は
+		// 取り下げてあるので、停止したとして返す。
+		if bridgeStopped || !Open(b.Dir).Running {
 			return nil, fmt.Errorf("%w (stopped while waiting for %s)", ErrNotRunning, tool)
 		}
 		if interrupted {
@@ -313,10 +349,47 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 	if response, arrived, err := receive(context.Background(), time.Time{}); arrived {
 		return response, err
 	}
-	if interrupted {
+	switch {
+	case bridgeStopped:
+		return nil, fmt.Errorf("%w (%s, the bridge stopped; it may have run)", ErrNoResponse, tool)
+	case interrupted:
 		return nil, fmt.Errorf("%w (%s, interrupted; it may have run)", ErrNoResponse, tool)
 	}
 	return nil, fmt.Errorf("%w (%s, %s; it may have run)", ErrNoResponse, tool, timeout)
+}
+
+// watchLock は ctx が終了するまで lockInterval ごとにロックを確認し、続けて stoppedChecks 回
+// 解放されていれば stop を呼び出して戻る。確認できないロックは、Open と同じく解放されているとする。
+func (b *Bridge) watchLock(ctx context.Context, stop func()) {
+	interval := b.lockInterval
+	if interval == 0 {
+		interval = defaultLockInterval
+	}
+	held := b.lockHeld
+	if held == nil {
+		held = func() bool {
+			locked, _ := lockState(filepath.Join(b.Dir, LockFile))
+			return locked
+		}
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	released := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if held() {
+			released = 0
+			continue
+		}
+		if released++; released >= stoppedChecks {
+			stop()
+			return
+		}
+	}
 }
 
 // checkResponse は届いた応答を検証し、呼び出し元へ返す形にする（docs/protocol.md「応答」）。
