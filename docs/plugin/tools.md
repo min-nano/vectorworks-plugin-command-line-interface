@@ -543,7 +543,9 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
 - **同一の計算機・同一の設定であれば、GUI のパブリッシュ・「PDF の取り出し」と画素単位で同一の PDF になります**
   （[Findings「PDF Export」の結論](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#結論)）。
   パブリッシュのセットは SDK から作成できないため使用せず、書き出すシートは呼び出し元が `sheets` で決定します。
-- 種類は `app` です（`save` と同じく、図面の内容を変更せずにファイルに書き込む。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。
+- 種類は `app` です（ファイルに書き込み、前面の図面を一時的に切り替える。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。書き出しに
+  伴う下記のシートの内容の更新は取り消しの対象にならないため、[通信規則「予約ツール」](../protocol.md#予約ツール)の `kind` の定義により、
+  図面の内容の変更に含めません。やり直しの履歴の消去と、保存が必要な状態になることも同様です。
 - **`document`** は `save`・`close` と同じです（`documents` の `path` と完全に一致する図面。存在しなければ `invalid_args`、
   2 枚以上ならば `document_ambiguous`。[図面を操作するツール](#図面を操作するツールdocumentssaveclose)）。
 - **`sheets`** はシートレイヤの名前の配列であり、**この順に 1 枚 1 頁で並びます**。`layers` の `kind` が `sheet` の `name` を渡します。

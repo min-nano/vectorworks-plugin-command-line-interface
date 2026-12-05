@@ -116,4 +116,5 @@ Windows では Vectorworks 2026 を 2 つ起動でき、どちらのプラグイ
   undo 1 つ）。終了せずに戻ると記録が数十秒開いたままになり、その間の書き込みがそこへ含まれるためです
   （[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 7「落とし穴」）。自身で終了する限り、
   他の記録と混在しないので、受付処理は undo の記録が開いているか否かを確認しません
-  （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。
+  （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。種類 `app` の `export_pdf` は例外で、自身の記録を
+  開いて破棄するため、ツールの中で確認し、開いていれば拒否します（[ツール「export_pdf」](tools.md#export_pdf)）。

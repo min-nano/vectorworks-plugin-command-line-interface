@@ -46,7 +46,8 @@ inline constexpr ToolSpec kCloseSpec{
     R"("required":["document"],"additionalProperties":false})",
     ToolKind::App};
 
-// export_pdf は図面の内容を変更せず、ファイルに書き込む App（save と同じ）。
+// export_pdf はファイルに書き込む App。書き出しに伴う古いビューポートなどの更新は取り消しの対象に
+// ならないため、図面の内容の変更に含めない（docs/protocol.md「予約ツール」）。
 inline constexpr ToolSpec kExportPdfSpec{
     "export_pdf",
     "名指した図面のシートレイヤを、sheets の順に 1 枚 1 頁で to の新しい PDF へ書き出す"
