@@ -56,9 +56,9 @@ std::optional<std::string> modulePathOf(const void *address);
 std::optional<std::string> absolute(const std::string &path);
 #endif
 
-// makeDirectories は path を作成する（親も存在しなければ作成する。POSIX は 0700）。既に存在すれば
-// 何もしない。所有者と権限は確認しない。
-bool makeDirectories(const std::string &path, std::string &error);
+// makeDirectory は path を作成する（POSIX は 0700）。親は作成しない（親が存在しなければ失敗する）。
+// 既に存在すれば何もしない。所有者と権限は確認しない。
+bool makeDirectory(const std::string &path, std::string &error);
 
 // list はディレクトリの中の名前を返す（. と .. を除く）。読み取れなければ空。
 std::optional<std::vector<std::string>> list(const std::string &dir);
@@ -119,6 +119,9 @@ public:
 	// 繰り返さない。同期のサービスなどが、その度に動作しないように）。
 	Result take(const std::string &path, std::string &error);
 	bool held() const { return handle_ != kNone; }
+	// removed は、保持しているファイルが削除されたか（名前が全て無くなった・削除が予約された）。
+	// 移動されたのみならば偽。確認できない場合と、保持していない場合も偽。
+	bool removed() const;
 	void release();
 
 private:
