@@ -16,8 +16,8 @@ import (
 
 // failRecordWrite は、<Plug-Ins>/<name>/ の記録の書き換えを失敗させる（記録は <Work>/staging/<name>/ に
 // 一時ファイルを書き込んでから置換するため、その一時ファイルを書き込めなくする）。返す関数で途中でも元に戻せる。
-// 構築の際の記録の書き込み（同じ場所の同じ名前）は失敗させない。構築の場所に展開したファイル（version.txt）の
-// 有無で区別する（記録を書き換える際の構築の場所は、作成した直後で空である）。
+// 構築の際の記録の書き込み（同じ場所の同じ名前）は失敗させない。構築の場所に展開したファイル（version.txt。
+// テストの release が必ず含む）の有無で区別する（記録を書き換える際の構築の場所は、作成した直後で空である）。
 func failRecordWrite(t *testing.T, h *harness, name string) (restore func()) {
 	t.Helper()
 	stage := filepath.Join(h.work, "staging", name)

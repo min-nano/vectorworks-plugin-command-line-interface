@@ -60,8 +60,8 @@ func writeRecord(dir string, record *Record) error {
 // よいもの（構築の場所。CLAUDE.md の遵守事項 9）に収まり、プラグインのフォルダに残らないように。
 // 名前の変更で置換できるのは、<Plug-Ins> と <Work> が同一のボリュームにある前提による（遵守事項 3）。
 // 差し替えの後は構築の場所が存在しない（<Plug-Ins>/<name>/ へ移動した）ため作成し、置換の後で
-// 削除する（削除できなくても、finishInstall の後処理と次の回が削除する。この後の settleOld の
-// discard も、構築の場所を削除してから使用する）。
+// 構築の場所と zip（もう不要）を削除する（削除できなくても、finishInstall の後処理と次の回が削除する。
+// この後の settleOld の discard も、構築の場所を削除してから使用する）。
 func clearHookPending(p places) error {
 	path := filepath.Join(p.dest, RecordFile)
 	// フックが記録を削除した・破損させた場合も、読み取れないという 1 つの誤りとする
@@ -84,7 +84,9 @@ func clearHookPending(p places) error {
 	// 読み取れた JSON の値のみであるため、失敗しない。
 	out, _ := json.MarshalIndent(fields, "", "\t")
 	err = replaceFile(path, p.stageDir, append(out, '\n'))
-	_ = removeAll(p.stageDir)
+	// removeStaging で削除する（前の回の discard が構築の場所に残した前の版があれば、その移動を Sync して
+	// から削除する。removeStaging の順序を保つ）。
+	_ = removeStaging(p)
 	return err
 }
 
