@@ -120,7 +120,8 @@ public:
 	// open は利用者の書き出しの設定を退避し、書き出す設定（fOpenInViewer を偽・
 	// eWholeAreaAsOnePage）にし、自身の undo イベントを開いてから path の PDF を開く
 	// （OpenPDFDocument）。VCOMError を返す（0 は成功）。失敗した場合は undo イベントを破棄し、
-	// 設定を戻してから返す。
+	// 設定を戻してから返す。例外を送出する場合も、開いた undo イベントは送出する前に破棄する
+	// （書き出す図面が前面にある間に。close も同様）。
 	virtual std::uint32_t open(const std::string &path) = 0;
 	// page は開いた PDF にシート sheet の頁を追加する（ExportPDFPages）。VCOMError を返す。
 	virtual std::uint32_t page(const std::string &sheet) = 0;

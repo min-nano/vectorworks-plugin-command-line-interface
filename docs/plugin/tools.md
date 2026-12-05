@@ -68,7 +68,8 @@ Vectorworks を終了させる `quit` があります。更新はツールでは
    使用するものに適合している）。`documents` は失敗にせず空の一覧を返し、`ping` は失敗せずに `document_open` を偽にします。
 3. 引数が指定するもの（`document`・`layer`・`export_pdf` の `sheets`）が実在しない → `invalid_args`。指定するものが 1 つに定まらない
    （`document` に一致する図面が 2 枚以上 → `internal`（`document_ambiguous`）、`layer` に一致するレイヤが 2 枚以上 →
-   `internal`（`layer_ambiguous`））。
+   `internal`（`layer_ambiguous`））。`export_pdf` は `document` を検証した後、`sheets` を検証する前に図面を前面にし、前面にできなければ
+   その時点で `internal`（`reason` なし）で失敗します（シートレイヤの名前は前面の図面からのみ読み取れるため。[`export_pdf`](#export_pdf)）。
 4. ツールごとの状態（`save`・`export_pdf` は[保存先の検証「状態の検証」](save-target.md#状態の検証)の順）→ `internal`。
 
 **ツールが返す失敗の `invalid_args` と `internal` は、次のように区別します**（[通信規則「応答」](../protocol.md#応答idresjson)）。
@@ -322,6 +323,8 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
   [通信規則「生存の判定」](../protocol.md#生存の判定)）。
 
 ## 図面を操作するツール（`documents`・`save`・`close`）
+
+シートレイヤを PDF に書き出す [`export_pdf`](#export_pdf) も、`document` をここと同じ規則で指定します。
 
 `quit` の前に図面を整理する（残したい図面を新しいパスへ保存する・図面を閉じる）ためのツールです。使用する SDK 呼び出しは SDK
 リファレンスで確認済みです（[Findings「指定した図面を保存する・閉じる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#指定した図面を保存する閉じる前面に依存せず)。

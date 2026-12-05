@@ -88,13 +88,11 @@ public:
 	SdkSheetPdf() = default;
 	SdkSheetPdf(const SdkSheetPdf &) = delete;
 	SdkSheetPdf &operator=(const SdkSheetPdf &) = delete;
-	// undo イベントを開いたまま・設定を変更したまま破棄する場合（close が例外を
-	// 送出した場合など）も、イベントを破棄し、利用者の設定を戻す（段と、
-	// fOpenInViewer と範囲の変更が残らないように）。
+	// 設定を変更したまま破棄する場合（open・close が例外を送出した場合など）も、利用者の設定を
+	// 戻す（fOpenInViewer と範囲の変更が残らないように）。undo イベントはここでは閉じない（破棄
+	// する時点では FrontGuard が前面の図面を戻しており、他の図面のイベントを閉じるため）。open と
+	// close が、例外を送出する前に閉じる。
 	~SdkSheetPdf() override {
-		if (undoOpened_) {
-			removeUndo();
-		}
 		if (changed_) {
 			restore();
 		}
@@ -153,8 +151,14 @@ public:
 		// 名前は破棄するため表示されない。
 		gSDK->SetUndoMethod(kUndoSwapObjects);
 		gSDK->NameUndoEvent("Export PDF");
-		undoOpened_ = true;
-		auto error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
+		std::uint32_t error = 0;
+		try {
+			error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
+		} catch (...) {
+			// 書き出す図面が前面にある間に閉じる（破棄する際には閉じない）。
+			removeUndo();
+			throw;
+		}
 		if (error != 0) {
 			removeUndo();
 			restore();
@@ -168,19 +172,22 @@ public:
 
 	// ClosePDFDocument から戻った時点で書き込みは完了している（Findings「PDF Export」の結論）。
 	std::uint32_t close() override {
-		auto error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
+		std::uint32_t error = 0;
+		try {
+			error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
+		} catch (...) {
+			// 書き出す図面が前面にある間に閉じる（破棄する際には閉じない）。
+			removeUndo();
+			throw;
+		}
 		removeUndo();
 		restore();
 		return error;
 	}
 
 private:
-	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。1 度のみ閉じる
-	// （破棄する際に閉じ直さない）。
-	void removeUndo() {
-		undoOpened_ = false;
-		(void)gSDK->EndAndRemoveUndoEvent();
-	}
+	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。
+	static void removeUndo() { (void)gSDK->EndAndRemoveUndoEvent(); }
 
 	// restore は退避した利用者の設定を戻す（fOpenInViewer は保存される設定であるため）。1 度のみ
 	// 戻す（破棄する際に戻し直さない）。
@@ -193,8 +200,6 @@ private:
 	VectorWorks::Filing::SExportPDFOptions saved_;
 	// open で設定を変更し、まだ戻していないか。
 	bool changed_ = false;
-	// open で undo イベントを開き、まだ閉じていないか。
-	bool undoOpened_ = false;
 };
 
 }

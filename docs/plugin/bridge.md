@@ -11,7 +11,7 @@
 | `src/core/Json.{h,cpp}` | 依らない | 小規模な JSON の実装。読み取りの挙動は Go の `encoding/json` に合わせる（[通信規則「要求」](../protocol.md#要求idreqjson)）。実数の書き出しの規則は[ツール「共通の規則」](tools.md#共通の規則) |
 | `src/core/Files.{h,cpp}`・`FilesPosix.cpp`・`FilesWindows.cpp` | 依らない | スプールに使用する OS の呼び出し（ロック・待機標識・読み書き・自身のモジュールの場所）。開き方の規則は[通信規則「ファイル」](../protocol.md#ファイル)と[「プラグイン側の義務」](../protocol.md#プラグイン側の義務) |
 | `src/core/WindowsPath.{h,cpp}` | 依らない | Windows のパスに `\\?\` を付加する変換と、UTF-8 と UTF-16 の変換。WIN32 の場合のみビルドし、スプールと `save` の保存先の検証が共に使用する |
-| `src/core/SaveTarget.{h,cpp}`・`SaveTargetPosix.cpp`・`SaveTargetWindows.cpp` | 依らない | `save` の保存先の検証（[保存先の検証](save-target.md)） |
+| `src/core/SaveTarget.{h,cpp}`・`SaveTargetPosix.cpp`・`SaveTargetWindows.cpp` | 依らない | `save` の保存先と `export_pdf` の書き出す先の検証（[保存先の検証](save-target.md)） |
 | `src/core/PathCompare.h`・`PathCompareMac.cpp`・`PathCompareWindows.cpp` | 依らない | `save` の `to` と開いている図面のパスを比較する OS の呼び出し。APPLE と WIN32 の場合のみビルドする（[保存先の検証「パスの一致の判定」](save-target.md#パスの一致の判定)） |
 | `src/core/Bridge.{h,cpp}` | 依らない | スプール 1 つの操作と、モジュールのパスからスプールの場所を算出する処理（[スプールの準備](#スプールの準備)） |
 | `src/core/Serve.{h,cpp}` | 依らない | 1 回の受付処理の手順と占有のセッション ID（[1 回の受付処理](#1-回の受付処理coreserverserve)） |
