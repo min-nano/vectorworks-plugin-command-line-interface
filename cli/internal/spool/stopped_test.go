@@ -50,7 +50,7 @@ func TestCallKeepsWaitingThroughABriefRelease(t *testing.T) {
 	dir, _ := fakeplugin.NewHeldDir(t)
 	// 確認の結果を、解放・取得の交互にする（続けて解放されていることは無い）。
 	var checks atomic.Int64
-	held := func() bool { return checks.Add(1)%2 == 0 }
+	held := func() (bool, error) { return checks.Add(1)%2 == 0, nil }
 	answerAfter(t, dir, `{"ok":true,"result":{}}`, func() bool { return checks.Load() >= 10 })
 	response, err := WithLockProbe(Open(dir), 10*time.Millisecond, held).Call("ping", nil, "", time.Minute)
 	if err != nil || !response.OK {
@@ -62,7 +62,7 @@ func TestCallKeepsWaitingThroughABriefRelease(t *testing.T) {
 // あるので ErrNotRunning とする。
 func TestCallReportsAStopEvenIfTheLockIsTakenAgain(t *testing.T) {
 	dir, _ := fakeplugin.NewHeldDir(t)
-	_, err := WithLockProbe(Open(dir), 10*time.Millisecond, func() bool { return false }).
+	_, err := WithLockProbe(Open(dir), 10*time.Millisecond, func() (bool, error) { return false, nil }).
 		Call("ping", nil, "", time.Minute)
 	if !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("want ErrNotRunning, got %v", err)
@@ -91,4 +91,23 @@ func answerAfter(t *testing.T, dir, text string, ready func() bool) {
 		}
 		_ = WriteAtomically(filepath.Join(dir, id+ResponseSuffix), []byte(text))
 	}()
+}
+
+// 確認できなかった回が間にあれば、解放を数え直す（動作している Vectorworks への要求を、確認の失敗で
+// 取り下げない）。
+func TestCallKeepsWaitingWhenTheLockCannotBeChecked(t *testing.T) {
+	dir, _ := fakeplugin.NewHeldDir(t)
+	var checks atomic.Int64
+	// 解放と確認の失敗が交互に続く（確認の失敗を飛ばして数えると、続けて解放されていたことになる）。
+	held := func() (bool, error) {
+		if checks.Add(1)%2 == 0 {
+			return false, errors.New("permission denied")
+		}
+		return false, nil
+	}
+	answerAfter(t, dir, `{"ok":true,"result":{}}`, func() bool { return checks.Load() >= 10 })
+	response, err := WithLockProbe(Open(dir), 10*time.Millisecond, held).Call("ping", nil, "", time.Minute)
+	if err != nil || !response.OK {
+		t.Fatalf("want the response, got %+v %v", response, err)
+	}
 }

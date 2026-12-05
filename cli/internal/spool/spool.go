@@ -149,7 +149,7 @@ type Bridge struct {
 	lockInterval time.Duration
 	// lockHeld は、待機する間にロックが取得されているかを確認する関数。nil ならばスプールのロックを
 	// 確認する（テストが、確認の結果の列を与える）。
-	lockHeld func() bool
+	lockHeld func() (bool, error)
 }
 
 // defaultLockInterval は、待機する間にロックを確認する間隔。
@@ -319,13 +319,17 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 		return response, true, err
 	}
 	response, arrived, err := receive(waitCtx, deadline)
+	// 期限の前に戻ったかを、監視を止める前に記録する（期限と停止の判定が重なった場合に、期限で
+	// 戻ったものを停止と取り違えないように）。
+	early := time.Now().Before(deadline)
 	stopWatching()
-	<-watched
 	if arrived {
+		// 監視の終了を待機しない（確認の途中ならば、届いた応答を返すのが遅れるため）。
 		return response, err
 	}
+	<-watched
 	interrupted := ctx.Err() != nil
-	bridgeStopped := stopped.Load()
+	bridgeStopped := early && stopped.Load()
 
 	// 待機を中止してから要求を削除する（削除してから中止すると、その間にプラグインが要求を
 	// 取り出して .wait を試し、実行してしまうことがある）。削除できれば、誰も待機しない応答も
@@ -359,7 +363,8 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 }
 
 // watchLock は ctx が終了するまで lockInterval ごとにロックを確認し、続けて stoppedChecks 回
-// 解放されていれば stop を呼び出して戻る。確認できないロックは、Open と同じく解放されているとする。
+// 解放されていれば stop を呼び出して戻る。確認できなかった回（権限・ウイルス対策が一時的に開くなど）が
+// 間にあれば数え直す（動作している Vectorworks への要求を、確認の失敗で取り下げないため）。
 func (b *Bridge) watchLock(ctx context.Context, stop func()) {
 	interval := b.lockInterval
 	if interval == 0 {
@@ -367,10 +372,7 @@ func (b *Bridge) watchLock(ctx context.Context, stop func()) {
 	}
 	held := b.lockHeld
 	if held == nil {
-		held = func() bool {
-			locked, _ := lockState(filepath.Join(b.Dir, LockFile))
-			return locked
-		}
+		held = func() (bool, error) { return lockState(filepath.Join(b.Dir, LockFile)) }
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -381,7 +383,8 @@ func (b *Bridge) watchLock(ctx context.Context, stop func()) {
 			return
 		case <-ticker.C:
 		}
-		if held() {
+		// 確認できなかった回は、取得されていた回と同じく数え直す（続けて解放を確認した場合のみ中止する）。
+		if locked, err := held(); err != nil || locked {
 			released = 0
 			continue
 		}

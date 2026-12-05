@@ -18,7 +18,7 @@ func WithAfterWithdraw(b *Bridge, f func(id string)) *Bridge {
 
 // WithLockProbe は、b の Call が待機する間にロックを確認する間隔を interval にし、held が nil でなければ
 // 確認の結果を held が返すようにする。
-func WithLockProbe(b *Bridge, interval time.Duration, held func() bool) *Bridge {
+func WithLockProbe(b *Bridge, interval time.Duration, held func() (bool, error)) *Bridge {
 	b.lockInterval = interval
 	b.lockHeld = held
 	return b
