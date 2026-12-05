@@ -203,6 +203,13 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 			return nil, false, fmt.Errorf("%w; nothing is removed", checkError(p.marker, err, uninstallCommand(name)))
 		}
 		record, ok := checkedRecord(p.oldDir, name)
+		// 記録を読み取れなければ（権限・ウイルス対策が開いているなど。存在しないことを除く）、記録が誤って
+		// いるとは判断せず、何も変更せずに再実行を案内する（下の案内は削除を示すため、正しい記録の版を
+		// 手作業で削除させ、uninstall のフックを実行させないことになる）。
+		recordPath := filepath.Join(p.oldDir, RecordFile)
+		if _, err := os.ReadFile(recordPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, false, fmt.Errorf("%w; nothing is removed", checkError(recordPath, err, uninstallCommand(name)))
+		}
 		if !ok {
 			// 記録が無い・一致しない・module が無いものは、戻しても uninstall の安全弁が拒否するため、
 			// 削除することのみを案内する（vw2026 は削除しない。遵守事項 9）。

@@ -184,10 +184,14 @@ func TestUninstallLeftoverWithoutRecord(t *testing.T) {
 	if err := os.Rename(filepath.Join(h.plugins, "demo"), old); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(old, RecordFile), []byte("{"), 0o644)
+	if err := os.WriteFile(filepath.Join(old, RecordFile), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, withMarker := range []bool{false, true} {
 		if withMarker {
-			os.WriteFile(marker, nil, 0o600)
+			if err := os.WriteFile(marker, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		_, err := Uninstall(h.options(), "demo")
 		if err == nil || !strings.Contains(err.Error(), "delete it") || strings.Contains(err.Error(), "move it back") {
@@ -196,6 +200,32 @@ func TestUninstallLeftoverWithoutRecord(t *testing.T) {
 		if !exists(filepath.Join(old, "version.txt")) || exists(filepath.Join(h.plugins, "demo")) {
 			t.Fatal("changed something")
 		}
+	}
+}
+
+// old の記録を読み取れなければ（存在しないことを除く）、記録が誤っているとは判断せず、削除を案内せずに
+// 再実行を案内する。読み取れない記録は、記録の場所をディレクトリとして再現する（権限は root で無効のため）。
+func TestUninstallLeftoverWithUnreadableRecord(t *testing.T) {
+	h := newHarness(t)
+	h.installCLI()
+	h.mustInstall(release{name: "demo", tag: "d1"})
+	old := filepath.Join(h.work, "old", "demo")
+	if err := os.Rename(filepath.Join(h.plugins, "demo"), old); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(old, RecordFile)
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Uninstall(h.options(), "demo")
+	if err == nil || !strings.Contains(err.Error(), "cannot check") || strings.Contains(err.Error(), "delete it") {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(old, "version.txt")) || exists(filepath.Join(h.plugins, "demo")) {
+		t.Fatal("changed something")
 	}
 }
 
