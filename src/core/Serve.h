@@ -7,6 +7,7 @@
 #include "core/Json.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -150,6 +151,14 @@ public:
 	// 再入した周期処理で真となる。
 	bool serving() const { return serving_; }
 
+	// setFaultForTesting は、受付処理の途中の場所（"held"・"reply"）で
+	// 呼び出す関数を設定する。テストのみが設定し、例外を送出して、要求ごとの
+	// 例外の境界を検証する（メモリの不足などを再現できないため）。
+	// 本番では設定しない。
+	void setFaultForTesting(std::function<void(std::string_view point)> fault) {
+		fault_ = std::move(fault);
+	}
+
 private:
 	struct Outcome {
 		// 書き出した応答。
@@ -168,7 +177,20 @@ private:
 
 	// held は要求を取り出し、呼び出し元が待機していれば内容を返す（通信規則「待機標識」）。待機する
 	// 者が存在しなければ待機標識を削除し、待機標識が無ければ no_wait で応答して、いずれも空を返す。
-	std::optional<std::string> held(const std::string &id);
+	// 要求を取り出した（削除した）時点で taken を真にする（その後に例外を
+	// 送出した場合に、呼び出し元が応答すべきか否かを判定できるように）。
+	std::optional<std::string> held(const std::string &id, bool &taken);
+
+	// replyQuietly は応答を書き込み、書き込めたかを返す。例外を送出しない
+	// （送出された場合は書き込めなかったものとする）。
+	bool replyQuietly(const std::string &id, const std::string &body);
+
+	// fault はテストが設定した関数を呼び出す（setFaultForTesting）。
+	void fault(std::string_view point) const {
+		if (fault_) {
+			fault_(point);
+		}
+	}
 
 	// refuseAll は受付処理の入れ子の回。取り出せる要求を全て busy で拒否する。解析もツールの実行も
 	// 行わない（外の回の占有のセッション ID と競合しない。ツールの SDK 呼び出しの途中で SDK を
@@ -184,6 +206,7 @@ private:
 	std::string internalFailure_;
 	// 受付処理の入れ子の回が拒否する応答。事前に書き出しておき、入れ子の回では書き込むのみとする。
 	std::string nestedRefusal_;
+	std::function<void(std::string_view)> fault_;
 };
 
 // kindName は @tools の結果に含める種類の綴り。

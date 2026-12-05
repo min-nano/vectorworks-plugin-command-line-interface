@@ -1,11 +1,14 @@
 package launch
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +19,35 @@ import (
 // 指定されたファイルを書き込んで直ちに終了する（TestMain）。
 const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 
+// helperFailEnv が設定されていれば、起動される側は標識を書き込んだ後、その値を標準エラーに書き込んで
+// コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
+const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
+
+// helperOrphanEnv が設定されていれば、起動される側は、その値の時間だけ待機する子のプロセスを、自身の標準エラーを
+// 受け継がせて起動し、直ちに終了する（終了した後も、標準エラーを保持するプロセスが残る open の代替）。
+const helperOrphanEnv = edition.EnvPrefix + "LAUNCH_TEST_ORPHAN"
+
+// helperSleepEnv が設定されていれば、起動される側はその時間だけ待機してから終了する。
+const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
+
 func TestMain(m *testing.M) {
+	if sleep, err := time.ParseDuration(os.Getenv(helperSleepEnv)); err == nil {
+		time.Sleep(sleep)
+		os.Exit(0)
+	}
 	if marker := os.Getenv(helperEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("started"), 0o600)
+		if orphan := os.Getenv(helperOrphanEnv); orphan != "" {
+			child := exec.Command(os.Args[0])
+			child.Env = append(os.Environ(), helperSleepEnv+"="+orphan)
+			child.Stderr = os.Stderr
+			_ = child.Start()
+			os.Exit(0)
+		}
+		if message := os.Getenv(helperFailEnv); message != "" {
+			fmt.Fprintln(os.Stderr, message)
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -106,6 +135,10 @@ func TestStartDetaches(t *testing.T) {
 	// テストの実行ファイルを別名で複製して起動する。Windows では同じ名前のプロセス
 	// （このテスト自身）が動作していると、起動済みとみなして起動しないため。
 	exe := copyTestBinary(t, filepath.Join(t.TempDir(), "helper"+exeSuffix()))
+	// 切り離した側は標識を書き込んだ後に終了するが、その終了を待機できない（Start は解放する）。Windows では
+	// 実行中のプロセスの実行ファイルを削除できず、TempDir の削除が失敗するため、終了するまで削除を再試行する
+	// （t.Cleanup は登録の逆順に実行されるため、TempDir の削除より先に実行される）。
+	t.Cleanup(func() { removeWhenReleased(t, exe) })
 	marker := filepath.Join(t.TempDir(), "started")
 	t.Setenv(helperEnv, marker)
 	if err := Start([]string{exe}); err != nil {
@@ -120,6 +153,98 @@ func TestStartDetaches(t *testing.T) {
 			t.Fatal("the started process did not run")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// macOS の open は終了を待機する。成功すれば成功とし（終了した時点で実行は完了している）、失敗すれば
+// （アプリが見つからないなど）open の標準エラーの文言を付けて誤りを返す。open を、終了の仕方を指定できる
+// テストの実行ファイルに差し替えて、いずれの OS でも検証する。
+func TestStartWaitsForOpen(t *testing.T) {
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	argv, err := command("darwin", "")
+	if err != nil || argv[0] != fake {
+		t.Fatalf("got %v, %v", argv, err)
+	}
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'", " "} {
+		marker := filepath.Join(t.TempDir(), "started")
+		t.Setenv(helperEnv, marker)
+		t.Setenv(helperFailEnv, message)
+		err := Start(argv)
+		// 終了を待機したならば、戻った時点で標識は書き込まれている。
+		if _, statErr := os.Stat(marker); statErr != nil {
+			t.Errorf("%q: returned before open finished", message)
+		}
+		switch {
+		case message == "" && err != nil:
+			t.Errorf("success: %v", err)
+		case message != "" && (err == nil || !strings.Contains(err.Error(), message)):
+			t.Errorf("failure: %v", err)
+		case message == " " && strings.HasSuffix(err.Error(), ": "):
+			// 文言の無い失敗は、コマンドと終了の状態のみを示す（空の文言を付けない）。
+			t.Errorf("failure without a message: %q", err)
+		}
+	}
+}
+
+// open の終了を待機するのは open のみで、open の標準エラーを受け継いだ子のプロセスが残っていても戻る。
+func TestStartDoesNotWaitForTheChildrenOfOpen(t *testing.T) {
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	t.Cleanup(func() { removeWhenReleased(t, fake) })
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
+	t.Setenv(helperOrphanEnv, "3s")
+	start := time.Now()
+	if err := Start([]string{fake, "-a", "Vectorworks"}); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("waited for the child of open: %s", elapsed)
+	}
+}
+
+// open の標準エラーを受け取る一時ファイルを作成できなくても、open を実行する（成功すれば成功とし、失敗すれば
+// 文言を付けずに誤りを返す）。
+func TestStartRunsOpenWithoutCapturingIt(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, missing)
+	}
+	if probe, err := os.CreateTemp("", "probe-*"); err == nil {
+		_ = probe.Close()
+		_ = os.Remove(probe.Name())
+		t.Skip("the temporary folder does not follow TMPDIR, TMP or TEMP")
+	}
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'"} {
+		t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
+		t.Setenv(helperFailEnv, message)
+		err := Start([]string{fake, "-a", "Vectorworks"})
+		switch {
+		case message == "" && err != nil:
+			t.Errorf("success: %v", err)
+		case message != "" && (err == nil || strings.Contains(err.Error(), message)):
+			t.Errorf("failure: %v", err)
+		}
+	}
+}
+
+// open を起動できなければ（存在しない）、コマンドを示して誤りを返す。
+func TestStartReportsAnOpenThatCannotStart(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "open"+exeSuffix())
+	original := macOpen
+	macOpen = missing
+	t.Cleanup(func() { macOpen = original })
+	if err := Start([]string{missing, "-a", "Vectorworks 2026"}); err == nil ||
+		!strings.Contains(err.Error(), `"Vectorworks 2026"`) {
+		t.Fatalf("want an error naming the command, got %v", err)
 	}
 }
 
@@ -153,6 +278,23 @@ func TestStartSkipsWhenRunningOnWindows(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("started a second process")
+	}
+}
+
+// removeWhenReleased は、path を削除できるまで（それを実行しているプロセスが終了するまで）再試行する。
+func removeWhenReleased(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := os.Remove(path)
+		if err == nil || os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("cannot remove %s: %v", path, err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

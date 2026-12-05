@@ -11,6 +11,8 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #else
@@ -269,6 +271,23 @@ TEST(BridgeReplyFailsWithoutLeavingTempWhenItCannotRename) {
 }
 
 #ifndef _WIN32
+// 書き込めなければ（ファイルの大きさの上限を超える）、書き込みは失敗とする
+// （途中まで書き込めた後に write が失敗する経路）。上限を超える書き込みは
+// SIGXFSZ を送出するため、その間は無視して EFBIG を受け取る。
+TEST(FilesWriteFailsWhenTheFileCannotGrow) {
+	TempDir dir;
+	struct rlimit old{};
+	REQUIRE(::getrlimit(RLIMIT_FSIZE, &old) == 0);
+	void (*previous)(int) = std::signal(SIGXFSZ, SIG_IGN);
+	struct rlimit small = old;
+	small.rlim_cur = 16;
+	REQUIRE(::setrlimit(RLIMIT_FSIZE, &small) == 0);
+	bool written = files::write(dir.sub("big.txt"), std::string(64, 'x'));
+	(void)::setrlimit(RLIMIT_FSIZE, &old);
+	(void)std::signal(SIGXFSZ, previous);
+	CHECK(!written);
+}
+
 // FIFO などの通常のファイルでないものを配置されても、開いて待機しない（待機するとメインスレッドが
 // 停止する）。待機すればこのテストが終了しない。
 TEST(BridgeDoesNotWaitOnFifos) {
