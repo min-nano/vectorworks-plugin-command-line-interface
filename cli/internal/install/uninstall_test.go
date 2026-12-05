@@ -155,7 +155,9 @@ func TestUninstallResumes(t *testing.T) {
 	if err := os.Rename(filepath.Join(h.plugins, "demo"), old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Uninstall(h.options(), "demo"); err == nil || !strings.Contains(err.Error(), old) {
+	// 標識が無ければ、戻してから再実行することを案内する（手作業で削除すると、uninstall のフックが実行されない）。
+	if _, err := Uninstall(h.options(), "demo"); err == nil || !strings.Contains(err.Error(), old) ||
+		!strings.Contains(err.Error(), "move it back") {
 		t.Fatalf("without the marker: %v", err)
 	}
 	if !exists(old) {
@@ -168,6 +170,32 @@ func TestUninstallResumes(t *testing.T) {
 	}
 	if runs := h.hookRuns("demo"); runs[len(runs)-1].Env[edition.EnvPrefix+"HOOK_PLUGIN_DIR"] != old {
 		t.Fatalf("%+v", runs)
+	}
+}
+
+// <Plug-Ins>/<name>/ が無く、old の記録が正しくなければ、標識があっても続行せず、戻すことも案内しない
+// （戻しても安全弁が拒否する）。削除することのみを案内し、何も変更しない。
+func TestUninstallLeftoverWithoutRecord(t *testing.T) {
+	h := newHarness(t)
+	h.installCLI()
+	h.mustInstall(release{name: "demo", tag: "d1"})
+	old := filepath.Join(h.work, "old", "demo")
+	marker := filepath.Join(h.work, "old", "demo.uninstalling")
+	if err := os.Rename(filepath.Join(h.plugins, "demo"), old); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(old, RecordFile), []byte("{"), 0o644)
+	for _, withMarker := range []bool{false, true} {
+		if withMarker {
+			os.WriteFile(marker, nil, 0o600)
+		}
+		_, err := Uninstall(h.options(), "demo")
+		if err == nil || !strings.Contains(err.Error(), "delete it") || strings.Contains(err.Error(), "move it back") {
+			t.Fatalf("marker %v: %v", withMarker, err)
+		}
+		if !exists(filepath.Join(old, "version.txt")) || exists(filepath.Join(h.plugins, "demo")) {
+			t.Fatal("changed something")
+		}
 	}
 }
 
