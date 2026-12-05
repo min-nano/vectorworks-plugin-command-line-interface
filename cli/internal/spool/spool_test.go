@@ -315,7 +315,7 @@ func TestCallTakenWithoutResponse(t *testing.T) {
 	if !errors.Is(err, ErrNoResponse) || errors.Is(err, ErrTimeout) {
 		t.Fatalf("want ErrNoResponse, got %v", err)
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
 		t.Fatalf("waited beyond the deadline: %s", elapsed)
 	}
 	<-taken
