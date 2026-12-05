@@ -211,13 +211,20 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 	std::uint32_t closed = pdf.close();
 	// 途中で失敗しても、書き込みの途中の PDF は削除しない（CLAUDE.md の 9）。
 	if (failedSheet) {
+		Json detail = Json::object(
+		    {{"sheet", Json::string(*failedSheet)}, {"vcom_error", Json::integer(error)}});
+		std::string closeFailure;
+		// 閉じることにも失敗した場合は、その戻り値も返す（段階は先に失敗した page とする）。
+		if (closed != 0) {
+			detail.set("close_vcom_error", Json::integer(closed));
+			closeFailure = "。PDF を閉じることにも失敗しました（ClosePDFDocument が " +
+			               std::to_string(closed) + " を返した）";
+		}
 		exportFailed(status,
 		             "シート " + *failedSheet + " を書き出せませんでした（ExportPDFPages が " +
-		                 std::to_string(error) + " を返した）。" + to +
+		                 std::to_string(error) + " を返した）" + closeFailure + "。" + to +
 		                 " に書き込みの途中の PDF が残っている可能性があります",
-		             "page",
-		             Json::object({{"sheet", Json::string(*failedSheet)},
-		                           {"vcom_error", Json::integer(error)}}));
+		             "page", std::move(detail));
 		return Json();
 	}
 	if (closed != 0) {

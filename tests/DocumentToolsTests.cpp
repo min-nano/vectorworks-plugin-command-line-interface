@@ -1040,6 +1040,20 @@ TEST(ExportPdfStopsAtAFailedPageAndCloses) {
 	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
 	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
 	CHECK(fs.files == std::vector<std::string>{"/Users/me/tmp/a.pdf"});
+
+	// 閉じることにも失敗すれば、段階は page のまま、その戻り値も返す。
+	FakeDocuments closing = sample();
+	Fs closingFs;
+	FakePdf failing(closing.calls, closingFs);
+	failing.failsAt = "S-2";
+	failing.closeError = 7;
+	ToolStatus closingStatus;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), closing,
+	                       failing, closingFs.environment(), closingStatus);
+	CHECK_EQ(closingStatus.detail,
+	         must(R"({"reason":"export_failed","step":"page","sheet":"S-2","vcom_error":1,)"
+	              R"("close_vcom_error":7})"));
+	CHECK(closingStatus.message.find("ClosePDFDocument が 7 を返した") != std::string::npos);
 }
 
 TEST(ExportPdfReportsACloseFailure) {

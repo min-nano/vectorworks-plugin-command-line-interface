@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -129,7 +130,10 @@ public:
 	}
 
 	std::uint32_t open(const std::string &path) override {
-		if (!pdf_ || pdf_->GetOptions(saved_) != kVCOMError_NoError) {
+		// IExportPDF は書き出す図面を前面にした後に作る（Findings「PDF Export」の「呼び方」の順序。
+		// 作った時点の前面の図面に依るかは確認していないため）。
+		pdf_.emplace(VectorWorks::Filing::IID_ExportPDF);
+		if (!*pdf_ || (*pdf_)->GetOptions(saved_) != kVCOMError_NoError) {
 			throw std::runtime_error("IExportPDF を作れませんでした");
 		}
 		// fOpenInViewer の既定値は起動ごとに変化するため、毎回偽にする（書き出す度に PDF を開く
@@ -144,7 +148,7 @@ public:
 		bool undoOpened = false;
 		std::uint32_t error = 0;
 		try {
-			if (pdf_->SetOptions(options) != kVCOMError_NoError) {
+			if ((*pdf_)->SetOptions(options) != kVCOMError_NoError) {
 				throw std::runtime_error("PDF の書き出しの設定を変更できませんでした");
 			}
 			VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
@@ -157,7 +161,7 @@ public:
 			gSDK->SetUndoMethod(kUndoSwapObjects);
 			undoOpened = true;
 			gSDK->NameUndoEvent("Export PDF");
-			error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
+			error = static_cast<std::uint32_t>((*pdf_)->OpenPDFDocument(file));
 		} catch (...) {
 			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
 			// FrontGuard が前面を戻している）。
@@ -175,14 +179,14 @@ public:
 	}
 
 	std::uint32_t page(const std::string &sheet) override {
-		return static_cast<std::uint32_t>(pdf_->ExportPDFPages(TXString(sheet)));
+		return static_cast<std::uint32_t>((*pdf_)->ExportPDFPages(TXString(sheet)));
 	}
 
 	// ClosePDFDocument から戻った時点で書き込みは完了している（Findings「PDF Export」の結論）。
 	std::uint32_t close() override {
 		std::uint32_t error = 0;
 		try {
-			error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
+			error = static_cast<std::uint32_t>((*pdf_)->ClosePDFDocument());
 		} catch (...) {
 			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
 			// FrontGuard が前面を戻している）。
@@ -203,7 +207,7 @@ private:
 	// 戻す（破棄する際に戻し直さない）。
 	void restore() {
 		changed_ = false;
-		(void)pdf_->SetOptions(saved_);
+		(void)(*pdf_)->SetOptions(saved_);
 	}
 
 	// restoreQuietly は例外を送出している途中で設定を戻す。戻す処理の例外は、抜ける理由の例外を
@@ -216,7 +220,8 @@ private:
 		}
 	}
 
-	VectorWorks::Filing::IExportPDFPtr pdf_{VectorWorks::Filing::IID_ExportPDF};
+	// open で作る（page・close・restore は open が作った後にのみ呼び出される）。
+	std::optional<VectorWorks::Filing::IExportPDFPtr> pdf_;
 	VectorWorks::Filing::SExportPDFOptions saved_;
 	// open で設定を変更し、まだ戻していないか。
 	bool changed_ = false;
