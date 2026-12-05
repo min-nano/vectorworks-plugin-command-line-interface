@@ -572,9 +572,11 @@ vw2026 install my-plugin@2026.4.0 --live
 - **`cli` は対象外です。** `cli` のマニフェストは `live` を持たないので、`cli` の更新は常に Vectorworks の終了後に行います。
 - **占有とは結び付けません。** `install` と、殻による本体の読み込みを同時に行わないのは、`install` どうしを同時に
   実行しないのと同様に、呼び出し元の責任です。
-- Windows で殻が本体を入れ替えられること（`LoadLibraryEx` / `FreeLibrary`）と、mac で署名し直さずに展開した本体を
-  読み込めることは、SDK リファレンスで確認を待機しています（[SDK リファレンス #342](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/342)。
-  本リポジトリの [#163](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/163) で追跡する）。
+- 殻が読み込んでいる本体を名前の変更で差し替えれば、殻は再起動せずに新しい本体を読み込めます（Windows の VW 2025。
+  [Findings「Plug-in Modules」の「Windows でも、本体のファイルの名前の変更だけで再起動なしに入れ替わる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#windows-でも本体のファイルの名前の変更だけで再起動なしに入れ替わるvw-2025342)）。
+  mac では、ビルドでアドホック署名した本体を、展開した後に署名し直さずに読み込めます（VW 2026。
+  [同「署名し直さずに展開した本体を mac で読み込む」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#署名し直さずに展開した本体を-mac-で読み込むvw-2026342)）。Windows の VW 2026 は SDK リファレンスで未調査です
+  （[SDK の調査 9](../sdk-research.md#9-殻と本体の入れ替えmac-の-vw-2026windows-の-vw-2025-は判明windows-の-vw-2026-は未調査)）。
   `vw2026` の手順は名前の変更のみで、これらに依存しません。
 
 ### 差し替えの条件
