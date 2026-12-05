@@ -54,6 +54,8 @@ public:
 
 	VwCli::core::EngineRun output;
 	bool runThrows = false;
+	// undo の記録を閉じる呼び出しが例外を送出する。
+	bool endUndoThrows = false;
 	std::string errorPath;
 	// 実行の間に呼び出す（Error Output を書き換える場合など）。
 	std::function<void()> duringRun;
@@ -74,7 +76,12 @@ public:
 	void beginUndo(std::string_view name) override {
 		docs_.calls.push_back("undo " + std::string(name));
 	}
-	void endUndo() override { docs_.calls.emplace_back("end undo"); }
+	void endUndo() override {
+		docs_.calls.emplace_back("end undo");
+		if (endUndoThrows) {
+			throw std::logic_error("cannot end the undo event");
+		}
+	}
 	std::string errorOutputPath() override { return errorPath; }
 
 private:
@@ -441,4 +448,76 @@ TEST(ReadStampedReturnsTheDataAndTheModifiedTime) {
 	CHECK_EQ(second->data, std::string("hello"));
 	CHECK(second->modified != first->modified);
 	CHECK(!files::readStamped(dir.utf8Path(), 16));
+}
+
+TEST(RunScriptReportsASyntaxErrorWithoutAPosition) {
+	struct Case {
+		const char *line;
+		const char *message;
+	};
+	for (
+	    const Case &c :
+	    {Case{
+	         R"({"kind":"syntax","type":"ValueError","message":"source code string cannot contain null bytes","line":null,"offset":null,"stdout":"","stderr":""})",
+	         "スクリプトに構文エラーがあります（ValueError: source code string cannot contain null "
+			 "bytes）"},
+		 Case{
+	         R"({"kind":"syntax","type":"SyntaxError","message":"m","line":4,"offset":null,"stdout":"","stderr":""})",
+	         "スクリプトに構文エラーがあります（4 行目: SyntaxError: m）"}}) {
+		FakeDocuments docs = sample();
+		FakeEngine engine(docs);
+		engine.output.out = resultOut(c.line);
+		ToolStatus status;
+		VwCli::core::runScript(args("/Users/me/plan.vwx", "x"), docs, engine, status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(status.message, std::string(c.message));
+		CHECK_EQ(*status.detail.find("offset"), Json());
+	}
+}
+
+TEST(RunScriptReportsAnExitWithoutACode) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	// 結果の行の末尾に改行が無くても読み取る。
+	engine.output.out = "\n" + std::string(VwCli::core::kResultMarker) +
+	                    R"({"kind":"exit","message":"","stdout":"","stderr":""})";
+	ToolStatus status;
+	VwCli::core::runScript(args("/Users/me/plan.vwx", "x"), docs, engine, status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.message,
+	         std::string("スクリプトが sys.exit で終了コード （不明） を返しました"));
+	CHECK_EQ(*status.detail.find("exit_code"), Json());
+}
+
+TEST(RunScriptReportsTheErrorOutputWhenTheEngineProducedNoResult) {
+	TempDir dir;
+	std::string path = dir.sub("ErrorOut.txt");
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.errorPath = path;
+	engine.duringRun = [&] { writeText(path, "a\rb\r\nc\r"); };
+	ToolStatus status;
+	VwCli::core::runScript(args("/Users/me/plan.vwx", "x"), docs, engine, status);
+	CHECK_EQ(reasonOf(status), std::string("script_not_run"));
+	// CRLF のみを LF にし、単独の CR は残す。
+	CHECK_EQ(*status.detail.find("error_output"), Json::string("a\rb\nc\r"));
+}
+
+TEST(RunScriptKeepsTheOriginalExceptionWhenTheUndoCannotBeClosed) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.runThrows = true;
+	engine.endUndoThrows = true;
+	ToolStatus status;
+	bool original = false;
+	try {
+		VwCli::core::runScript(args("/Users/me/other.vwx", "x"), docs, engine, status);
+	} catch (const std::runtime_error &) {
+		original = true;
+	} catch (const std::logic_error &) {
+		original = false;
+	}
+	CHECK(original);
+	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "undo vw2026: run_script",
+	                                                   "run", "end undo", "switch 11"}));
 }
