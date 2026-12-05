@@ -119,6 +119,10 @@ public:
 	// 繰り返さない。同期のサービスなどが、その度に動作しないように）。
 	Result take(const std::string &path, std::string &error);
 	bool held() const { return handle_ != kNone; }
+	// at は、保持しているファイルを path が現在も指しているか。path が存在しない・別のファイルを
+	// 指す（保持しているファイルが削除・移動・置き換えられた）場合のみ偽とする。確認できない場合は
+	// 真とする（手放しても、取得し直せないため）。保持していなければ偽。
+	bool at(const std::string &path) const;
 	void release();
 
 private:

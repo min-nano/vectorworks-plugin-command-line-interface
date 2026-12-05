@@ -59,6 +59,8 @@ files::Lock::Result Bridge::lock(std::string &error) {
 	return lock_.take(path(std::string(protocol::kLockFile)), error);
 }
 
+bool Bridge::lockInPlace() const { return lock_.at(path(std::string(protocol::kLockFile))); }
+
 void Bridge::sweep() {
 	std::optional<std::vector<std::string>> names = files::list(dir_);
 	if (!names) {

@@ -410,6 +410,43 @@ TEST(ServeReportsAnErrorWhenTheLockCannotBeOpened) {
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 }
 
+#ifndef _WIN32
+// 受付処理の最中にスプールが削除されたら（POSIX は保持しているロックも削除できる）、次の回に
+// スプールを作成し直してロックを取得し直し、受付処理に戻る（Vectorworks を再起動しなくてよい）。
+TEST(ServeTakesTheLockAgainWhenTheSpoolIsRemoved) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path());
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "bridge.lock"));
+	// 呼び出し元は、作成し直されたロックが取得されている（動作中である）と判定する。
+	files::Lock other;
+	std::string error;
+	CHECK(other.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Busy);
+	caller.put("1", R"({"tool":"first"})");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"first"}));
+	CHECK(caller.ok("1"));
+}
+
+// スプールが移動された場合も、元の場所に作成し直して取得し直し、移動された先のロックは手放す。
+TEST(ServeTakesTheLockAgainWhenTheSpoolIsMoved) {
+	TempDir dir;
+	Server server(dir.sub("spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::rename(dir.path() / "spool", dir.path() / "moved");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::string error;
+	files::Lock spool;
+	CHECK(spool.take(dir.sub("spool/bridge.lock"), error) == files::Lock::Result::Busy);
+	files::Lock moved;
+	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Taken);
+}
+#endif
+
 // 読み取れない要求（名前にディレクトリがある）は通知せずに飛ばし（応答しない）、残りに応答する
 // （通信規則「プラグイン側の義務」）。
 TEST(ServeSkipsRequestsItCannotRead) {

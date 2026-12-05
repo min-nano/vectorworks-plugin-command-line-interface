@@ -254,6 +254,23 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	return Result::Taken;
 }
 
+bool Lock::at(const std::string &path) const {
+	if (handle_ == kNone) {
+		return false;
+	}
+	struct stat held{};
+	struct stat named{};
+	if (::fstat(static_cast<int>(handle_), &held) != 0) {
+		return true;
+	}
+	// 名前を辿らずに調べる（リンクに置き換えられた場合も、別のファイルとする）。
+	if (::lstat(path.c_str(), &named) != 0) {
+		int failure = errno;
+		return failure != ENOENT && failure != ENOTDIR;
+	}
+	return held.st_dev == named.st_dev && held.st_ino == named.st_ino;
+}
+
 void Lock::release() {
 	if (handle_ != kNone) {
 		closeQuietly(static_cast<int>(handle_));

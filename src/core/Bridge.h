@@ -32,6 +32,10 @@ public:
 	explicit Bridge(std::string dir) : dir_(std::move(dir)) {}
 
 	bool locked() const { return lock_.held(); }
+	// lockInPlace は、保持しているロックがスプールの bridge.lock であるか（Lock::at）。
+	bool lockInPlace() const;
+	// unlock はロックを手放す（次の lock で取得し直す）。
+	void unlock() { lock_.release(); }
 
 	// prepare はスプールが存在しなければ作成する（親も存在しなければ作成する。POSIX は 0700）。
 	// 所有者と権限は確認しない。

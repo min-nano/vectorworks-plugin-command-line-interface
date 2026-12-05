@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <iterator>
 
 namespace VwCli::core::files {
 
@@ -311,6 +312,36 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	}
 	handle_ = reinterpret_cast<std::intptr_t>(opened.handle);
 	return Result::Taken;
+}
+
+bool Lock::at(const std::string &path) const {
+	if (handle_ == kNone) {
+		return false;
+	}
+	FILE_ID_INFO held{};
+	if (!::GetFileInformationByHandleEx(reinterpret_cast<HANDLE>(handle_), FileIdInfo, &held,
+	                                    sizeof held)) {
+		return true;
+	}
+	// 属性のみを開く（共有なしで保持しているファイルも、読み書きを要求しなければ開ける）。名前を
+	// 辿らずに開く（reparse point に置き換えられた場合も、別のファイルとする）。
+	HANDLE named = ::CreateFileW(
+	    extended(path).c_str(), FILE_READ_ATTRIBUTES,
+	    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+	    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (named == INVALID_HANDLE_VALUE) {
+		DWORD error = ::GetLastError();
+		return error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
+	}
+	FILE_ID_INFO current{};
+	bool known = ::GetFileInformationByHandleEx(named, FileIdInfo, &current, sizeof current) != 0;
+	::CloseHandle(named);
+	if (!known) {
+		return true;
+	}
+	return held.VolumeSerialNumber == current.VolumeSerialNumber &&
+	       std::equal(std::begin(held.FileId.Identifier), std::end(held.FileId.Identifier),
+	                  std::begin(current.FileId.Identifier));
 }
 
 void Lock::release() {

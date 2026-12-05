@@ -147,6 +147,42 @@ TEST(BridgeLockIsExclusiveAndReleasedOnDestruction) {
 	CHECK(exists(dir, "bridge.lock"));
 }
 
+// at は、保持しているロックの名前が現在もそのファイルを指すかを返す。存在しない・別のファイルを
+// 指す場合は偽、確認できない場合（名前が長すぎる）は真。
+TEST(LockTellsWhetherThePathStillNamesTheHeldFile) {
+	TempDir dir;
+	files::Lock lock;
+	std::string error;
+	CHECK(!lock.at(dir.sub("bridge.lock")));
+	CHECK(lock.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Taken);
+	CHECK(lock.at(dir.sub("bridge.lock")));
+	CHECK(!lock.at(dir.sub("missing")));
+	CHECK(!lock.at(dir.sub("missing/bridge.lock")));
+	put(dir, "other");
+	CHECK(!lock.at(dir.sub("other")));
+	CHECK(lock.at(dir.sub(std::string(300, 'x'))));
+	lock.release();
+	CHECK(!lock.at(dir.sub("bridge.lock")));
+}
+
+#ifndef _WIN32
+// POSIX は保持しているファイルも削除・移動できる。削除・移動の後は、同じ名前で作成し直されても
+// 別のファイルとする。
+TEST(LockIsNotAtItsPathAfterTheFileIsRemovedOrMoved) {
+	TempDir dir;
+	files::Lock lock;
+	std::string error;
+	CHECK(lock.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Taken);
+	std::filesystem::rename(dir.path() / "bridge.lock", dir.path() / "moved");
+	CHECK(!lock.at(dir.sub("bridge.lock")));
+	CHECK(lock.at(dir.sub("moved")));
+	put(dir, "bridge.lock");
+	CHECK(!lock.at(dir.sub("bridge.lock")));
+	CHECK(std::filesystem::remove(dir.path() / "moved"));
+	CHECK(!lock.at(dir.sub("moved")));
+}
+#endif
+
 TEST(BridgeLockFailsWhenTheSpoolIsMissing) {
 	TempDir dir;
 	Bridge bridge(dir.sub("missing"));
