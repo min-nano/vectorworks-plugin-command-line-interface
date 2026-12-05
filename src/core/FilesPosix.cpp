@@ -10,6 +10,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace VwCli::core::files {
 
@@ -73,6 +74,30 @@ Opened openRegular(const std::string &path, int flags, mode_t mode = 0) {
 		return {-1, true, 0};
 	}
 	return {fd, false, 0};
+}
+
+// readOpened は開いた fd の先頭から limit バイトまでを読み取る。読み取れなければ空。fd は閉じない。
+std::optional<std::string> readOpened(int fd, std::size_t limit) {
+	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
+	// Vectorworks のメインスレッドのスタックで実行されるため）。
+	std::string data;
+	while (data.size() < limit) {
+		std::size_t before = data.size();
+		std::size_t want = std::min(kReadChunk, limit - before);
+		data.resize(before + want);
+		ssize_t got = ::read(fd, data.data() + before, want);
+		data.resize(before + static_cast<std::size_t>(std::max<ssize_t>(got, 0)));
+		if (got < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			return std::nullopt;
+		}
+		if (got == 0) {
+			break;
+		}
+	}
+	return data;
 }
 
 }
@@ -141,28 +166,32 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 	if (fd < 0) {
 		return std::nullopt;
 	}
-	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
-	// Vectorworks のメインスレッドのスタックで実行されるため）。
-	std::string data;
-	while (data.size() < limit) {
-		std::size_t before = data.size();
-		std::size_t want = std::min(kReadChunk, limit - before);
-		data.resize(before + want);
-		ssize_t got = ::read(fd, data.data() + before, want);
-		data.resize(before + static_cast<std::size_t>(std::max<ssize_t>(got, 0)));
-		if (got < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			closeQuietly(fd);
-			return std::nullopt;
-		}
-		if (got == 0) {
-			break;
-		}
-	}
+	std::optional<std::string> data = readOpened(fd, limit);
 	closeQuietly(fd);
 	return data;
+}
+
+std::optional<Stamped> readStamped(const std::string &path, std::size_t limit) {
+	int fd = openRegular(path, O_RDONLY).fd;
+	if (fd < 0) {
+		return std::nullopt;
+	}
+	struct stat info{};
+	std::optional<std::string> data;
+	if (::fstat(fd, &info) == 0) {
+		data = readOpened(fd, limit);
+	}
+	closeQuietly(fd);
+	if (!data) {
+		return std::nullopt;
+	}
+#ifdef __APPLE__
+	const struct timespec &modified = info.st_mtimespec;
+#else
+	const struct timespec &modified = info.st_mtim;
+#endif
+	return Stamped{std::move(*data), static_cast<std::int64_t>(modified.tv_sec) * 1000000000 +
+	                                     static_cast<std::int64_t>(modified.tv_nsec)};
 }
 
 bool write(const std::string &path, std::string_view data) {

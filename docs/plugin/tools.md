@@ -1,8 +1,8 @@
 # ツール
 
 プラグインが提供するツールの仕様です。版と状態を返す `ping`、図面を**読み取るのみ**のツール（`layers`・`classes`・
-`layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、Vectorworks を終了させる
-`quit` があります。更新はツールではなく CLI の `vw2026 install` で行います
+`layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、任意の Python を実行する
+`run_script`、Vectorworks を終了させる `quit` があります。更新はツールではなく CLI の `vw2026 install` で行います
 （[インストール](install-and-update.md#インストールと更新vw2026-install)）。
 
 **SDK 呼び出しは、SDK リファレンスで挙動が確認されているもののみを使用します**（無いものはリファレンスで
@@ -21,6 +21,7 @@
 | `documents` | read | なし | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
 | `save` | app | `document`（必須）・`to`（必須） | 同上 |
 | `close` | app | `document`（必須） | 同上 |
+| `run_script` | write | `document`（必須）・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
 | `quit` | app | なし | `{"quitting":true}`。図面が開いていれば `internal` で失敗し、`detail` に一覧（下記） |
 
 ## 共通の規則
@@ -62,7 +63,7 @@
 2. 図面が無い → `internal`（`no_document`）。**「図面が無い」は、ツールが使用するものの有無で判定します。** 前面の図面を読み取る
    ツール（`layers`・`classes`・`layer_objects`・`object_counts`）は `GetCurrentLayer()` が `nullptr` か否か（`ping` の
    `document_open` と同じ基準）、図面を指定するツール（`save`・`close`）は `GetOpenFilesList` の件数が 0 か否か（指定する図面を
-   検索する一覧と同じもの）で判定します。2 つが一致することを確認したのは、起動の直後と全て閉じた後のみです（mac / Windows）（[Findings「Timers and Notifications」の 4 の 8](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md)）。件数が 1 以上でも前面の
+   検索する一覧と同じもの。`run_script` も同じ）で判定します。2 つが一致することを確認したのは、起動の直後と全て閉じた後のみです（mac / Windows）（[Findings「Timers and Notifications」の 4 の 8](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md)）。件数が 1 以上でも前面の
    図面が無い状態があれば、読み取りツールは `no_document` で拒否し、`save`・`close` は指定した図面に作用します（いずれもツールが
    使用するものに適合している）。`documents` は失敗にせず空の一覧を返し、`ping` は失敗せずに `document_open` を偽にします。
 3. 引数が指定するもの（`document`・`layer`）が実在しない → `invalid_args`。指定するものが 1 つに定まらない
@@ -76,12 +77,13 @@
   （`document` の図面・`layer` のレイヤ）が実在しない、
   `save` の `to` の形式（拡張子・使用できない文字など）。
 - **`internal`** は、引数は正しく、指定するものも実在するが、それ以外の状態のために実行できない場合: 図面が無い
-  （`no_document`）・指定するものが 1 つに定まらない（`save`・`close` の `document_ambiguous`、`layer_objects`・
+  （`no_document`）・指定するものが 1 つに定まらない（`save`・`close`・`run_script` の `document_ambiguous`、`layer_objects`・
   `object_counts` の `layer_ambiguous`）・
   図面が開いている（`quit` の `documents_open`）・保存先が既に使用されている（`save` の `to_is_open`・
   `file_exists`。`to` は新規に作成するファイルを指定するので、既に存在することは状態に該当する）・保存先の親のフォルダが無い
   （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面が閉じなかった（`close` の
-  `not_closed`）・SDK の失敗（`save` の `save_failed`）・ツール内部の例外。
+  `not_closed`）・SDK の失敗（`save` の `save_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・
+  ツール内部の例外。
 
 呼び出し元が理由で分岐する場合は、`code` ではなく `detail` の `reason` を参照します（`reason` を返す失敗のみ）。
 
@@ -517,3 +519,118 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
 - **Windows も同様に後処理を行います**（Vectorworks 2025 の Windows でも図面が残存し、この後処理で確認が表示されなくなる。同じ節。
   Vectorworks 2026 の Windows は計測していない。[#323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323)）。
 
+## スクリプトの実行（`run_script`）
+
+呼び出し元が記述した任意の Python を、指定した図面で実行するツールです。図面を変更する操作をツールごとに設ける代わりに、
+呼び出し元（エージェントなど）がスクリプトを記述して実行し、失敗の種類・行番号・理由を読み取って修正する、という往復を
+CLI のみで行えるようにします（[#171](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/171)）。
+使用する SDK 呼び出しと Python の振る舞いは SDK リファレンスで確認済みです（[Findings「Script Execution」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md)。
+Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/350)）。
+
+| ツール | 種類 | 引数 | 結果 |
+| --- | --- | --- | --- |
+| `run_script` | write | `document`（必須。`documents` の `path`）・`source`（必須。Python のソース） | `{"document","stdout","stderr"}`（Error Output が更新されれば `error_output` も） |
+
+```json
+{"document":"/Users/me/plan.vwx","stdout":"1\n","stderr":""}
+{"document":"/Users/me/plan.vwx","stdout":"","stderr":"","error_output":"…Handle variable is NIL.…"}
+```
+
+上は `import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))` の結果、下は `vs.*` に NIL のハンドルを渡した
+スクリプトの結果です（`error_output` の内容は Vectorworks が書き込んだもので、書式は Vectorworks に依存します）。
+
+- **受け付けるのは Python のみです。VectorScript は受け付けません**（利用者の判断。Python の `vs.*` で VectorScript と同じ
+  機能を使用できる）。VectorScript は失敗の一部（構文エラー・存在しない手続き・配列の範囲外）でモーダルの「スクリプトエラー」の
+  ダイアログを表示し、抑止する手段が無いためです（[Findings「結論」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#結論)）。プラグインはダイアログを独自の判断では
+  押しません（CLAUDE.md の 5）。
+- **種類は `write` です**（占有の中でのみ呼び出せる）。スクリプトが何を変更するかを判別できないため、変更するものとして
+  扱います（[設計「他のプラグインのツール」](../design.md#他のプラグインのツール)と同じ扱い）。
+- **指定した図面を前面にしてから実行し、成否によらず（例外でも）前面を実行の前の図面へ戻します**（`save`・`close` と同じ手順。
+  [図面を操作するツール](#図面を操作するツールdocumentssaveclose)）。`vs.*` が作用するのは SDK の前面の図面で、裏の図面には
+  作用しないためです（[Findings「対象の図面」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#対象の図面)。`vs.GetObject` も前面の図面の中のみを検索する）。前面に
+  できなければ実行せずに `internal`（`reason` なし）で失敗します。検証の順序は[共通の規則](#共通の規則)の通りです
+  （引数の形式 → `no_document` → `document` が実在しない・`document_ambiguous`）。
+- **実行した変更は、取り消し 1 回で全て戻ります**（要求 1 件で undo 1 つ。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。前面に
+  した図面に undo の記録を開き（`SetUndoMethod(kUndoSwapObjects)` と `NameUndoEvent`。名前は `vw2026: run_script`）、実行した後に
+  記録が開いていれば `EndUndoEvent` で閉じてから前面を戻します。途中で例外になったスクリプトも、それまでに作成したものが
+  1 回で戻ります（[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)）。スクリプトが取り消しを実行すると記録は既に閉じているため、開いている場合のみ
+  閉じます（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
+  「取り消しを実行すると、開きかけのイベントごと終わる」）。
+  - **確認済みなのは、図形・レイヤを作成するスクリプトのみです。** 何も作成しないスクリプト（空の記録を閉じる）と、既存の図形を
+    変更するスクリプトの取り消しは調査中です（[SDK リファレンス #359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)。
+    結果によって、空の記録を `EndAndRemoveUndoEvent` で破棄する手順に改める）。
+- **出力。** `stdout`・`stderr` は、スクリプトが `sys.stdout`・`sys.stderr` に書き込んだ内容（`print` など）です。それぞれ
+  1 MiB（UTF-8 の文字の境界）で切り詰め、切り詰めたら `stdout_truncated`・`stderr_truncated` を `true` で追加します
+  （`error_output`・`traceback` も同じ）。`sys.stdin` は空で、`input()` は待機せずに `EOFError` になります。
+
+### 実行の方法
+
+利用者のソースを**包み**（Python）に埋め込んで、`IPythonScriptEngine::ScriptContext_Begin` → `ScriptContext_RunEx` で実行し、
+包みが出力する 1 行の JSON から結果を組み立てます（[Findings「呼び方: 包んで走らせる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#呼び方-包んで走らせる)）。包みは
+`src/core/ScriptTools.cpp` にあり、無 SDK のテストで検証します。
+
+- **ソースは base64 で埋め込みます。** `ScriptContext_AddVariable` は値の改行をエスケープしないので、ソースを渡せないためです
+  （[Findings「`ScriptContext_AddVariable` は任意の文字列を渡せない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#scriptcontext_addvariable-は任意の文字列を渡せない)）。
+- 包みはソースを `compile(source, '<script>', 'exec')` してから、新しいグローバル（`__name__` は `'__main__'`）で `exec` します。
+  `SyntaxError`・`SystemExit`・それ以外の例外（`BaseException`）を捕捉し、`sys.stdout`・`sys.stderr` を差し替えて出力を集め、
+  最後に結果を元の stdout へ書き出します。**`SystemExit` を必ず捕捉するのは、包まずに `sys.exit()` を呼び出すと Vectorworks が
+  CPU 100% のまま停止するためです**（[Findings「【危険】包みの無い `sys.exit()`」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#危険包みの無い-sysexit)）。
+- **出力と traceback は `ScriptContext_Begin` に渡したロガーに届きます**（`RunEx` に渡したロガーには届かない。
+  [Findings「ロガーと出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#ロガーと出力)）。Python の失敗は、ダイアログを表示せず、戻り値も 0 のままです。
+- 包みの結果の行が無い場合（Python を実行できなかった場合）は、`internal` で失敗し、`detail` に
+  `{"reason":"script_not_run","begin":<ScriptContext_Begin の戻り値>,"run":<ScriptContext_RunEx の戻り値>,"stdout","stderr"}`
+  （ロガーが受け取った出力そのもの）を付与します。
+- **Python のグローバル変数は呼び出しの間で保持されません**（`__name__` は毎回 `'__main__'`）。インタプリタは同じものが使用され
+  続けるので、`sys` に設定した属性は残ります（[Findings「呼び出しをまたぐ状態」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#呼び出しをまたぐ状態)）。
+  呼び出しの間で値を受け渡す場合は、呼び出し元が `source` に含めます。
+
+### スクリプトの失敗
+
+**構文エラー・捕捉されない例外・0 以外の終了コードの `sys.exit` は、`internal` で失敗し、`detail` に
+`{"reason":"script_error","kind":…}` を付与します。** スクリプトが変更したものは失敗しても残ります（取り消し 1 回で戻る）。
+
+| `kind` | 場面 | `detail` のその他のフィールド |
+| --- | --- | --- |
+| `syntax` | `compile` が失敗した（構文エラー。ソースの NUL は `ValueError`） | `type`（`SyntaxError` など）・`message`・`line`・`offset`（桁。1 から数える）・`stdout`・`stderr` |
+| `error` | 実行中に例外が送出され、スクリプトが捕捉しなかった | `type`（例外の型の名前）・`message`（`str(例外)`）・`line`・`traceback`・`stdout`・`stderr` |
+| `exit` | `sys.exit` が 0 以外の終了コードで呼び出された | `message`（`sys.exit` に文字列を渡した場合のその文字列。他は空）・`exit_code`・`stdout`・`stderr` |
+
+```json
+{"reason":"script_error","kind":"syntax","type":"SyntaxError","message":"expected ':'","line":2,"offset":5,"stdout":"","stderr":""}
+{"reason":"script_error","kind":"error","type":"NameError","message":"name 'x' is not defined","line":3,"traceback":"Traceback (most recent call last):\n  File \"<script>\", line 3, in <module>\n    print(x)\nNameError: name 'x' is not defined\n","stdout":"","stderr":""}
+```
+
+- **`line` は利用者のソースの行（1 から数える）です。** `error` では、traceback の内の利用者のソースの最後の枠の行
+  （関数の中で送出された例外も、利用者のソースの行）で、利用者のソースの枠が無ければ `null` です。`traceback` は利用者の
+  ソースの枠から始め、包みの枠を含めません。
+- **実行の中で発生した `SyntaxError`（`exec` や `import` の先）は `kind` が `error` です**（行がその別のソースのものであるため）。
+- `sys.exit()`・`sys.exit(0)`・`sys.exit(None)` は成功です。終了コードは Python の規則（`None` は 0・整数はその値・それ以外は
+  その文字列を `message` とし 1）で決定します。
+- 文言（`error`）は `スクリプトが例外で停止しました（3 行目: NameError: name 'x' is not defined）` のように、行・型・本文を含めます。
+
+### `vs.*` の失敗と `error_output`
+
+**`vs.*` に誤った引数や NIL のハンドルを渡しても、Python の例外にならず、スクリプトは続行します**
+（[Findings「`vs.*` の失敗は例外にならない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#vs-の失敗は例外にならない)）。理由は Vectorworks のユーザーフォルダの
+Error Output（mac は `Error Output`、Windows は `ErrorOut.txt`。`IApplicationFolders::GetUserFolder` の直下）にのみ、行番号なしで
+書き込まれます。
+
+- **実行の前後で Error Output を読み取り、存在・更新時刻・内容のいずれかが変わっていれば、その内容を `error_output` で返します**
+  （成功の結果にも、失敗の `detail` にも）。Error Output は成功では書き換わらず、以前の失敗の内容が残るためです
+  （[Findings「VectorScript」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#vectorscript)）。Error Output は失敗のたびに全体が書き換えられるので、`error_output` は実行の中の
+  最後の失敗のみです。
+- 改行は LF にそろえます（Windows の `ErrorOut.txt` は CRLF）。
+- 呼び出し元は、`error_output` が含まれていれば `vs.*` のいずれかが失敗したと判断します。行番号が無いので、どの呼び出しかを
+  特定するには、`vs.*` の戻り値を確認する・`print` を追加するなどをスクリプトの側で行います。
+
+### 制約
+
+- **無限ループは中断できません。** SDK 呼び出しはメインスレッドからのみで（CLAUDE.md の 4）、受付処理は実行が戻るまで停止する
+  ためです。呼び出し元の待機の上限を過ぎても、プラグインは実行を継続します（[通信規則「予約ツール」](../protocol.md#予約ツール)の
+  「長く掛かるツール」）。Vectorworks を強制終了するほかなく、未保存の変更は失われます。
+- **スクリプト自身が表示するダイアログ（`vs.AlrtDialog` など）は、人が応答するまで戻りません。** プラグインは押しません
+  （[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133)）。
+- **スクリプトが前面の図面を切り替える・閉じる・開く場合は扱いません。** undo の記録を閉じるのは実行の後の前面の図面で、
+  前面を戻すのは実行の前の図面が残っている場合のみです。
+- 実行の所要時間は、mac で 20〜80 ms、Windows（仮想環境）で 74〜189 ms 程度です（包みを含む。1 MB のソースで 70 ms・366 ms。
+  [Findings「Windows」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#windows)）。

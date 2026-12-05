@@ -1,6 +1,7 @@
 #pragma once
 
-// スプールに使用する OS の呼び出し（docs/protocol.md「ロック」「待機標識」）。SDK に依存しない。
+// スプールに使用する OS の呼び出し（docs/protocol.md「ロック」「待機標識」）と、run_script が
+// Error Output を読み取る呼び出し（readStamped）。SDK に依存しない。
 // 実装は OS ごとのファイル（FilesPosix.cpp・FilesWindows.cpp）。OS に依存しない部分（isSeparator・
 // join・Lock::~Lock）は Files.cpp に配置し、OS ごとの相違は kSeparator と isSeparator の中で
 // 区別する。
@@ -66,6 +67,20 @@ std::optional<std::vector<std::string>> list(const std::string &dir);
 // read はファイルの先頭から limit バイトまでを読み取る。開けない・通常のファイルでない・読み取れ
 // なければ空。
 std::optional<std::string> read(const std::string &path, std::size_t limit);
+
+// Stamped はファイルの内容と更新時刻。
+struct Stamped {
+	std::string data;
+	// 更新時刻（POSIX は st_mtim のナノ秒、Windows は最終書き込み時刻の 100 ナノ秒単位）。OS ごとに
+	// 単位が異なるため、同一のファイルの前後を比較するのみに使用する。
+	std::int64_t modified = 0;
+};
+
+// readStamped は read と同様に先頭から limit バイトまでを読み取り、更新時刻も返す（run_script が
+// 実行の前後で Error Output が更新されたかを判定するため。内容が同一のまま書き直された場合も
+// 検出する）。Windows は他のプロセスが書き込み・削除のために開いていても開く（Vectorworks が
+// 開いたままにしていても読み取れるように）。開けない・通常のファイルでない・読み取れなければ空。
+std::optional<Stamped> readStamped(const std::string &path, std::size_t limit);
 
 // write はファイルを削除してから新たに作成し、data を書き込む（POSIX は 0600）。既存のものが
 // リンク（シンボリックリンクでも hard link でも）であっても、リンクの先は変更しない。

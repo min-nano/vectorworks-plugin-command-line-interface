@@ -269,4 +269,25 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	return result;
 }
 
+bool inFront(Documents &docs, const std::string &document, std::string_view tool,
+             std::string_view undone, ToolStatus &status, const std::function<void()> &operate) {
+	std::vector<OpenDocument> before = docs.list();
+	if (before.empty()) {
+		args::noDocument(status);
+		return false;
+	}
+	Target target = findTarget(before, document, tool, undone, status);
+	if (!target.found) {
+		return false;
+	}
+	// ここから抜けるまで、いずれの経路でも前面を戻す（save と同じ）。
+	FrontGuard guard(docs, target);
+	if (!bringForward(docs, target, guard, status)) {
+		return false;
+	}
+	operate();
+	guard.restore(docs.list());
+	return true;
+}
+
 }
