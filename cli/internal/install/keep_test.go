@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,17 +17,17 @@ import (
 
 // failRecordWrite は、<Plug-Ins>/<name>/ の記録の書き換えを失敗させる（記録は <Work>/staging/<name>/ に
 // 一時ファイルを書き込んでから置換するため、その一時ファイルを書き込めなくする）。返す関数で途中でも元に戻せる。
-// 構築の際の記録の書き込み（同じ場所の同じ名前）は失敗させない。構築の場所に展開したファイル（version.txt。
-// テストの release が必ず含む）の有無で区別する（記録を書き換える際の構築の場所は、作成した直後で空である）。
+// 構築の際の記録の書き込み（同じ場所の同じ名前）は失敗させない。書き込む内容で区別する（構築の際は
+// hook_pending を含み、書き換えでは除去している。構築の場所の内容や前の版の有無に依存しない）。
 func failRecordWrite(t *testing.T, h *harness, name string) (restore func()) {
 	t.Helper()
-	stage := filepath.Join(h.work, "staging", name)
-	prefix := filepath.Join(stage, RecordFile) + ".new-"
-	return writeFileWhen(t, func(path string) error {
-		if strings.HasPrefix(path, prefix) && !exists(filepath.Join(stage, "version.txt")) {
+	prefix := filepath.Join(h.work, "staging", name, RecordFile) + ".new-"
+	original := writeFile
+	return swap(t, &writeFile, func(path string, data []byte, perm fs.FileMode) error {
+		if strings.HasPrefix(path, prefix) && !strings.Contains(string(data), "hook_pending") {
 			return errInjected
 		}
-		return nil
+		return original(path, data, perm)
 	})
 }
 
@@ -37,14 +38,15 @@ func TestClearHookPendingWritesOutsideThePlugin(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		h := newHarness(t)
 		h.publish(release{name: "cli", tag: "c1"})
+		// 記録する関数を最後に差し替える（失敗させた書き込みも、試みた場所として記録する）。
+		if fail {
+			failRecordWrite(t, h, "cli")
+		}
 		var written []string
 		writeFileWhen(t, func(path string) error {
 			written = append(written, path)
 			return nil
 		})
-		if fail {
-			failRecordWrite(t, h, "cli")
-		}
 		if _, err := h.install("cli", "c1"); err != nil {
 			t.Fatal(err)
 		}
@@ -57,6 +59,65 @@ func TestClearHookPendingWritesOutsideThePlugin(t *testing.T) {
 		if err != nil || record.HookPending != fail || exists(filepath.Join(h.work, "staging", "cli")) {
 			t.Fatalf("fail %v: %+v %v, or left the staging", fail, record, err)
 		}
+	}
+}
+
+// 記録を書き換える前に、前の回の残りを削除できなくても書き換える（一時ファイルは回ごとに異なる名前で
+// 書き込めるため。失敗とすると、残りを削除できるまでフックの成功を記録できない）。同じタグでフックのみを
+// 実行する経路で、構築の場所に削除できない残りがある状態を再現する。
+func TestClearHookPendingBesideALeftover(t *testing.T) {
+	h := newHarness(t)
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	rewriteRecord(t, filepath.Join(h.plugins, "cli", RecordFile), func(r *Record) { r.HookPending = true })
+	stage := filepath.Join(h.work, "staging", "cli")
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "leftover"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restore := pathOpWhen(t, &removeAll, func(path string) error {
+		if path == stage {
+			return errInjected
+		}
+		return nil
+	})
+	result, err := h.install("cli", "c1")
+	if err != nil || result.Outcome != outcomeUpToDate {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if record, err := readRecord(filepath.Join(h.plugins, "cli")); err != nil || record.HookPending {
+		t.Fatalf("%+v %v", record, err)
+	}
+	// 残りは次の回が削除する。
+	restore()
+	h.mustInstall(release{name: "cli", tag: "c1"})
+	if exists(stage) {
+		t.Fatal("left the staging")
+	}
+}
+
+// 構築の場所を作成できなければ、記録を変更せずに通知する（インストールしたことは変わらない。hook_pending が
+// 残り、次の同じタグの install が除去する）。
+func TestClearHookPendingCannotCreateTheStaging(t *testing.T) {
+	h := newHarness(t)
+	h.publish(release{name: "cli", tag: "c1"})
+	stage := filepath.Join(h.work, "staging", "cli")
+	installed := filepath.Join(h.plugins, "cli", RecordFile)
+	// 構築の際（<Plug-Ins>/cli/ がまだ無い）の作成は失敗させない。
+	mkdirAllWhen(t, func(path string) error {
+		if path == stage && exists(installed) {
+			return errInjected
+		}
+		return nil
+	})
+	o, stderr := h.capturing()
+	if result, err := Install(o, "cli", "c1", false); err != nil || result.Outcome != outcomeInstalled ||
+		!strings.Contains(stderr.String(), "cannot record that the install hook succeeded") {
+		t.Fatalf("%+v %v %s", result, err, stderr.String())
+	}
+	if record, err := readRecord(filepath.Join(h.plugins, "cli")); err != nil || !record.HookPending {
+		t.Fatalf("%+v %v", record, err)
 	}
 }
 

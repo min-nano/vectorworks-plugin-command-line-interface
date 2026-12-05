@@ -59,7 +59,8 @@ func writeRecord(dir string, record *Record) error {
 // 削除するものと、書き込みの途中で停止した場合（電源断）の残存物が、いずれも install の削除して
 // よいもの（構築の場所。CLAUDE.md の遵守事項 9）に収まり、プラグインのフォルダに残らないように。
 // 名前の変更で置換できるのは、<Plug-Ins> と <Work> が同一のボリュームにある前提による（遵守事項 3）。
-// 差し替えの後は構築の場所が存在しない（<Plug-Ins>/<name>/ へ移動した）ため作成し、置換の後で
+// 構築の場所は、差し替えの後は存在せず（<Plug-Ins>/<name>/ へ移動した）、同じタグでフックのみを実行した
+// 場合は前の回の残りがありうる。前の回の残りの削除を試みてから作成し、置換の後で、この関数が作成した
 // 構築の場所と zip（もう不要）を削除する（削除できなくても、finishInstall の後処理と次の回が削除する。
 // この後の settleOld の discard も、構築の場所を削除してから使用する）。
 func clearHookPending(p places) error {
@@ -78,14 +79,19 @@ func clearHookPending(p places) error {
 		return nil
 	}
 	delete(fields, "hook_pending")
+	// 前の回の残りがあれば先に削除を試みる（構築の場所にファイルが残っていると作成できない。discard の残した
+	// 前の版は、removeStaging が移動を Sync してから削除する）。削除できなくても（ウイルス対策が開いている
+	// など）、残りが無関係のファイルを含むフォルダであれば、一時ファイルはその中に書き込める（名前は回ごとに
+	// 異なる）ため、ここでは失敗としない（失敗とすると、残りを削除できるまで、フックの成功を記録できない）。
+	_ = removeStaging(p)
 	if err := mkdirAllSynced(p.stageDir, 0o700); err != nil {
 		return err
 	}
 	// 読み取れた JSON の値のみであるため、失敗しない。
 	out, _ := json.MarshalIndent(fields, "", "\t")
 	err = replaceFile(path, p.stageDir, append(out, '\n'))
-	// removeStaging で削除する（前の回の discard が構築の場所に残した前の版があれば、その移動を Sync して
-	// から削除する。removeStaging の順序を保つ）。
+	// この関数が作成した構築の場所を削除する（前の回の残りを削除できなかった場合は、それも削除を試みる。
+	// removeStaging の Sync の順序を保つため、removeAll を直接使用しない）。
 	_ = removeStaging(p)
 	return err
 }
