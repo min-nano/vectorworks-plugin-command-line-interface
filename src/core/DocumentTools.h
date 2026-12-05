@@ -64,6 +64,7 @@ inline constexpr std::string_view kDocumentAmbiguous = "document_ambiguous";
 inline constexpr std::string_view kSaveFailed = "save_failed";
 inline constexpr std::string_view kNotClosed = "not_closed";
 inline constexpr std::string_view kExportFailed = "export_failed";
+inline constexpr std::string_view kUndoEventOpen = "undo_event_open";
 
 // close の結果に、閉じた図面が内部に残存して後処理できなかった場合のみ真で含めるフィールド
 // （docs/plugin/tools.md「close」）。
@@ -113,14 +114,19 @@ public:
 	virtual ~SheetPdf() = default;
 	// sheets は前面の図面のシートレイヤ（ovLayerType が 2 のレイヤ）の名前を列の順に返す。
 	virtual std::vector<std::string> sheets() = 0;
+	// undoEventOpen は前面の図面に undo イベントが開いているか
+	// （IsCurrentlyBuildingAnUndoEvent）。
+	virtual bool undoEventOpen() = 0;
 	// open は利用者の書き出しの設定を退避し、書き出す設定（fOpenInViewer を偽・
-	// eWholeAreaAsOnePage）にしてから path の PDF を開く（OpenPDFDocument）。VCOMError を返す
-	// （0 は成功）。失敗した場合は設定を戻してから返す。
+	// eWholeAreaAsOnePage）にし、自身の undo イベントを開いてから path の PDF を開く
+	// （OpenPDFDocument）。VCOMError を返す（0 は成功）。失敗した場合は undo イベントを破棄し、
+	// 設定を戻してから返す。
 	virtual std::uint32_t open(const std::string &path) = 0;
 	// page は開いた PDF にシート sheet の頁を追加する（ExportPDFPages）。VCOMError を返す。
 	virtual std::uint32_t page(const std::string &sheet) = 0;
-	// close は PDF を閉じて書き終え（ClosePDFDocument）、退避した設定を戻す。open が成功した
-	// 場合にのみ、1 回呼び出す。VCOMError（ClosePDFDocument の戻り値）を返す。
+	// close は PDF を閉じて書き終え（ClosePDFDocument）、open で開いた undo イベントを破棄し
+	// （EndAndRemoveUndoEvent）、退避した設定を戻す。open が成功した場合にのみ、1 回呼び出す。
+	// VCOMError（ClosePDFDocument の戻り値）を返す。
 	virtual std::uint32_t close() = 0;
 };
 

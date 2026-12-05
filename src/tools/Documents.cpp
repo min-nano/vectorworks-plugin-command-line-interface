@@ -81,19 +81,27 @@ public:
 };
 
 // SdkSheetPdf は IExportPDF で前面の図面のシートを書き出す（Findings「PDF Export」の「呼び方」）。
-// ダイアログは表示せず、undo の記録も開かない（書き出しは記録を残さない）。
+// ダイアログは表示しない。書き出しは自身の undo イベントで囲んで破棄し、取り消しの
+// 履歴に段を残さない（Findings「PDF Export」の「段を残さずに書き出す」）。
 class SdkSheetPdf final : public core::SheetPdf {
 public:
 	SdkSheetPdf() = default;
 	SdkSheetPdf(const SdkSheetPdf &) = delete;
 	SdkSheetPdf &operator=(const SdkSheetPdf &) = delete;
-	// 設定を変更したまま破棄する場合（close が例外を送出した場合など）も、利用者の設定を戻す
-	// （fOpenInViewer と範囲が変更されたまま残らないように）。
+	// undo イベントを開いたまま・設定を変更したまま破棄する場合（close が例外を
+	// 送出した場合など）も、イベントを破棄し、利用者の設定を戻す（段と、
+	// fOpenInViewer と範囲の変更が残らないように）。
 	~SdkSheetPdf() override {
+		if (undoOpened_) {
+			removeUndo();
+		}
 		if (changed_) {
 			restore();
 		}
 	}
+
+	// 開いているかは図面ごとであるため、前面にした後に呼び出す（core が呼び出す順序）。
+	bool undoEventOpen() override { return gSDK->IsCurrentlyBuildingAnUndoEvent(); }
 
 	std::vector<std::string> sheets() override {
 		std::vector<std::string> names;
@@ -140,8 +148,15 @@ public:
 			restore();
 			throw std::runtime_error("書き出す先の IFileIdentifier を作れませんでした");
 		}
+		// ExportPDFPages は現在のレイヤと異なるシートごとに「画面移動」の段を積むため、自身の
+		// イベントで囲み、close で破棄する（Findings「PDF Export」の「段を残さずに書き出す」）。
+		// 名前は破棄するため表示されない。
+		gSDK->SetUndoMethod(kUndoSwapObjects);
+		gSDK->NameUndoEvent("Export PDF");
+		undoOpened_ = true;
 		auto error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
 		if (error != 0) {
+			removeUndo();
 			restore();
 		}
 		return error;
@@ -154,11 +169,19 @@ public:
 	// ClosePDFDocument から戻った時点で書き込みは完了している（Findings「PDF Export」の結論）。
 	std::uint32_t close() override {
 		auto error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
+		removeUndo();
 		restore();
 		return error;
 	}
 
 private:
+	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。1 度のみ閉じる
+	// （破棄する際に閉じ直さない）。
+	void removeUndo() {
+		undoOpened_ = false;
+		(void)gSDK->EndAndRemoveUndoEvent();
+	}
+
 	// restore は退避した利用者の設定を戻す（fOpenInViewer は保存される設定であるため）。1 度のみ
 	// 戻す（破棄する際に戻し直さない）。
 	void restore() {
@@ -170,6 +193,8 @@ private:
 	VectorWorks::Filing::SExportPDFOptions saved_;
 	// open で設定を変更し、まだ戻していないか。
 	bool changed_ = false;
+	// open で undo イベントを開き、まだ閉じていないか。
+	bool undoOpened_ = false;
 };
 
 }

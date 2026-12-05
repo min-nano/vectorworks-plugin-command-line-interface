@@ -152,6 +152,18 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 	if (!save_target::check(to, parent, {}, environment.checks, status)) {
 		return Json();
 	}
+	// 書き出しは自身の undo イベントで囲んで破棄する（ExportPDFPages が現在のレイヤと異なるシート
+	// ごとに積む「画面移動」の段を、取り消しの履歴に残さないため）。既に開いているイベントは他の
+	// 処理のものであり破棄できないため、何も書き出さずに拒否する（Findings「PDF Export」の
+	// 「段を残さずに書き出す」）。
+	if (pdf.undoEventOpen()) {
+		args::fail(status, ErrorCode::Internal,
+		           "図面 " + document +
+		               " に undo イベントが開いているため、書き出しませんでした（他の処理の記録を"
+		               "破棄しないように）",
+		           Json::object({{"reason", Json::string(std::string(kUndoEventOpen))}}));
+		return Json();
+	}
 	std::uint32_t error = pdf.open(to);
 	if (error != 0) {
 		exportFailed(status,

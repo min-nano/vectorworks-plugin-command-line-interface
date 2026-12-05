@@ -719,6 +719,10 @@ public:
 	FakePdf(std::vector<std::string> &log, Fs &fs) : log_(log), fs_(fs) {}
 
 	std::vector<std::string> names = {"S-1", "S-2", "S-3"};
+	// 前面の図面に undo イベントが開いている（他の処理が開いたイベント）。
+	bool undoOpen = false;
+	// undoEventOpen を呼び出した回数（呼び出しの列には記録しない）。
+	int undoAsked = 0;
 	std::uint32_t openError = 0;
 	std::uint32_t closeError = 0;
 	// この名前の頁で失敗する（1 を返す。存在しない名前を渡した場合の ExportPDFPages と同じ）。
@@ -732,6 +736,10 @@ public:
 	// 書き終えた後の to の問い合わせを失敗させる。
 	std::optional<Probe> probeAfterClose;
 
+	bool undoEventOpen() override {
+		++undoAsked;
+		return undoOpen;
+	}
 	std::vector<std::string> sheets() override {
 		log_.emplace_back("sheets");
 		return names;
@@ -808,6 +816,7 @@ TEST(ExportPdfWritesTheSheetsInOrderAndRestoresTheFront) {
 	std::vector<std::string> asked = {"to /Users/me/tmp/a.pdf", "parent /Users/me/tmp",
 	                                  "to /Users/me/tmp/a.pdf"};
 	CHECK(fs.asked == asked);
+	CHECK_EQ(pdf.undoAsked, 1);
 }
 
 // 前面の図面ならば切り替えない。同じシートを 2 度渡せば 2 頁になる（重複を拒否しない）。
@@ -938,7 +947,8 @@ TEST(ExportPdfRejectsNamesThatAreNotSheets) {
 	}
 }
 
-// 書き出す先の状態は save と同じ順序で検証し、PDF を開く前に拒否する（to_is_open は返さない）。
+// 書き出す先の状態は save と同じ順序で、undo イベントの確認より先に検証し、PDF を開く前に拒否する
+// （to_is_open は返さない）。
 TEST(ExportPdfRefusesTargetsBeforeOpening) {
 	struct Case {
 		std::vector<std::string> files;
@@ -960,11 +970,14 @@ TEST(ExportPdfRefusesTargetsBeforeOpening) {
 		fs.files = c.files;
 		fs.folders = c.folders;
 		FakePdf pdf(docs.calls, fs);
+		// 書き出す先の状態は undo イベントの確認より先に返す。
+		pdf.undoOpen = true;
 		ToolStatus status;
 		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, c.to), docs, pdf, fs.environment(),
 		                       status);
 		CHECK(status.code == ErrorCode::Internal);
 		CHECK_EQ(reasonOf(status), std::string(c.reason));
+		CHECK_EQ(pdf.undoAsked, 0);
 		CHECK(docs.calls == calls({"list", "switch 22", "list", "sheets", "list", "switch 11"}));
 	}
 	FakeDocuments docs = sample();
@@ -1133,4 +1146,24 @@ TEST(ExportPdfKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
 	}
 	CHECK_EQ(message, std::string("cannot read the list"));
 	CHECK(docs.calls == calls({"list", "switch 22", "list", "list"}));
+}
+
+// 書き出す先の状態の後に undo イベントが開いているかを確認し、開いていれば PDF を開かずに
+// internal（undo_event_open）で拒否し、前面を戻す（他の処理のイベントを破棄しないように）。
+TEST(ExportPdfRefusesWhileAnUndoEventIsOpen) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.undoOpen = true;
+	ToolStatus status;
+	Json result = VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"),
+	                                     docs, pdf, fs.environment(), status);
+	CHECK(result.isNull());
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"undo_event_open"})"));
+	CHECK_EQ(pdf.undoAsked, 1);
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "sheets", "list", "switch 11"}));
+	std::vector<std::string> asked = {"to /Users/me/tmp/a.pdf", "parent /Users/me/tmp"};
+	CHECK(fs.asked == asked);
+	CHECK(fs.files.empty());
 }
