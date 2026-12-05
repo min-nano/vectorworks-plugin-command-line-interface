@@ -166,14 +166,13 @@ public:
 			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
 			// FrontGuard が前面を戻している）。
 			if (undoOpened) {
-				removeUndo();
+				removeUndoQuietly();
 			}
 			restoreQuietly();
 			throw;
 		}
 		if (error != 0) {
-			removeUndo();
-			restore();
+			finish();
 		}
 		return error;
 	}
@@ -190,24 +189,51 @@ public:
 		} catch (...) {
 			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
 			// FrontGuard が前面を戻している）。
-			removeUndo();
+			removeUndoQuietly();
 			restoreQuietly();
 			throw;
 		}
-		removeUndo();
-		restore();
+		finish();
 		return error;
 	}
 
 private:
+	// finish は open で開いた undo イベントを閉じ、設定を戻す。undo イベントを閉じる処理が例外を
+	// 送出しても、書き出す図面が前面にある間に設定を戻してから送出する。
+	void finish() {
+		try {
+			removeUndo();
+		} catch (...) {
+			restoreQuietly();
+			throw;
+		}
+		restore();
+	}
+
 	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。
 	static void removeUndo() { (void)gSDK->EndAndRemoveUndoEvent(); }
 
+	// removeUndoQuietly は例外を送出している途中で undo イベントを閉じる。閉じる処理の例外は、
+	// 抜ける理由の例外を差し替えないように破棄する（FrontGuard と同じ）。
+	static void removeUndoQuietly() {
+		try {
+			removeUndo();
+		} catch (...) {
+			return;
+		}
+	}
+
 	// restore は退避した利用者の設定を戻す（fOpenInViewer は保存される設定であるため）。1 度のみ
-	// 戻す（破棄する際に戻し直さない）。
+	// 戻す（破棄する際に戻し直さない）。戻せなければ例外で internal にする（設定が変わったまま
+	// 成功を返さないように）。
 	void restore() {
 		changed_ = false;
-		(void)(*pdf_)->SetOptions(saved_);
+		VCOMError error = (*pdf_)->SetOptions(saved_);
+		if (error != kVCOMError_NoError) {
+			std::string code = std::to_string(static_cast<std::uint32_t>(error));
+			throw std::runtime_error("PDF の書き出しの設定を元に戻せませんでした（SetOptions が " +
+			                         code + " を返した）");
+		}
 	}
 
 	// restoreQuietly は例外を送出している途中で設定を戻す。戻す処理の例外は、抜ける理由の例外を
