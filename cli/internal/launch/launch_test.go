@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -22,15 +23,26 @@ const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 // コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
-// helperSleepEnv が設定されていれば、起動される側は標識を書き込んだ後、その時間だけ待機してから終了する
-// （戻らない open の代替）。
+// helperOrphanEnv が設定されていれば、起動される側は、その値の時間だけ待機する子のプロセスを、自身の標準エラーを
+// 受け継がせて起動し、直ちに終了する（終了した後も、標準エラーを保持するプロセスが残る open の代替）。
+const helperOrphanEnv = edition.EnvPrefix + "LAUNCH_TEST_ORPHAN"
+
+// helperSleepEnv が設定されていれば、起動される側はその時間だけ待機してから終了する。
 const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
 
 func TestMain(m *testing.M) {
+	if sleep, err := time.ParseDuration(os.Getenv(helperSleepEnv)); err == nil {
+		time.Sleep(sleep)
+		os.Exit(0)
+	}
 	if marker := os.Getenv(helperEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("started"), 0o600)
-		if sleep, err := time.ParseDuration(os.Getenv(helperSleepEnv)); err == nil {
-			time.Sleep(sleep)
+		if orphan := os.Getenv(helperOrphanEnv); orphan != "" {
+			child := exec.Command(os.Args[0])
+			child.Env = append(os.Environ(), helperSleepEnv+"="+orphan)
+			child.Stderr = os.Stderr
+			_ = child.Start()
+			os.Exit(0)
 		}
 		if message := os.Getenv(helperFailEnv); message != "" {
 			fmt.Fprintln(os.Stderr, message)
@@ -177,22 +189,50 @@ func TestStartWaitsForOpen(t *testing.T) {
 	}
 }
 
-// open が上限までに終了しなければ（初回の起動の確認のダイアログの間など）、待機を止めて成功とする（launch が
-// 戻らなくならないように）。
-func TestStartStopsWaitingForOpen(t *testing.T) {
+// open の終了を待機するのは open のみで、open の標準エラーを受け継いだ子のプロセスが残っていても戻る。
+func TestStartDoesNotWaitForTheChildrenOfOpen(t *testing.T) {
 	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
 	t.Cleanup(func() { removeWhenReleased(t, fake) })
-	originalOpen, originalWait := macOpen, openWait
-	macOpen, openWait = fake, 200*time.Millisecond
-	t.Cleanup(func() { macOpen, openWait = originalOpen, originalWait })
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
 	t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
-	t.Setenv(helperSleepEnv, "3s")
+	t.Setenv(helperOrphanEnv, "3s")
 	start := time.Now()
 	if err := Start([]string{fake, "-a", "Vectorworks"}); err != nil {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("waited for open: %s", elapsed)
+		t.Fatalf("waited for the child of open: %s", elapsed)
+	}
+}
+
+// open の標準エラーを受け取る一時ファイルを作成できなくても、open を実行する（成功すれば成功とし、失敗すれば
+// 文言を付けずに誤りを返す）。
+func TestStartRunsOpenWithoutCapturingIt(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, missing)
+	}
+	if probe, err := os.CreateTemp("", "probe-*"); err == nil {
+		_ = probe.Close()
+		_ = os.Remove(probe.Name())
+		t.Skip("the temporary folder does not follow TMPDIR, TMP or TEMP")
+	}
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
+	original := macOpen
+	macOpen = fake
+	t.Cleanup(func() { macOpen = original })
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'"} {
+		t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
+		t.Setenv(helperFailEnv, message)
+		err := Start([]string{fake, "-a", "Vectorworks"})
+		switch {
+		case message == "" && err != nil:
+			t.Errorf("success: %v", err)
+		case message != "" && (err == nil || strings.Contains(err.Error(), message)):
+			t.Errorf("failure: %v", err)
+		}
 	}
 }
 
