@@ -216,6 +216,13 @@ func removeStaging(p places) error {
 	return nil
 }
 
+// leftHalfway は、<Plug-Ins>/<name>/ が無く、途中で停止した install・uninstall の残した
+// <Work>/old/<name>/ のみがある場合の文言の前半（install と uninstall で同一に記述する。
+// 次に行うことは呼び出し元が付記する）。
+func leftHalfway(p places) string {
+	return fmt.Sprintf("%s was left by an install or uninstall that stopped halfway, and %s is not there", p.oldDir, p.dest)
+}
+
 // settleOld は <Work>/old/<name>/ を整理する。install のいずれの経路（差し替えの前・差し替えの後・
 // 同じタグでフックのみを実行した後）もこれのみを使用する
 // （docs/plugin/install-and-update.md「<Work>/old/<name>/ の整理」）。
@@ -257,9 +264,13 @@ func (o *Options) settleOld(p places, name, again, state, advice string) (string
 			return "", fmt.Errorf("%s was left by an uninstall that stopped halfway; run uninstall %s again to finish it",
 				p.oldDir, name)
 		}
-		return "", fmt.Errorf("%s was left by an install or uninstall that stopped halfway; "+
-			"it may be the only copy of %s. Move it back to %s or delete it, then run %s again",
-			p.oldDir, name, p.dest, again)
+		// 戻すことは案内せず、削除のみを案内する。install は置換の前に実行中の CLI をフォルダの外へ
+		// 退避する（sidestep）ため、停止した回の old/<name>/ は CLI を欠いている場合があり、戻しても
+		// 動作しない（退避した CLI は次の install・uninstall が削除する）。この install が新しい版を
+		// 配置するため、戻す必要も無い。
+		return "", fmt.Errorf("%s; it may be the only copy of %s, but do not move it back, as the install that "+
+			"stopped may have moved files out of it (the running "+edition.Command+"). Copy out anything you need "+
+			"from it, delete it, then run %s again", leftHalfway(p), name, again)
 	}
 	// 動作している Vectorworks が使用しているかもしれないものは、削除も移動もしない（フックの間に
 	// 起動した場合。開始時の確認では存在しなかった）。差し替えの前ならば、install は
