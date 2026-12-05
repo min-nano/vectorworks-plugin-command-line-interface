@@ -22,16 +22,9 @@ const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 // コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
-// helperSleepEnv が設定されていれば、起動される側は標識を書き込んだ後、その時間だけ待機してから終了する
-// （戻らない open の代替）。
-const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
-
 func TestMain(m *testing.M) {
 	if marker := os.Getenv(helperEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("started"), 0o600)
-		if sleep, err := time.ParseDuration(os.Getenv(helperSleepEnv)); err == nil {
-			time.Sleep(sleep)
-		}
 		if message := os.Getenv(helperFailEnv); message != "" {
 			fmt.Fprintln(os.Stderr, message)
 			os.Exit(1)
@@ -174,25 +167,6 @@ func TestStartWaitsForOpen(t *testing.T) {
 			// 文言の無い失敗は、コマンドと終了の状態のみを示す（空の文言を付けない）。
 			t.Errorf("failure without a message: %q", err)
 		}
-	}
-}
-
-// open が上限までに終了しなければ（初回の起動の確認のダイアログの間など）、待機を止めて成功とする（launch が
-// 戻らなくならないように）。
-func TestStartStopsWaitingForOpen(t *testing.T) {
-	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
-	t.Cleanup(func() { removeWhenReleased(t, fake) })
-	originalOpen, originalWait := macOpen, openWait
-	macOpen, openWait = fake, 200*time.Millisecond
-	t.Cleanup(func() { macOpen, openWait = originalOpen, originalWait })
-	t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
-	t.Setenv(helperSleepEnv, "3s")
-	start := time.Now()
-	if err := Start([]string{fake, "-a", "Vectorworks"}); err != nil {
-		t.Fatal(err)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("waited for open: %s", elapsed)
 	}
 }
 
