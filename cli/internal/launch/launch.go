@@ -95,19 +95,21 @@ func Start(argv []string) error {
 // 引数ごとに引用符で囲んで示す（既定のアプリの名前は空白を含むため）。
 //
 // 標準エラーは一時ファイルで受け取る（パイプで受け取ると、open が終了しても、その標準エラーを受け継いだ
-// 子のプロセスが残っている間は待機が終わらないため。ファイルならば open の終了のみを待機する）。
+// 子のプロセスが残っている間は待機が終わらないため。ファイルならば open の終了のみを待機する）。一時ファイルを
+// 作成できなければ、標準エラーを受け取らずに実行する（文言を示せないのみで、起動は妨げない）。
 func runOpen(cmd *exec.Cmd) error {
-	stderr, err := os.CreateTemp("", edition.Command+"-open-*")
-	if err != nil {
-		return fmt.Errorf("%q: cannot capture its standard error: %w", cmd.Args, err)
+	var output []byte
+	if stderr, err := os.CreateTemp("", edition.Command+"-open-*"); err == nil {
+		defer func() {
+			_ = stderr.Close()
+			_ = os.Remove(stderr.Name())
+		}()
+		cmd.Stderr = stderr
 	}
-	defer func() {
-		_ = stderr.Close()
-		_ = os.Remove(stderr.Name())
-	}()
-	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		output, _ := os.ReadFile(stderr.Name())
+		if stderr, ok := cmd.Stderr.(*os.File); ok {
+			output, _ = os.ReadFile(stderr.Name())
+		}
 		if message := strings.TrimSpace(string(output)); message != "" {
 			return fmt.Errorf("%q: %w: %s", cmd.Args, err, message)
 		}

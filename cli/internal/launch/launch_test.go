@@ -207,18 +207,30 @@ func TestStartDoesNotWaitForTheChildrenOfOpen(t *testing.T) {
 	}
 }
 
-// open の標準エラーを受け取る一時ファイルを作成できなければ、open を実行せずに誤りを返す。
-func TestStartReportsWhenItCannotCaptureOpen(t *testing.T) {
+// open の標準エラーを受け取る一時ファイルを作成できなくても、open を実行する（成功すれば成功とし、失敗すれば
+// 文言を付けずに誤りを返す）。
+func TestStartRunsOpenWithoutCapturingIt(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, missing)
 	}
+	if _, err := os.CreateTemp("", "probe-*"); err == nil {
+		t.Skip("the temporary folder does not follow TMPDIR, TMP or TEMP")
+	}
+	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
 	original := macOpen
-	macOpen = "open-that-does-not-run"
+	macOpen = fake
 	t.Cleanup(func() { macOpen = original })
-	if err := Start([]string{macOpen, "-a", "Vectorworks"}); err == nil ||
-		!strings.Contains(err.Error(), "cannot capture") {
-		t.Fatalf("want an error, got %v", err)
+	for _, message := range []string{"", "Unable to find application named 'Vectorworks'"} {
+		t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
+		t.Setenv(helperFailEnv, message)
+		err := Start([]string{fake, "-a", "Vectorworks"})
+		switch {
+		case message == "" && err != nil:
+			t.Errorf("success: %v", err)
+		case message != "" && (err == nil || strings.Contains(err.Error(), message)):
+			t.Errorf("failure: %v", err)
+		}
 	}
 }
 
