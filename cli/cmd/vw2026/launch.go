@@ -28,6 +28,14 @@ The default application is "${product}" on macOS, started with
 Windows. Launch does not search other places; name them with --app. A value
 that does not end in .app is started as an executable.
 
+On macOS, launch waits for "open -a" to finish (it returns once it has asked
+the system to start the application; launch does not wait for Vectorworks).
+If it fails, for example because no application has the name given with
+--app, launch writes its message to the standard error and exits with 1. If
+it has not finished after 10 seconds (the system may be asking the user to
+confirm the first launch), launch stops waiting and prints
+{"launched":true,...} as before.
+
 Launch does not start a second Vectorworks. When Vectorworks is running but
 the bridge is not, launch prints {"launched":true,...} and exits with 0 on
 every OS, as if it had started Vectorworks: on macOS, "open -a" (used for the
@@ -48,8 +56,9 @@ run again.
 `)
 }
 
-// run does not wait: waiting is the caller's choice
-// (docs/design.md「CLI のプリミティブ性の維持」).
+// run does not wait for the bridge: waiting is the caller's choice
+// (docs/design.md「CLI のプリミティブ性の維持」). On macOS it waits only for
+// open to finish, up to launch's limit.
 func (c *launchCmd) run(e *env) int {
 	bridge := open(e)
 	if bridge == nil {
