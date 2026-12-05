@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -79,6 +80,8 @@ type opts struct {
 	plugins    string
 	work       string
 	executable string
+	// 応答を待機する間の中断（env.interrupts）。nil ならば中断されない。
+	interrupt context.Context
 }
 
 func invoke(t *testing.T, o opts, args ...string) result {
@@ -147,6 +150,12 @@ func invoke(t *testing.T, o opts, args ...string) result {
 		workDir:    func() (string, error) { return o.work, nil },
 		pluginsDir: func() (string, error) { return o.plugins, nil },
 		executable: func() (string, error) { return o.executable, nil },
+		interrupts: func() (context.Context, context.CancelFunc) {
+			if o.interrupt == nil {
+				return context.WithCancel(context.Background())
+			}
+			return context.WithCancel(o.interrupt)
+		},
 	})
 	return result{code, stdout.String(), stderr.String()}
 }
@@ -721,5 +730,20 @@ func TestDefaultEnv(t *testing.T) {
 	if e.stdin != os.Stdin || e.stdout != os.Stdout || e.stderr != os.Stderr || e.start == nil ||
 		e.spool == nil || e.workDir == nil || e.pluginsDir == nil || e.executable == nil {
 		t.Fatalf("%+v", e)
+	}
+}
+
+// 応答を待機する間に中断されたら（SIGINT・SIGTERM）、期限を待たずに要求を取り下げ、実行されない（3）で終了する。
+func TestCallInterruptedWhileWaiting(t *testing.T) {
+	dir, _ := fakeplugin.NewHeldDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	start := time.Now()
+	r := invoke(t, opts{dir: dir, interrupt: ctx}, "call", "--timeout", "60", "ping")
+	if r.code != exitTimeout || !strings.Contains(r.stderr, "interrupted") {
+		t.Fatalf("%+v", r)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("waited for the timeout: %s", elapsed)
 	}
 }
