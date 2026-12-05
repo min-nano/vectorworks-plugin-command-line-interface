@@ -31,7 +31,10 @@ that does not end in .app is started as an executable.
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).
 If it fails, for example because no application has the name given with
---app, launch writes its message to the standard error and exits with 1.
+--app, launch writes its message to the standard error and exits with 1. If
+it has not finished after 10 seconds (the system may be asking the user to
+confirm the first launch), launch stops waiting and prints
+{"launched":true,...} as before.
 
 Launch does not start a second Vectorworks. When Vectorworks is running but
 the bridge is not, launch prints {"launched":true,...} and exits with 0 on

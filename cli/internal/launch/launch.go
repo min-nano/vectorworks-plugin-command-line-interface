@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 )
@@ -35,6 +36,10 @@ const defaultWindowsExe = edition.Product + `\Vectorworks` + edition.Year + `.ex
 // macOpen は macOS で起動に使用するコマンド。テストが、終了の仕方を指定できる代替のプログラムに
 // 差し替える。
 var macOpen = "/usr/bin/open"
+
+// openWait は open の終了を待機する上限。open は起動を依頼した時点で終了するが、依頼の途中で戻らない
+// 場合（初回の起動の確認のダイアログの間など）にも launch が戻るように上限を設ける。テストが短縮する。
+var openWait = 10 * time.Second
 
 // Command は起動するコマンド（argv）を返す。
 func Command(app string) ([]string, error) {
@@ -73,9 +78,10 @@ func command(goos, app string) ([]string, error) {
 // のと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
 //
 // macOS の open -a は、起動を依頼した時点で終了する（-W を付けないため、Vectorworks の起動や終了は
-// 待機しない）。その終了を待機し、失敗すれば（アプリが見つからない・--app の誤りなど）open の
-// 標準エラーの文言を付けて誤りを返す（成功と応答すると、呼び出し元は status の待機の上限まで
-// 待機してから、起動しなかったことを知るため）。
+// 待機しない）。その終了を openWait まで待機し、失敗すれば（アプリが見つからない・--app の誤りなど）
+// open の標準エラーの文言を付けて誤りを返す（成功と応答すると、呼び出し元は status の待機の上限まで
+// 待機してから、起動しなかったことを知るため）。上限までに終了しなければ、従来と同じく起動を依頼した
+// ものとして成功とし、open は終了を待たずに残す。
 func Start(argv []string) error {
 	if runtime.GOOS == "windows" && windowsRunning(argv[0]) {
 		return nil
@@ -91,17 +97,28 @@ func Start(argv []string) error {
 	return cmd.Process.Release()
 }
 
-// runOpen は open を実行して終了を待機し、失敗すればその標準エラーの文言を付けた誤りを返す。
+// runOpen は open を実行して openWait まで終了を待機し、失敗すればその標準エラーの文言を付けた誤りを
+// 返す。コマンドは引数ごとに引用符で囲んで示す（既定のアプリの名前は空白を含むため）。
 func runOpen(cmd *exec.Cmd) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, message)
-		}
-		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("%q: %w", cmd.Args, err)
 	}
-	return nil
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return fmt.Errorf("%q: %w: %s", cmd.Args, err, message)
+		}
+		return fmt.Errorf("%q: %w", cmd.Args, err)
+	case <-time.After(openWait):
+		return nil
+	}
 }
 
 // windowsRunning は Windows で同一の実行ファイルが動作しているか（判明しなければ false）。
