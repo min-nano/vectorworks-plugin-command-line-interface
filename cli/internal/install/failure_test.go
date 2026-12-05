@@ -1411,13 +1411,13 @@ func TestReplaceFileLeavesNoTemporary(t *testing.T) {
 		original(name, data[:1], perm)
 		return errInjected
 	})
-	if err := replaceFile(path, []byte("new")); !errors.Is(err, errInjected) || len(written()) != 0 {
+	if err := replaceFile(path, dir, []byte("new")); !errors.Is(err, errInjected) || len(written()) != 0 {
 		t.Fatal("write:", err, written())
 	}
 	// 書き込めたが、置換できない。
 	restore()
 	swap(t, &rename, func(string, string) error { return errInjected })
-	if err := replaceFile(path, []byte("new")); !errors.Is(err, errInjected) || len(written()) != 0 {
+	if err := replaceFile(path, dir, []byte("new")); !errors.Is(err, errInjected) || len(written()) != 0 {
 		t.Fatal("rename:", err, written())
 	}
 	if data, _ := os.ReadFile(path); string(data) != "old" {
