@@ -12,6 +12,7 @@ package spool
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -122,15 +123,13 @@ var ErrNoWait = errors.New("the bridge did not run the request, as its wait file
 // 未知の値はエラー）。
 var ErrMalformedResponse = errors.New("malformed response")
 
-// ErrNoResponse は、待機を中止した時点で要求をプラグインが既に受け取っており、猶予の間にも
-// 応答が届かなかった。要求は実行されたかもしれない（ErrTimeout は実行されない）。
+// ErrNoResponse は、待機を中止した時点で要求をプラグインが既に受け取っており、その時点で応答が
+// 届いていなかった。要求は実行されたかもしれない（ErrTimeout は実行されない）。
 var ErrNoResponse = errors.New("the bridge took the request but no response came")
 
-// takenGrace は、待機を中止した時点で要求をプラグインが受け取っていた場合に、応答を待機する猶予。
-// 待機を中止する直前に受け取られた要求の応答を取得するためのもので、ツールがこれより長く掛かれば
-// ErrNoResponse（実行されたかもしれない）で終了する（docs/protocol.md「待機の中止」）。テストが
-// 短縮する。
-var takenGrace = 5 * time.Second
+// ErrInterrupted は、呼び出し元が待機を中断した（SIGINT・SIGTERM など）ため、期限の前に待機を中止した。
+// 要求は取り下げており、実行されない（実行されたかもしれない場合は ErrNoResponse）。
+var ErrInterrupted = errors.New("interrupted while waiting for the response")
 
 // Bridge はスプール 1 つと、その状態。
 type Bridge struct {
@@ -142,6 +141,9 @@ type Bridge struct {
 	// newID は Call が要求の id を生成する関数。nil ならば NewID（テストが固定の id に差し替える。
 	// パッケージの変数にしないのは、並行するテスト同士で書き換えが競合しないため）。
 	newID func(time.Time) string
+	// afterWithdraw は、要求が受け取られていた場合に、応答を最後に確認する直前に呼び出す関数（テストが、
+	// その間に届いた応答を確実に再現する。newID と同じ理由で、パッケージの変数にしない）。
+	afterWithdraw func(id string)
 }
 
 // LockHeld は、スプール dir のロックが取得されているか（Open と同じ判定。
@@ -223,19 +225,31 @@ func NewID(now time.Time) string {
 //     ErrNotRunning / ErrTimeout に区別する（呼び出し元が再起動すべきか、待機すればよいかを判定
 //     できるように）。
 //   - 削除できない（存在しない・Windows でプラグインが開いている）: プラグインが受け取った。
-//     中止する前に受け取っていれば実行される。takenGrace の間のみ応答を待機し、届かなければ
-//     ErrNoResponse（実行されたかは判明しない）。
+//     中止する前に受け取っていれば実行される。応答が既に届いているかを 1 度だけ確認し、届いていなければ
+//     待機せずに ErrNoResponse（実行されたかは判明しない）とする（期限まで応答しなかったツールが
+//     直後に応答することは稀であり、待機を延長しても得るものが少ないため）。
 //
 // no_wait の応答は通信規則の種別で「実行しなかった」を意味するので、ツールの失敗ではなく
 // ErrNoWait として返す（中止した後にプラグインが受け取った場合や、.wait が想定外に消失した場合に
 // 届く）。busy / occupied / no_session も「実行しなかった」なので、ErrBusy / ErrOccupied /
 // ErrNoSession として返す。
 func (b *Bridge) Call(tool string, args json.RawMessage, session string, timeout time.Duration) (*Response, error) {
+	return b.CallContext(context.Background(), tool, args, session, timeout)
+}
+
+// CallContext は Call と同じく呼び出し、ctx が終了すれば（呼び出し元が SIGINT・SIGTERM を受けた場合など）
+// 期限の前でも待機を中止する。中止の手順は期限の場合と同じであり（要求を削除できれば実行されない、
+// 削除できなければ応答を 1 度だけ確認する）、要求を取り下げた場合は ErrInterrupted を返す。
+// 呼び出し元は、強制終了された場合と異なり、要求が実行されたかもしれないか否かを判別できる。
+func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMessage, session string,
+	timeout time.Duration) (*Response, error) {
 	payload, err := EncodeRequest(tool, args, session)
 	if err != nil {
 		return nil, err
 	}
-
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("%w (%s was not sent)", ErrInterrupted, tool)
+	}
 	makeID := b.newID
 	if makeID == nil {
 		makeID = NewID
@@ -263,8 +277,8 @@ func (b *Bridge) Call(tool string, args json.RawMessage, session string, timeout
 
 	deadline := time.Now().Add(timeout)
 	// receive は until まで応答を待機する。届けば arrived を真にして、検証した結果を返す。
-	receive := func(until time.Time) (response *Response, arrived bool, err error) {
-		response, malformed := pollResponse(responsePath, until)
+	receive := func(ctx context.Context, until time.Time) (response *Response, arrived bool, err error) {
+		response, malformed := pollResponse(ctx, responsePath, until)
 		switch {
 		case malformed:
 			return nil, true, fmt.Errorf("%w (%s; the response file is not a valid response object)", ErrMalformedResponse, tool)
@@ -274,9 +288,10 @@ func (b *Bridge) Call(tool string, args json.RawMessage, session string, timeout
 		response, err = checkResponse(tool, response)
 		return response, true, err
 	}
-	if response, arrived, err := receive(deadline); arrived {
+	if response, arrived, err := receive(ctx, deadline); arrived {
 		return response, err
 	}
+	interrupted := ctx.Err() != nil
 
 	// 待機を中止してから要求を削除する（削除してから中止すると、その間にプラグインが要求を
 	// 取り出して .wait を試し、実行してしまうことがある）。削除できれば、誰も待機しない応答も
@@ -286,10 +301,20 @@ func (b *Bridge) Call(tool string, args json.RawMessage, session string, timeout
 		if !Open(b.Dir).Running {
 			return nil, fmt.Errorf("%w (stopped while waiting for %s)", ErrNotRunning, tool)
 		}
+		if interrupted {
+			return nil, fmt.Errorf("%w (%s was withdrawn and did not run)", ErrInterrupted, tool)
+		}
 		return nil, fmt.Errorf("%w (%s, %s; a dialog may be open)", ErrTimeout, tool, timeout)
 	}
-	if response, arrived, err := receive(time.Now().Add(takenGrace)); arrived {
+	if b.afterWithdraw != nil {
+		b.afterWithdraw(id)
+	}
+	// 期限の時刻を過去にして、既に届いた応答のみを読み取る（待機しない）。
+	if response, arrived, err := receive(context.Background(), time.Time{}); arrived {
 		return response, err
+	}
+	if interrupted {
+		return nil, fmt.Errorf("%w (%s, interrupted; it may have run)", ErrNoResponse, tool)
 	}
 	return nil, fmt.Errorf("%w (%s, %s; it may have run)", ErrNoResponse, tool, timeout)
 }
@@ -349,7 +374,7 @@ func IsObject(data json.RawMessage) bool {
 // 応答は decodeResponse で読み取り、応答として読み取れなければ待機せずに削除して malformed を
 // 真にする。応答は rename で公開されるので、読み取れた応答は書き込みを終えたもので、破損していれば
 // 書き手の不具合であり、待機しても修正されない（docs/protocol.md「ファイル」）。
-func pollResponse(path string, until time.Time) (response *Response, malformed bool) {
+func pollResponse(ctx context.Context, path string, until time.Time) (response *Response, malformed bool) {
 	for {
 		if text, err := os.ReadFile(path); err == nil {
 			// 削除できなくても応答は取得できている。残骸はプラグイン側が開始時に掃除する。
@@ -359,7 +384,11 @@ func pollResponse(path string, until time.Time) (response *Response, malformed b
 		if time.Now().After(until) {
 			return nil, false
 		}
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
