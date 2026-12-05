@@ -14,17 +14,50 @@ import (
 // 記録を書き換えられなかった）と、それを同じタグの install で完了する流れ
 // （docs/plugin/install-and-update.md）。
 
-// failRecordWrite は、dir の記録の書き換えを失敗させる（記録は隣に書き込んでから置換するため、隣の
-// ファイルを書き込めなくする）。返す関数で途中でも元に戻せる。
-func failRecordWrite(t *testing.T, dir string) (restore func()) {
+// failRecordWrite は、<Plug-Ins>/<name>/ の記録の書き換えを失敗させる（記録は <Work>/staging/<name>/ に
+// 一時ファイルを書き込んでから置換するため、その一時ファイルを書き込めなくする）。返す関数で途中でも元に戻せる。
+// 構築の際の記録の書き込み（同じ場所の同じ名前）は失敗させない。構築の場所に展開したファイル（version.txt）の
+// 有無で区別する（記録を書き換える際の構築の場所は、作成した直後で空である）。
+func failRecordWrite(t *testing.T, h *harness, name string) (restore func()) {
 	t.Helper()
-	prefix := filepath.Join(dir, RecordFile) + ".new-"
+	stage := filepath.Join(h.work, "staging", name)
+	prefix := filepath.Join(stage, RecordFile) + ".new-"
 	return writeFileWhen(t, func(path string) error {
-		if strings.HasPrefix(path, prefix) {
+		if strings.HasPrefix(path, prefix) && !exists(filepath.Join(stage, "version.txt")) {
 			return errInjected
 		}
 		return nil
 	})
+}
+
+// 記録から hook_pending を除去する際は、一時ファイルを <Plug-Ins>/<name>/ ではなく構築の場所に書き込み、
+// 置換の後で構築の場所を削除する（削除するものが遵守事項 9 の構築の場所に収まり、電源断の残存物が
+// プラグインのフォルダに残らない）。書き込めなかった場合も、構築の場所を残さない。
+func TestClearHookPendingWritesOutsideThePlugin(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		h := newHarness(t)
+		h.publish(release{name: "cli", tag: "c1"})
+		var written []string
+		writeFileWhen(t, func(path string) error {
+			written = append(written, path)
+			return nil
+		})
+		if fail {
+			failRecordWrite(t, h, "cli")
+		}
+		if _, err := h.install("cli", "c1"); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range written {
+			if _, inside := within(path, h.plugins); inside {
+				t.Fatalf("fail %v: wrote %s in the folder of plug-ins", fail, path)
+			}
+		}
+		record, err := readRecord(filepath.Join(h.plugins, "cli"))
+		if err != nil || record.HookPending != fail || exists(filepath.Join(h.work, "staging", "cli")) {
+			t.Fatalf("fail %v: %+v %v, or left the staging", fail, record, err)
+		}
+	}
 }
 
 // checkMovedCLI は、退避した CLI の移動先を検証する。old に残存した退避した CLI が moved 個で、
@@ -229,7 +262,7 @@ func TestReinstallingAKeptVersionWithoutItsModule(t *testing.T) {
 func TestCannotClearHookPending(t *testing.T) {
 	h := newHarness(t)
 	keepNewVersion(t, h)
-	restore := failRecordWrite(t, filepath.Join(h.plugins, "cli"))
+	restore := failRecordWrite(t, h, "cli")
 	o, stderr := h.capturing()
 	if result, err := Install(o, "cli", "c2", false); err != nil || result.Outcome != outcomeUpToDate ||
 		!strings.Contains(stderr.String(), "hook succeeded") {
@@ -283,7 +316,7 @@ func TestCannotClearHookPendingPutsTheMovedCLIBack(t *testing.T) {
 			h := newHarness(t)
 			h.mustInstall(release{name: "cli", tag: "c1"})
 			h.publish(release{name: "cli", tag: "c2"})
-			failRecordWrite(t, filepath.Join(h.plugins, "cli"))
+			failRecordWrite(t, h, "cli")
 			if c.blocked {
 				failRename(t, "", filepath.Join(h.work, "old", "cli", "bin", edition.Command))
 			}
@@ -368,6 +401,7 @@ func TestKeptPreviousVersionGetsTheMovedCLI(t *testing.T) {
 			o.Executable = h.fakeExecutable()
 			if result, err := Install(o, "cli", "c2", false); err != nil || result.Outcome != outcomeInstalled ||
 				!strings.Contains(stderr.String(), "so it is kept in") ||
+				!strings.Contains(stderr.String(), "temporary folder that the OS may clean up") ||
 				!strings.Contains(stderr.String(), c.extra) {
 				t.Fatalf("%+v %v %s", result, err, stderr.String())
 			}

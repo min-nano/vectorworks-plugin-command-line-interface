@@ -45,18 +45,25 @@ func trimBOM(data []byte) []byte {
 	return bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 }
 
-// writeRecord は記録を dir に書き込む。
+// writeRecord は記録を dir に書き込む（dir は構築の場所であるため、一時ファイルも dir に書き込む）。
 func writeRecord(dir string, record *Record) error {
 	// 文字列・文字列の配列・真偽値のみの構造体であるため、失敗しない。
 	data, _ := json.MarshalIndent(record, "", "\t")
-	return replaceFile(filepath.Join(dir, RecordFile), append(data, '\n'))
+	return replaceFile(filepath.Join(dir, RecordFile), dir, append(data, '\n'))
 }
 
-// clearHookPending は、dir の記録から hook_pending を除去する（無ければ何もしない）。
+// clearHookPending は、<Plug-Ins>/<name>/ の記録から hook_pending を除去する（無ければ何もしない）。
 // 読み取った JSON の項目をそのまま書き戻し、この CLI の知らない項目（新しい CLI が
 // 書き込んだもの）も欠落させない。
-func clearHookPending(dir string) error {
-	path := filepath.Join(dir, RecordFile)
+// 一時ファイルは <Plug-Ins>/<name>/ ではなく <Work>/staging/<name>/ に書き込む。失敗した場合に
+// 削除するものと、書き込みの途中で停止した場合（電源断）の残存物が、いずれも install の削除して
+// よいもの（構築の場所。CLAUDE.md の遵守事項 9）に収まり、プラグインのフォルダに残らないように。
+// 名前の変更で置換できるのは、<Plug-Ins> と <Work> が同一のボリュームにある前提による（遵守事項 3）。
+// 差し替えの後は構築の場所が存在しない（<Plug-Ins>/<name>/ へ移動した）ため作成し、置換の後で
+// 削除する（削除できなくても、finishInstall の後処理と次の回が削除する。この後の settleOld の
+// discard も、構築の場所を削除してから使用する）。
+func clearHookPending(p places) error {
+	path := filepath.Join(p.dest, RecordFile)
 	// フックが記録を削除した・破損させた場合も、読み取れないという 1 つの誤りとする
 	// （通知するのみであり、インストールしたことは変わらない）。
 	var fields map[string]json.RawMessage
@@ -71,24 +78,29 @@ func clearHookPending(dir string) error {
 		return nil
 	}
 	delete(fields, "hook_pending")
+	if err := mkdirAllSynced(p.stageDir, 0o700); err != nil {
+		return err
+	}
 	// 読み取れた JSON の値のみであるため、失敗しない。
 	out, _ := json.MarshalIndent(fields, "", "\t")
-	return replaceFile(path, append(out, '\n'))
+	err = replaceFile(path, p.stageDir, append(out, '\n'))
+	_ = removeAll(p.stageDir)
+	return err
 }
 
-// replaceFile は path を data で置換する。隣に書き込んで Sync してから名前の変更で置換し、
+// replaceFile は path を data で置換する。tempDir に書き込んで Sync してから名前の変更で置換し、
 // 書き込みの途中で停止しても（電源が落ちた）空や半分の記録を残置しない（読み取れない記録では
-// install も uninstall も通過しなくなる。durable.go）。
-func replaceFile(path string, data []byte) error {
-	// 隣の名前は回ごとに異なる名前とする（以前から存在するファイルを上書きしたり、
+// install も uninstall も通過しなくなる。durable.go）。tempDir は path と同一のボリュームにある
+// ディレクトリ（path の隣か構築の場所）。
+func replaceFile(path, tempDir string, data []byte) error {
+	// 一時ファイルの名前は回ごとに異なる名前とする（以前から存在するファイルを上書きしたり、
 	// 失敗した場合に削除したりしない）。
-	temp := path + ".new-" + stamp()
+	temp := filepath.Join(tempDir, filepath.Base(path)+".new-"+stamp())
 	err := writeFile(temp, data, 0o644)
 	if err == nil {
 		err = rename(temp, path)
 	}
-	// 書き込めなかった・置換できなかった隣のファイル（この回に書き込んだもの）は、
-	// プラグインのフォルダに残置しない。
+	// 書き込めなかった・置換できなかった一時ファイル（この回に書き込んだもの）は残置しない。
 	if err != nil {
 		_ = removeFile(temp)
 		return err
