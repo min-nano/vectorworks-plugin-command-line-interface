@@ -67,7 +67,7 @@ Vectorworks を終了させる `quit` があります。更新はツールでは
    図面が無い状態があれば、読み取りツールは `no_document` で拒否し、`save`・`close`・`export_pdf` は指定した図面に作用します（いずれもツールが
    使用するものに適合している）。`documents` は失敗にせず空の一覧を返し、`ping` は失敗せずに `document_open` を偽にします。
 3. 引数が指定するもの（`document`・`layer`・`export_pdf` の `sheets`）が実在しない → `invalid_args`。指定するものが 1 つに定まらない
-   （`document` に一致する図面が 2 枚以上 → `internal`（`document_ambiguous`）、`layer` に一致するレイヤが 2 枚以上 →
+   （`document` に一致する図面が 2 枚以上 → `internal`（`document_ambiguous`）、`layer`・`sheets` の要素に一致するレイヤが 2 枚以上 →
    `internal`（`layer_ambiguous`））。`export_pdf` は `document` を検証した後、`sheets` を検証する前に図面を前面にし、前面にできなければ
    その時点で `internal`（`reason` なし）で失敗します（シートレイヤの名前は前面の図面からのみ読み取れるため。[`export_pdf`](#export_pdf)）。
 4. ツールごとの状態（`save`・`export_pdf` は[保存先の検証「状態の検証」](save-target.md#状態の検証)の順）→ `internal`。
@@ -79,7 +79,7 @@ Vectorworks を終了させる `quit` があります。更新はツールでは
   `save`・`export_pdf` の `to` の形式（拡張子・使用できない文字など）。
 - **`internal`** は、引数は正しく、指定するものも実在するが、それ以外の状態のために実行できない場合: 図面が無い
   （`no_document`）・指定するものが 1 つに定まらない（`save`・`close`・`export_pdf` の `document_ambiguous`、`layer_objects`・
-  `object_counts` の `layer_ambiguous`）・
+  `object_counts`・`export_pdf` の `layer_ambiguous`）・
   図面が開いている（`quit` の `documents_open`）・保存先が既に使用されている（`save` の `to_is_open`・
   `file_exists`。`to` は新規に作成するファイルを指定するので、既に存在することは状態に該当する）・保存先の親のフォルダが無い
   （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
@@ -552,6 +552,8 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
     空の名前・大文字と小文字のみが異なる名前を含む）が 1 つでもあれば、何も書き出さずに `invalid_args` で拒否します。**
     存在しない名前を渡すと `ExportPDFPages` が失敗し、頁の欠落した PDF が残るためです（空の名前は現在のレイヤを書き出す。
     [Findings「失敗の見え方」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#失敗の見え方)）。
+  - 名前が一致するレイヤ（デザインレイヤを含む）が 2 枚以上あれば、何も書き出さずに `internal`（`layer_ambiguous`）で拒否します
+    （`ExportPDFPages` は名前でシートを指定するため、いずれが書き出されるかを定められない。読み取りツールの `layer` と同じ扱い）。
 - **`to`** は書き出す先の新しいパスであり、`save` と同じ規則で形式と状態を検証します（[保存先の検証](save-target.md)）。
   相違点は次の通りです。
   - 拡張子は `.pdf` です（大文字と小文字を区別しない）。

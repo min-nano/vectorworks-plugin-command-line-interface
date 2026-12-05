@@ -111,9 +111,16 @@ public:
 // 「PDF Export」）。1 回のツールの実行の中でのみ使用する。
 class SheetPdf {
 public:
+	// Layer は前面の図面のレイヤの名前と、シートレイヤ（ovLayerType が 2）か否か。
+	struct Layer {
+		std::string name;
+		bool sheet = false;
+	};
+
 	virtual ~SheetPdf() = default;
-	// sheets は前面の図面のシートレイヤ（ovLayerType が 2 のレイヤ）の名前を列の順に返す。
-	virtual std::vector<std::string> sheets() = 0;
+	// layers は前面の図面の全てのレイヤ（デザインレイヤを含む）を列の順に返す（同じ名前の
+	// レイヤが 2 枚以上あることを検出するため）。
+	virtual std::vector<Layer> layers() = 0;
 	// undoEventOpen は前面の図面に undo イベントが開いているか
 	// （IsCurrentlyBuildingAnUndoEvent）。
 	virtual bool undoEventOpen() = 0;

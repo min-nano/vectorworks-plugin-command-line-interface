@@ -2,6 +2,7 @@
 
 #include "core/Args.h"
 #include "core/Files.h"
+#include "core/ReadTools.h"
 
 #include <algorithm>
 #include <exception>
@@ -138,13 +139,28 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 	// 存在しない名前を渡すと、ExportPDFPages は失敗を返し、頁の欠落した PDF が残るため、書き出す
 	// 前に全てを検証する（Findings「PDF Export」の「失敗の見え方」）。デザインレイヤの名前も
 	// 拒否する。
-	std::vector<std::string> present = pdf.sheets();
+	// 同じ名前のレイヤが 2 枚以上あれば、ExportPDFPages がいずれを書き出すかを定められないため、
+	// 読み取りツールの layer と同じく internal（layer_ambiguous）で拒否する。
+	std::vector<SheetPdf::Layer> present = pdf.layers();
 	for (const std::string &sheet : sheets) {
-		if (std::ranges::find(present, sheet) == present.end()) {
+		auto missing = [&] {
+			return "図面 " + document + " にシートレイヤ " + sheet +
+			       " がありません（layers の kind が sheet の name を渡してください）";
+		};
+		std::optional<std::size_t> found = args::findOne(
+		    present, [&](const SheetPdf::Layer &layer) { return layer.name == sheet; },
+		    kExportPdfSpec.name, missing, kLayerAmbiguous,
+		    [&](int matches) {
+			    return "名前が " + sheet + " のレイヤが " + std::to_string(matches) +
+				       " 枚あるため、書き出しませんでした";
+		    },
+		    status);
+		if (!found) {
+			return Json();
+		}
+		if (!present[*found].sheet) {
 			args::fail(status, ErrorCode::InvalidArgs,
-			           std::string(kExportPdfSpec.name) + " の引数が誤っています: 図面 " +
-			               document + " にシートレイヤ " + sheet +
-			               " がありません（layers の kind が sheet の name を渡してください）");
+			           std::string(kExportPdfSpec.name) + " の引数が誤っています: " + missing());
 			return Json();
 		}
 	}
@@ -207,7 +223,8 @@ Json exportFront(const std::string &document, const std::vector<std::string> &sh
 	if (closed != 0) {
 		exportFailed(status,
 		             "PDF を書き終えられませんでした（ClosePDFDocument が " +
-		                 std::to_string(closed) + " を返した）",
+		                 std::to_string(closed) + " を返した）。" + to +
+		                 " に書き込みの途中の PDF が残っている可能性があります",
 		             "close", Json::object({{"vcom_error", Json::integer(closed)}}));
 		return Json();
 	}

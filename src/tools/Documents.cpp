@@ -108,8 +108,8 @@ public:
 	// 開いているかは図面ごとであるため、前面にした後に呼び出す（core が呼び出す順序）。
 	bool undoEventOpen() override { return gSDK->IsCurrentlyBuildingAnUndoEvent(); }
 
-	std::vector<std::string> sheets() override {
-		std::vector<std::string> names;
+	std::vector<Layer> layers() override {
+		std::vector<Layer> layers;
 		// レイヤの列挙は読み取りツールと同じ（GetDrawingHeader の子の内、型が kLayerNode のもの。
 		// Findings「Layers and Stories」の「レイヤを列挙する」）。
 		for (MCObjectHandle layer = gSDK->FirstMemberObj(gSDK->GetDrawingHeader());
@@ -119,15 +119,13 @@ public:
 			}
 			TVariableBlock value;
 			Sint16 type = 0;
-			if (!gSDK->GetObjectVariable(layer, ovLayerType, value) || !value.GetSint16(type) ||
-			    type != core::kLayerSheet) {
-				continue;
-			}
+			bool sheet = gSDK->GetObjectVariable(layer, ovLayerType, value) &&
+			             value.GetSint16(type) && type == core::kLayerSheet;
 			TXString name;
 			gSDK->GetObjectName(layer, name);
-			names.push_back(utf8(name));
+			layers.push_back({utf8(name), sheet});
 		}
-		return names;
+		return layers;
 	}
 
 	std::uint32_t open(const std::string &path) override {
