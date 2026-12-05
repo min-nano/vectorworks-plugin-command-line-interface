@@ -1,7 +1,6 @@
 package spool
 
 import (
-	"testing"
 	"time"
 )
 
@@ -11,11 +10,10 @@ func WithNewID(b *Bridge, id string) *Bridge {
 	return b
 }
 
-// SetTakenGrace はテストの間のみ takenGrace を短縮する。
-func SetTakenGrace(t *testing.T, d time.Duration) {
-	old := takenGrace
-	takenGrace = d
-	t.Cleanup(func() { takenGrace = old })
+// WithAfterWithdraw は、b の Call が、受け取られた要求の応答を最後に確認する直前に f を呼び出すようにする。
+func WithAfterWithdraw(b *Bridge, f func(id string)) *Bridge {
+	b.afterWithdraw = f
+	return b
 }
 
 // DecodeResponse・CheckResponse は、応答を読み取る処理と検証（decodeResponse・checkResponse）を、
