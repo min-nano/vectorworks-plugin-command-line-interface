@@ -164,7 +164,7 @@ vw2026 install my-plugin@latest
 
 | 名前 | 版 | 提供元 | 補足 |
 | --- | --- | --- | --- |
-| `sdk-probes` | 2026 | [SDK リファレンス](https://github.com/min-nano/vectorworks-developer-sdk-reference)の実機確認プラグイン（`plugin/`） | `latest` は転がりタグ `probes` のマニフェストを、`probes-<ビルド ID>` はビルドごとのリリースのマニフェストを指す。ターゲットは `macos-arm64` と `windows-x64` のみ。Vectorworks の動作中に入れ替える独自のアップデータを併用している（[提供側への要件](#提供側への要件)の例外。動作中の入れ替えを本プラグインで扱えるようになるまでの過渡的な扱い） |
+| `sdk-probes` | 2026 | [SDK リファレンス](https://github.com/min-nano/vectorworks-developer-sdk-reference)の実機確認プラグイン（`plugin/`） | `latest` は転がりタグ `probes` のマニフェストを、`probes-<ビルド ID>` はビルドごとのリリースのマニフェストを指す。ターゲットは `macos-arm64` と `windows-x64` のみ。Vectorworks の動作中に入れ替える独自のアップデータを併用している（[提供側への要件](#提供側への要件)の例外。動作中の入れ替えを本プラグインで扱えるようになるまでの過渡的な扱い）。手動でインストールしたもの・そのアップデータが配置したものは `<Plug-Ins>` の直下にあり、`<Plug-Ins>/sdk-probes/` とは別のプラグインとして読み込まれるので、`vw2026 install` へ切り替える前に、利用者が `<Plug-Ins>` の直下の `VwSdkProbes.vwlibrary`（Windows は `VwSdkProbes.vlb` と同梱物）・`VwSdkProbes.probes.txt`・`VwSdkProbesPayload-*.vwpayload` を取り除く（二重のインストールを防止するのは利用者の責任） |
 
 ### 掲載の手順
 
