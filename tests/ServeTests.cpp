@@ -7,8 +7,10 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 1 回の受付処理の内、通信規則のフィクスチャ（FixtureTests.cpp）で表現しにくいもの。
@@ -232,6 +234,51 @@ TEST(ServeAnswersAnyExceptionWithInternal) {
 	caller.put("2", R"({"tool":"first"})");
 	server.serve(kTools, kNow);
 	CHECK_EQ(caller.code("1"), std::string("internal"));
+	CHECK(caller.ok("2"));
+}
+
+// 要求を取り出した後、実行する前に例外が送出されたら（待機標識の確認の
+// 途中のメモリの不足など）、その要求には実行せずに internal で応答し、
+// 残りの要求を処理する（応答しなければ、呼び出し元は「実行されたかも
+// しれない」で終了する）。
+TEST(ServeAnswersInternalWhenATakenRequestThrows) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	caller.put("1", R"({"tool":"first"})");
+	caller.put("2", R"({"tool":"first"})");
+	int helds = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "held" && ++helds == 1) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK_EQ(caller.code("1"), std::string("internal"));
+	CHECK(caller.ok("2"));
+	CHECK_EQ(gCalls.size(), std::size_t{1});
+	CHECK(!std::filesystem::exists(dir.path() / "1.req.json"));
+}
+
+// 応答を書き込む途中で例外が送出されたら、書き込めなかったものとして扱い
+// （占有などの状態を反映しない）、残りの要求を処理する（例外を serve の
+// 外へ送出して、同じ回の残りの要求を次の回へ残さない）。
+TEST(ServeGoesOnWhenWritingAResponseThrows) {
+	TempDir dir;
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	caller.put("1", R"({"tool":"@session_start"})");
+	caller.put("2", R"({"tool":"first"})");
+	int replies = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "reply" && ++replies == 1) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK(!std::filesystem::exists(dir.path() / "1.res.json"));
+	CHECK(!server.inSession());
 	CHECK(caller.ok("2"));
 }
 

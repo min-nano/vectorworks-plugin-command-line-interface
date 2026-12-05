@@ -16,6 +16,9 @@ namespace VwCli::core::files {
 
 namespace {
 
+// kReadChunk は read が 1 回に読み取る大きさ。
+constexpr std::size_t kReadChunk = 65536;
+
 using windows_path::extended;
 using windows_path::kExtendedPrefix;
 using windows_path::kExtendedUncPrefix;
@@ -181,19 +184,22 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 	if (file == INVALID_HANDLE_VALUE) {
 		return std::nullopt;
 	}
+	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
+	// Vectorworks のメインスレッドのスタックで実行されるため）。
 	std::string data;
-	char buffer[65536];
 	while (data.size() < limit) {
-		DWORD want = static_cast<DWORD>(std::min(sizeof buffer, limit - data.size()));
+		std::size_t before = data.size();
+		DWORD want = static_cast<DWORD>(std::min(kReadChunk, limit - before));
+		data.resize(before + want);
 		DWORD got = 0;
-		if (!::ReadFile(file, buffer, want, &got, nullptr)) {
+		if (!::ReadFile(file, data.data() + before, want, &got, nullptr)) {
 			::CloseHandle(file);
 			return std::nullopt;
 		}
+		data.resize(before + got);
 		if (got == 0) {
 			break;
 		}
-		data.append(buffer, got);
 	}
 	::CloseHandle(file);
 	return data;
@@ -215,7 +221,9 @@ bool write(const std::string &path, std::string_view data) {
 	while (ok && !data.empty()) {
 		DWORD put = 0;
 		DWORD size = static_cast<DWORD>(std::min<std::size_t>(data.size(), 1u << 30));
-		ok = ::WriteFile(file, data.data(), size, &put, nullptr) != 0;
+		// 書き込めたのが 0 バイトの成功も失敗とする
+		// （同じ呼び出しを繰り返して停止しなくならないように）。
+		ok = ::WriteFile(file, data.data(), size, &put, nullptr) != 0 && put > 0;
 		data.remove_prefix(put);
 	}
 	return ::CloseHandle(file) && ok;

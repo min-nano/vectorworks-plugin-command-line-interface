@@ -15,6 +15,9 @@ namespace VwCli::core::files {
 
 namespace {
 
+// kReadChunk は read が 1 回に読み取る大きさ。
+constexpr std::size_t kReadChunk = 65536;
+
 // closeQuietly は記述子を閉じる。閉じた結果は使用しない（読み取りの終了・ロックの解放のみで
 // あるため）。
 void closeQuietly(int fd) { (void)::close(fd); }
@@ -138,11 +141,15 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 	if (fd < 0) {
 		return std::nullopt;
 	}
+	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
+	// Vectorworks のメインスレッドのスタックで実行されるため）。
 	std::string data;
-	char buffer[65536];
 	while (data.size() < limit) {
-		std::size_t want = std::min(sizeof buffer, limit - data.size());
-		ssize_t got = ::read(fd, buffer, want);
+		std::size_t before = data.size();
+		std::size_t want = std::min(kReadChunk, limit - before);
+		data.resize(before + want);
+		ssize_t got = ::read(fd, data.data() + before, want);
+		data.resize(before + static_cast<std::size_t>(std::max<ssize_t>(got, 0)));
 		if (got < 0) {
 			if (errno == EINTR) {
 				continue;
@@ -153,7 +160,6 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 		if (got == 0) {
 			break;
 		}
-		data.append(buffer, static_cast<std::size_t>(got));
 	}
 	closeQuietly(fd);
 	return data;
@@ -169,8 +175,12 @@ bool write(const std::string &path, std::string_view data) {
 		return false;
 	}
 	while (!data.empty()) {
+		// 書き込めたのが 0 バイトの成功も失敗とする（同じ呼び出しを
+		// 繰り返して停止しなくならないように）。成功の write は errno を
+		// 変更しないため、事前に 0 とし、EINTR と取り違えない。
+		errno = 0;
 		ssize_t put = ::write(fd, data.data(), data.size());
-		if (put < 0) {
+		if (put <= 0) {
 			if (errno == EINTR) {
 				continue;
 			}
