@@ -19,8 +19,11 @@ docs/plugin/tools.md describes them.
 Each tool has its name, a description, the JSON Schema of its arguments
 (inputSchema), and its kind: read (only reads), write (changes the drawing),
 or app (works on Vectorworks, its files, or its windows, but does not change
-the drawing). A tool of kind write or app runs only in a session (see
-"${cmd} help session").
+the drawing). For app, the undo and redo history, whether the drawing needs
+saving, and the updates that Vectorworks makes for output and records in no
+undo step (such as redrawing out-of-date viewports when exporting a PDF, as
+the Vectorworks menus do) do not count as changing the drawing. A tool of kind
+write or app runs only in a session (see "${cmd} help session").
 
 Tools runs for every call, in a session or not, and even while Vectorworks is
 quitting. While another tool runs (saving a large drawing, for example), tools
