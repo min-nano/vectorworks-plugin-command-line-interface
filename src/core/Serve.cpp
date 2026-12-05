@@ -218,10 +218,12 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 		refuseAll();
 		return result;
 	}
-	// スプールが削除・移動・置き換えられたら（mac で利用者が削除したなど）、保持しているロックは
-	// スプールの bridge.lock ではなくなり、呼び出し元からは停止中に見える。手放して、スプールを
-	// 作成し直して取得する（Vectorworks を再起動しなくても受付処理に戻るように）。
-	if (bridge_.locked() && !bridge_.lockInPlace()) {
+	// 保持しているロックのファイルが削除されたら（mac
+	// でスプールを削除されたなど）、呼び出し元からは
+	// 停止中に見える。手放して、スプールを作成し直して取得する（Vectorworks を再起動しなくても
+	// 受付処理に戻るように）。移動されたのみならば保持し続ける（install・uninstall は、移動した
+	// ロックで実行中の Vectorworks を検出する）。
+	if (bridge_.locked() && bridge_.lockRemoved()) {
 		bridge_.unlock();
 	}
 	if (!bridge_.locked()) {

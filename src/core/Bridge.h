@@ -32,13 +32,14 @@ public:
 	explicit Bridge(std::string dir) : dir_(std::move(dir)) {}
 
 	bool locked() const { return lock_.held(); }
-	// lockInPlace は、保持しているロックがスプールの bridge.lock であるか（Lock::at）。
-	bool lockInPlace() const;
+	// lockRemoved は、保持しているロックのファイルが削除されたか（Lock::removed）。
+	bool lockRemoved() const { return lock_.removed(); }
 	// unlock はロックを手放す（次の lock で取得し直す）。
 	void unlock() { lock_.release(); }
 
-	// prepare はスプールが存在しなければ作成する（親も存在しなければ作成する。POSIX は 0700）。
-	// 所有者と権限は確認しない。
+	// prepare はスプールが存在しなければ作成する（POSIX は 0700）。親（<Plug-Ins>/cli）は作成しない
+	// （モジュールがそこにあるので通常は存在する。cli ごと削除・移動された後に、空の cli/spool
+	// を作成して 以後の install を妨げないように）。 所有者と権限は確認しない。
 	bool prepare(std::string &error);
 
 	// lock は bridge.lock を取得する。取得できた場合は破棄するまで解放しない。

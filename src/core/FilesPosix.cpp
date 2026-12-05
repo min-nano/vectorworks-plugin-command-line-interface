@@ -96,17 +96,12 @@ std::optional<std::string> absolute(const std::string &path) {
 	return std::filesystem::absolute(path).string();
 }
 
-bool makeDirectories(const std::string &path, std::string &error) {
+bool makeDirectory(const std::string &path, std::string &error) {
 	// 既に存在すれば何もしない（prepare は受付処理の度に呼ばれうるため、毎回失敗する mkdir を
 	// メインスレッドで実行しない）。
 	struct stat existing{};
 	if (::stat(path.c_str(), &existing) == 0 && S_ISDIR(existing.st_mode)) {
 		return true;
-	}
-	// 区切りごとに作成する。途中が既に存在すれば EEXIST で、それは差し支えない。最後に path が
-	// ディレクトリか否かで成否を判定する。
-	for (std::size_t at = path.find('/', 1); at != std::string::npos; at = path.find('/', at + 1)) {
-		(void)::mkdir(path.substr(0, at).c_str(), 0700);
 	}
 	if (::mkdir(path.c_str(), 0700) == 0) {
 		return true;
@@ -254,21 +249,10 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	return Result::Taken;
 }
 
-bool Lock::at(const std::string &path) const {
-	if (handle_ == kNone) {
-		return false;
-	}
+bool Lock::removed() const {
+	// 名前が全て削除されると、リンクの数が 0 になる（開いている間は内容が残る）。
 	struct stat held{};
-	struct stat named{};
-	if (::fstat(static_cast<int>(handle_), &held) != 0) {
-		return true;
-	}
-	// 名前を辿らずに調べる（リンクに置き換えられた場合も、別のファイルとする）。
-	if (::lstat(path.c_str(), &named) != 0) {
-		int failure = errno;
-		return failure != ENOENT && failure != ENOTDIR;
-	}
-	return held.st_dev == named.st_dev && held.st_ino == named.st_ino;
+	return handle_ != kNone && ::fstat(static_cast<int>(handle_), &held) == 0 && held.st_nlink == 0;
 }
 
 void Lock::release() {

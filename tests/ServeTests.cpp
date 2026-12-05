@@ -378,6 +378,7 @@ TEST(ServeAnswersInternalForABrokenInputSchema) {
 
 TEST(ServeCreatesTheSpool) {
 	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
 	Server server(dir.sub("cli/spool"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
@@ -432,18 +433,33 @@ TEST(ServeTakesTheLockAgainWhenTheSpoolIsRemoved) {
 	CHECK(caller.ok("1"));
 }
 
-// スプールが移動された場合も、元の場所に作成し直して取得し直し、移動された先のロックは手放す。
-TEST(ServeTakesTheLockAgainWhenTheSpoolIsMoved) {
+// スプールが移動されたのみならば、移動された先のロックを保持し続け、元の場所にスプールを作成しない
+// （install・uninstall は、移動したロックで実行中の Vectorworks を検出する）。
+TEST(ServeKeepsTheLockWhenTheSpoolIsMoved) {
 	TempDir dir;
 	Server server(dir.sub("spool"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 	std::filesystem::rename(dir.path() / "spool", dir.path() / "moved");
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(!std::filesystem::exists(dir.path() / "spool"));
 	std::string error;
-	files::Lock spool;
-	CHECK(spool.take(dir.sub("spool/bridge.lock"), error) == files::Lock::Result::Busy);
 	files::Lock moved;
-	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Taken);
+	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Busy);
+}
+
+// スプールの親（<Plug-Ins>/cli）ごと削除されたら、ロックを手放し、親を作成し直さない（誤りを返して
+// 次の回に再試行する）。親が戻れば、スプールを作成して取得する。
+TEST(ServeDoesNotRecreateTheParentOfTheSpool) {
+	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
+	Server server(dir.sub("cli/spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Error);
+	CHECK(!std::filesystem::exists(dir.path() / "cli"));
+	std::filesystem::create_directory(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
 }
 #endif
 
