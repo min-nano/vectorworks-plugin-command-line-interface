@@ -30,27 +30,24 @@ func TestCallContextWithdrawsWhenInterrupted(t *testing.T) {
 	assertNoFiles(t, dir, WaitSuffix)
 }
 
-// 中断された時点で要求が受け取られていれば、期限の場合と同じく猶予の間のみ応答を待機する。届けばその応答を
-// 返し、届かなければ ErrNoResponse（実行されたかもしれない）とする。猶予の間の待機は中断に依らない。
-func TestCallContextWaitsForATakenRequest(t *testing.T) {
+// 中断された時点で要求が受け取られていれば、期限の場合と同じく応答を 1 度だけ確認する。届いていれば
+// その応答を返し、届いていなければ待機せずに ErrNoResponse（実行されたかもしれない）とする。
+func TestCallContextChecksATakenRequestOnce(t *testing.T) {
 	for _, answered := range []bool{true, false} {
 		t.Run(map[bool]string{true: "answered", false: "silent"}[answered], func(t *testing.T) {
 			dir, _ := fakeplugin.NewHeldDir(t)
 			taken := takeRequest(t, dir)
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
-				id := <-taken
+				<-taken
 				cancel()
-				if !answered {
-					return
-				}
-				// 待機を中止した（.wait を削除した）後に応答し、猶予の分岐を必ず通過させる。
-				for exists(filepath.Join(dir, id+WaitSuffix)) {
-					time.Sleep(10 * time.Millisecond)
-				}
-				_ = WriteAtomically(filepath.Join(dir, id+ResponseSuffix), []byte(`{"ok":true,"result":{"late":1}}`))
 			}()
-			response, err := WithTakenGrace(Open(dir), 2*time.Second).CallContext(ctx, "ping", nil, "", time.Minute)
+			bridge := WithAfterWithdraw(Open(dir), func(id string) {
+				if answered {
+					_ = WriteAtomically(filepath.Join(dir, id+ResponseSuffix), []byte(`{"ok":true,"result":{"late":1}}`))
+				}
+			})
+			response, err := bridge.CallContext(ctx, "ping", nil, "", time.Minute)
 			switch {
 			case answered && (err != nil || string(response.Result) != `{"late":1}`):
 				t.Fatalf("want the late response, got %+v %v", response, err)

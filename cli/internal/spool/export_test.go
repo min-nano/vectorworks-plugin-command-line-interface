@@ -10,9 +10,9 @@ func WithNewID(b *Bridge, id string) *Bridge {
 	return b
 }
 
-// WithTakenGrace は、b の Call が、受け取られた要求の応答を待機する猶予を d にする。
-func WithTakenGrace(b *Bridge, d time.Duration) *Bridge {
-	b.takenGrace = d
+// WithAfterWithdraw は、b の Call が、受け取られた要求の応答を最後に確認する直前に f を呼び出すようにする。
+func WithAfterWithdraw(b *Bridge, f func(id string)) *Bridge {
+	b.afterWithdraw = f
 	return b
 }
 
