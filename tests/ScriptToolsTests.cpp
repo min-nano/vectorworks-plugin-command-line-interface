@@ -452,25 +452,25 @@ TEST(ReadStampedReturnsTheDataAndTheModifiedTime) {
 
 TEST(RunScriptReportsASyntaxErrorWithoutAPosition) {
 	struct Case {
-		const char *line;
-		const char *message;
+		std::string line;
+		std::string message;
 	};
-	for (
-	    const Case &c :
-	    {Case{
-	         R"({"kind":"syntax","type":"ValueError","message":"source code string cannot contain null bytes","line":null,"offset":null,"stdout":"","stderr":""})",
-	         "スクリプトに構文エラーがあります（ValueError: source code string cannot contain null "
-			 "bytes）"},
-		 Case{
-	         R"({"kind":"syntax","type":"SyntaxError","message":"m","line":4,"offset":null,"stdout":"","stderr":""})",
-	         "スクリプトに構文エラーがあります（4 行目: SyntaxError: m）"}}) {
+	const std::string rest = R"("stdout":"","stderr":""})";
+	const Case cases[] = {
+	    {R"({"kind":"syntax","type":"ValueError","message":"null bytes","line":null,)"
+		 R"("offset":null,)" +
+		     rest,
+		 "スクリプトに構文エラーがあります（ValueError: null bytes）"},
+	    {R"({"kind":"syntax","type":"SyntaxError","message":"m","line":4,"offset":null,)" + rest,
+		 "スクリプトに構文エラーがあります（4 行目: SyntaxError: m）"}};
+	for (const Case &c : cases) {
 		FakeDocuments docs = sample();
 		FakeEngine engine(docs);
 		engine.output.out = resultOut(c.line);
 		ToolStatus status;
 		VwCli::core::runScript(args("/Users/me/plan.vwx", "x"), docs, engine, status);
 		CHECK(status.code == ErrorCode::Internal);
-		CHECK_EQ(status.message, std::string(c.message));
+		CHECK_EQ(status.message, c.message);
 		CHECK_EQ(*status.detail.find("offset"), Json());
 	}
 }
