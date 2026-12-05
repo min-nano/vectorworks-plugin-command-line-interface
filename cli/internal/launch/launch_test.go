@@ -214,7 +214,9 @@ func TestStartRunsOpenWithoutCapturingIt(t *testing.T) {
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, missing)
 	}
-	if _, err := os.CreateTemp("", "probe-*"); err == nil {
+	if probe, err := os.CreateTemp("", "probe-*"); err == nil {
+		_ = probe.Close()
+		_ = os.Remove(probe.Name())
 		t.Skip("the temporary folder does not follow TMPDIR, TMP or TEMP")
 	}
 	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
