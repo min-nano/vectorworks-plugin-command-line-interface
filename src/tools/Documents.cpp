@@ -88,10 +88,10 @@ public:
 	SdkSheetPdf() = default;
 	SdkSheetPdf(const SdkSheetPdf &) = delete;
 	SdkSheetPdf &operator=(const SdkSheetPdf &) = delete;
-	// 設定を変更したまま破棄する場合（open・close が例外を送出した場合など）も、利用者の設定を
-	// 戻す（fOpenInViewer と範囲の変更が残らないように）。undo イベントはここでは閉じない（破棄
-	// する時点では FrontGuard が前面の図面を戻しており、他の図面のイベントを閉じるため）。open と
-	// close が、例外を送出する前に閉じる。
+	// open と close は、例外を送出する場合も、送出する前に undo イベントを閉じて利用者の設定を戻す
+	// （破棄する時点では FrontGuard が前面の図面を戻しており、他の図面に作用するため）。
+	// 破棄する際は、設定を変更したまま戻していない場合のみ戻す（fOpenInViewer と範囲の変更が
+	// 残らないように）。
 	~SdkSheetPdf() override {
 		if (!changed_) {
 			return;
@@ -139,33 +139,32 @@ public:
 		VectorWorks::Filing::SExportPDFOptions options = saved_;
 		options.fOpenInViewer = false;
 		options.fExportRangeKind = VectorWorks::Filing::SExportPDFOptions::eWholeAreaAsOnePage;
-		// SetOptions を呼び出す前に記録する（SetOptions が例外を送出した場合も、破棄する際に
-		// 戻す）。
+		// SetOptions を呼び出す前に記録する（SetOptions が例外を送出した場合も戻す）。
 		changed_ = true;
-		if (pdf_->SetOptions(options) != kVCOMError_NoError) {
-			restore();
-			throw std::runtime_error("PDF の書き出しの設定を変更できませんでした");
-		}
-		VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
-		if (!file || file->Set(TXString(path)) != kVCOMError_NoError) {
-			restore();
-			throw std::runtime_error("書き出す先の IFileIdentifier を作れませんでした");
-		}
-		// ExportPDFPages は現在のレイヤと異なるシートごとに「画面移動」の段を積むため、自身の
-		// イベントで囲み、close で破棄する（Findings「PDF Export」の「段を残さずに書き出す」）。
-		// 名前は破棄するため表示されない。
 		bool undoOpened = false;
 		std::uint32_t error = 0;
 		try {
+			if (pdf_->SetOptions(options) != kVCOMError_NoError) {
+				throw std::runtime_error("PDF の書き出しの設定を変更できませんでした");
+			}
+			VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
+			if (!file || file->Set(TXString(path)) != kVCOMError_NoError) {
+				throw std::runtime_error("書き出す先の IFileIdentifier を作れませんでした");
+			}
+			// ExportPDFPages は現在のレイヤと異なるシートごとに「画面移動」の段を積むため、
+			// 自身のイベントで囲み、close で破棄する（Findings「PDF Export」の
+			// 「段を残さずに書き出す」）。名前は破棄するため表示されない。
 			gSDK->SetUndoMethod(kUndoSwapObjects);
 			undoOpened = true;
 			gSDK->NameUndoEvent("Export PDF");
 			error = static_cast<std::uint32_t>(pdf_->OpenPDFDocument(file));
 		} catch (...) {
-			// 書き出す図面が前面にある間に閉じる（破棄する際には閉じない）。
+			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
+			// FrontGuard が前面を戻している）。
 			if (undoOpened) {
 				removeUndo();
 			}
+			restoreQuietly();
 			throw;
 		}
 		if (error != 0) {
@@ -185,8 +184,10 @@ public:
 		try {
 			error = static_cast<std::uint32_t>(pdf_->ClosePDFDocument());
 		} catch (...) {
-			// 書き出す図面が前面にある間に閉じる（破棄する際には閉じない）。
+			// 書き出す図面が前面にある間に閉じて戻す（破棄する時点では
+			// FrontGuard が前面を戻している）。
 			removeUndo();
+			restoreQuietly();
 			throw;
 		}
 		removeUndo();
@@ -203,6 +204,16 @@ private:
 	void restore() {
 		changed_ = false;
 		(void)pdf_->SetOptions(saved_);
+	}
+
+	// restoreQuietly は例外を送出している途中で設定を戻す。戻す処理の例外は、抜ける理由の例外を
+	// 差し替えないように破棄する（FrontGuard と同じ）。
+	void restoreQuietly() {
+		try {
+			restore();
+		} catch (...) {
+			return;
+		}
 	}
 
 	VectorWorks::Filing::IExportPDFPtr pdf_{VectorWorks::Filing::IID_ExportPDF};

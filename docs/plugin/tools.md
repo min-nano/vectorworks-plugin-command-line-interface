@@ -575,7 +575,10 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
   - 範囲を「全体を 1 頁」（`eWholeAreaAsOnePage`。既定値）とします。シートを用紙の大きさの頁にするためです（「現在のビュー」では
     画面の大きさの頁になる）。
   - 他の設定（解像度・PDF/A・書体の埋め込み・ビューポートの更新など）は利用者の設定のままです。設定を変更する引数は設けません。
-- **ダイアログは表示しません。現在のレイヤも変化しません。**
+- **ダイアログは表示しません。現在のレイヤも変化しません。** 但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
+  「オブジェクトの設定」のダイアログを表示しないことは、SDK リファレンスの調査の条件（`DefineCustomObject` で設定を定めた種類）でのみ
+  確認しています（定めずに作成した種類は、`ResetObject` でダイアログを表示した。
+  [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)）。
 - **利用者の設定に従い、書き出すシートの内容を書き出しの中で更新します**（GUI の「PDF の取り出し」・パブリッシュと同じ。
   [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)。
   [SDK リファレンス #352](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/352)）。
