@@ -17,8 +17,10 @@ namespace VwCli::core {
 
 // ツールの種類（@tools の結果の kind）。Read は図面を変更せず、占有と照合しない。Write は図面の
 // 内容を変更する（図面を変更するか否かが不明なツールも Write とする）。App は Vectorworks・図面の
-// ファイルやウィンドウに作用し、図面の内容は変更しない（save・close・quit など）。Write と App は
-// 占有の中でのみ呼び出せる。終了の依頼は種類では決定せず、ツールが ToolStatus::quit で返す。
+// ファイルやウィンドウに作用し、図面の内容は変更しない（save・close・quit など）。取り消し・
+// やり直しの履歴、保存の要否、出力に伴う取り消しの対象にならない更新は、図面の内容に含めない
+// （docs/protocol.md「予約ツール」）。Write と App は占有の中でのみ呼び出せる。終了の依頼は種類
+// では決定せず、ツールが ToolStatus::quit で返す。
 enum class ToolKind { Read, Write, App };
 
 // 受付処理の外の状態。タイマー（Clock）が回ごとに渡す。Quitting では、ツールの一覧のツールを全て

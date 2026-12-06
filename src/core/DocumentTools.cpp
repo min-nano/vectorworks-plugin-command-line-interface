@@ -2,8 +2,10 @@
 
 #include "core/Args.h"
 #include "core/Files.h"
+#include "core/ReadTools.h"
 
 #include <algorithm>
+#include <exception>
 #include <iterator>
 #include <optional>
 
@@ -121,6 +123,134 @@ bool bringForward(Documents &docs, const Target &target, FrontGuard &guard, Tool
 	return false;
 }
 
+// exportFailed は書き出しの失敗（internal。reason は export_failed）。step は失敗した段
+// （open・page・close・file）。
+void exportFailed(ToolStatus &status, std::string message, std::string_view step, Json detail) {
+	detail.set("reason", Json::string(std::string(kExportFailed)));
+	detail.set("step", Json::string(std::string(step)));
+	args::fail(status, ErrorCode::Internal, std::move(message), std::move(detail));
+}
+
+// exportFront は前面にした図面のシートレイヤの名前を検証し、書き出す先の状態を検証してから書き出す
+// （export_pdf の検証の順序の 3 の残りと 4、書き出し）。前面は呼び出し元が戻す。
+Json exportFront(const std::string &document, const std::vector<std::string> &sheets,
+                 const std::string &to, const std::string &parent, SheetPdf &pdf,
+                 const SaveEnvironment &environment, ToolStatus &status) {
+	// 存在しない名前を渡すと、ExportPDFPages は失敗を返し、頁の欠落した PDF が残るため、書き出す
+	// 前に全てを検証する（Findings「PDF Export」の「失敗の見え方」）。デザインレイヤの名前も
+	// 拒否する。
+	// 同じ名前のレイヤが 2 枚以上あれば、ExportPDFPages がいずれを書き出すかを定められないため、
+	// 読み取りツールの layer と同じく internal（layer_ambiguous）で拒否する。
+	std::vector<SheetPdf::Layer> present = pdf.layers();
+	for (const std::string &sheet : sheets) {
+		auto missing = [&] {
+			return "図面 " + document + " にシートレイヤ " + sheet +
+			       " がありません（layers の kind が sheet の name を渡してください）";
+		};
+		std::optional<std::size_t> found = args::findOne(
+		    present, [&](const SheetPdf::Layer &layer) { return layer.name == sheet; },
+		    kExportPdfSpec.name, missing, kLayerAmbiguous,
+		    [&](int matches) {
+			    return "名前が " + sheet + " のレイヤが " + std::to_string(matches) +
+				       " 枚あるため、書き出しませんでした";
+		    },
+		    status);
+		if (!found) {
+			return Json();
+		}
+		if (!present[*found].sheet) {
+			args::fail(status, ErrorCode::InvalidArgs,
+			           std::string(kExportPdfSpec.name) + " の引数が誤っています: " + missing());
+			return Json();
+		}
+	}
+	// 開いている図面は .vwx であるため、.pdf の to と比較しない（to_is_open は返さない）。
+	if (!save_target::check(to, parent, {}, environment.checks, status)) {
+		return Json();
+	}
+	// 書き出しは自身の undo イベントで囲んで破棄する（ExportPDFPages が現在のレイヤと異なるシート
+	// ごとに積む「画面移動」の段を、取り消しの履歴に残さないため）。既に開いているイベントは他の
+	// 処理のものであり破棄できないため、何も書き出さずに拒否する（Findings「PDF Export」の
+	// 「段を残さずに書き出す」）。
+	if (pdf.undoEventOpen()) {
+		args::fail(status, ErrorCode::Internal,
+		           "図面 " + document +
+		               " に undo イベントが開いているため、書き出しませんでした（他の処理の記録を"
+		               "破棄しないように）",
+		           Json::object({{"reason", Json::string(std::string(kUndoEventOpen))}}));
+		return Json();
+	}
+	std::uint32_t error = pdf.open(to);
+	if (error != 0) {
+		exportFailed(status,
+		             "PDF を開けませんでした（OpenPDFDocument が " + std::to_string(error) +
+		                 " を返した）",
+		             "open", Json::object({{"vcom_error", Json::integer(error)}}));
+		return Json();
+	}
+	std::optional<std::string> failedSheet;
+	try {
+		for (const std::string &sheet : sheets) {
+			error = pdf.page(sheet);
+			if (error != 0) {
+				failedSheet = sheet;
+				break;
+			}
+		}
+	} catch (...) {
+		// 開いた PDF を閉じ、設定を戻してから、Server に internal で応答させる。
+		std::exception_ptr reason = std::current_exception();
+		try {
+			(void)pdf.close();
+		} catch (...) {
+			// 閉じる処理が例外を送出しても、抜ける理由の例外を差し替えない（FrontGuard と同じ）。
+			std::rethrow_exception(reason);
+		}
+		throw;
+	}
+	std::uint32_t closed = pdf.close();
+	// 途中で失敗しても、書き込みの途中の PDF は削除しない（CLAUDE.md の 9）。
+	if (failedSheet) {
+		Json detail = Json::object(
+		    {{"sheet", Json::string(*failedSheet)}, {"vcom_error", Json::integer(error)}});
+		std::string closeFailure;
+		// 閉じることにも失敗した場合は、その戻り値も返す（段階は先に失敗した page とする）。
+		if (closed != 0) {
+			detail.set("close_vcom_error", Json::integer(closed));
+			closeFailure = "。PDF を閉じることにも失敗しました（ClosePDFDocument が " +
+			               std::to_string(closed) + " を返した）";
+		}
+		exportFailed(status,
+		             "シート " + *failedSheet + " を書き出せませんでした（ExportPDFPages が " +
+		                 std::to_string(error) + " を返した）" + closeFailure + "。" + to +
+		                 " に書き込みの途中の PDF が残っている可能性があります",
+		             "page", std::move(detail));
+		return Json();
+	}
+	if (closed != 0) {
+		exportFailed(status,
+		             "PDF を書き終えられませんでした（ClosePDFDocument が " +
+		                 std::to_string(closed) + " を返した）。" + to +
+		                 " に書き込みの途中の PDF が残っている可能性があります",
+		             "close", Json::object({{"vcom_error", Json::integer(closed)}}));
+		return Json();
+	}
+	// 戻り値が成功でもファイルが作成されない場合があるため、書き終えた後に確認する（同じ節）。
+	save_target::Probe written = environment.checks.to(to);
+	if (written.entry != save_target::Entry::File) {
+		Json detail = Json::object();
+		if (written.entry == save_target::Entry::Failed) {
+			detail.set("os_error", Json::integer(written.osError));
+		}
+		exportFailed(status, "書き出しは成功を返しましたが、" + to + " にファイルがありません",
+		             "file", std::move(detail));
+		return Json();
+	}
+	return Json::object({{"document", Json::string(document)},
+	                     {"path", Json::string(to)},
+	                     {"pages", Json::integer(static_cast<std::int64_t>(sheets.size()))}});
+}
+
 }
 
 bool clearClosedDocuments(Documents &docs) {
@@ -176,7 +306,7 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
 		return Json();
 	}
 	std::string problem;
-	std::optional<std::string> checked = environment.form(to, problem);
+	std::optional<std::string> checked = environment.form(to, save_target::kVwxExtension, problem);
 	if (!checked) {
 		args::fail(status, ErrorCode::InvalidArgs, "save の引数が誤っています: " + problem);
 		return Json();
@@ -266,6 +396,48 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	if (after.empty() && !clearClosedDocuments(docs)) {
 		result.set(std::string(kClosedDocumentsRemainField), Json::boolean(true));
 	}
+	return result;
+}
+
+Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvironment &environment,
+               ToolStatus &status) {
+	// 1. 引数の形式（to の形式を含む）。
+	args::Reader reader(args, kExportPdfSpec.name, status);
+	reader.onlyKnown({"document", "sheets", "to"});
+	std::string document = reader.requiredString("document");
+	std::vector<std::string> sheets = reader.requiredStrings("sheets");
+	std::string to = reader.requiredString("to");
+	if (!reader.ok()) {
+		return Json();
+	}
+	std::string problem;
+	std::optional<std::string> checked = environment.form(to, save_target::kPdfExtension, problem);
+	if (!checked) {
+		args::fail(status, ErrorCode::InvalidArgs,
+		           std::string(kExportPdfSpec.name) + " の引数が誤っています: " + problem);
+		return Json();
+	}
+	// 2. 図面が存在しない。
+	std::vector<OpenDocument> before = docs.list();
+	if (before.empty()) {
+		args::noDocument(status);
+		return Json();
+	}
+	// 3. 指定する図面。シートレイヤは前面の図面からのみ読み取れ、前面でない図面のシートは書き出せ
+	// ないため、前面にしてから検証する（Findings「PDF Export」）。
+	Target target = findTarget(before, document, kExportPdfSpec.name, "書き出し", status);
+	if (!target.found) {
+		return Json();
+	}
+	// ここから抜けるまで、いずれの経路でも前面を戻す（書き出しの途中で例外を送出した・一覧を読み取れずに
+	// 例外を送出した場合も。送出した例外は Server が internal で応答する）。
+	FrontGuard guard(docs, target);
+	if (!bringForward(docs, target, guard, status)) {
+		return Json();
+	}
+	Json result = exportFront(document, sheets, to, *checked, pdf, environment, status);
+	// 成否に関わらず前面を戻す。
+	guard.restore(docs.list());
 	return result;
 }
 
