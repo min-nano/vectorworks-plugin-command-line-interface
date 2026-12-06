@@ -109,12 +109,11 @@ std::optional<std::string> readOpened(HANDLE file, std::size_t limit) {
 		DWORD want = static_cast<DWORD>(std::min(kReadChunk, limit - before));
 		data.resize(before + want);
 		DWORD got = 0;
-		if (!::ReadFile(file, data.data() + before, want, &got, nullptr)) {
-			return std::nullopt;
-		}
+		BOOL ok = ::ReadFile(file, data.data() + before, want, &got, nullptr);
 		data.resize(before + got);
-		if (got == 0) {
-			break;
+		// 失敗と終端（0 バイト）はいずれもここで返す（失敗した場合は読み取った分も返さない）。
+		if (!ok || got == 0) {
+			return ok ? std::optional<std::string>(std::move(data)) : std::nullopt;
 		}
 	}
 	return data;
@@ -200,19 +199,19 @@ std::optional<Stamped> readStamped(const std::string &path, std::size_t limit) {
 	if (file == INVALID_HANDLE_VALUE) {
 		return std::nullopt;
 	}
+	// 更新時刻と内容のいずれかを読み取れなければ空を返す。
 	FILETIME written{};
-	std::optional<std::string> data;
+	std::optional<Stamped> stamped;
 	if (::GetFileTime(file, nullptr, nullptr, &written)) {
-		data = readOpened(file, limit);
+		if (std::optional<std::string> data = readOpened(file, limit)) {
+			ULARGE_INTEGER modified{};
+			modified.LowPart = written.dwLowDateTime;
+			modified.HighPart = written.dwHighDateTime;
+			stamped = Stamped{std::move(*data), static_cast<std::int64_t>(modified.QuadPart)};
+		}
 	}
 	::CloseHandle(file);
-	if (!data) {
-		return std::nullopt;
-	}
-	ULARGE_INTEGER modified{};
-	modified.LowPart = written.dwLowDateTime;
-	modified.HighPart = written.dwHighDateTime;
-	return Stamped{std::move(*data), static_cast<std::int64_t>(modified.QuadPart)};
+	return stamped;
 }
 
 bool write(const std::string &path, std::string_view data) {

@@ -162,9 +162,9 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 }
 
 std::optional<Stamped> readStamped(const std::string &path, std::size_t limit) {
-	// 更新時刻はパスで読み取る（リンクは辿らない。read
-	// も辿らずに拒否する）。読み取りの間に書き直される ことは無い（Error Output
-	// を書き込むのは、読み取りと同じメインスレッドで実行するスクリプトのみ）。
+	// 更新時刻はパスで読み取る（リンクは辿らない。read も辿らずに拒否する）。読み取りの間に
+	// 書き直されることは無い（Error Output を書き込むのは、読み取りと同じメインスレッドで実行する
+	// スクリプトのみ）。
 	struct stat info{};
 	if (::lstat(path.c_str(), &info) != 0) {
 		return std::nullopt;
