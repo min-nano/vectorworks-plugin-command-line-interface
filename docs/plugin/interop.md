@@ -41,7 +41,7 @@ vw2026 call --session … my-plugin.import_ifc '{"ifc":"/Users/me/house.ifc"}'
 | 型 | **SDK の定数名で記述する**（`kStringArgType` など） | 提供者は登録の表（`SFunctionDef`）と同じ綴りを書けばよく、取り違えにくい。登録されたシグネチャとの照合も定数の一致で行う |
 | 単位 | **値を換算せずに渡す。** 長さ（距離・点の座標）は内部単位の mm、角度は度とすることを提供者の規約とする | Vectorworks は値を換算せず（ユーザー原点も反映しない）、単位は呼ぶ側と呼ばれる側の約束で決まる（Findings「Plug-in Interop」の「型ごとの受け渡し」）。mm と度は SDK の多くの API の値と同じ |
 | 失敗 | **提供者は文字列の出力の 1 つを成否（`"role":"status"`）にでき、cli はそれを応答として読む** | `CallPluginLibrary` の戻り値はルーチンを呼べたかのみを示し、引数の誤りや図面が無いことを伝える手段が無い。成否を読めば、他のツールと同じ `code`・終了コード・`detail` で返せる |
-| undo | **提供者の責任**（[提供者の義務](#提供者の義務)）。このプラグインは、呼び出しの前に開いていなかった undo の記録が呼び出しの後に開いていれば閉じる | 何を取り消しの対象に登録すべきかは、図面を変更する提供者にしか分からない（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)）。閉じ忘れると記録が数十秒開いたままになり、その間の書き込みが混在する（[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)） |
+| undo | **提供者の責任**（[提供者の義務](#提供者の義務)）。このプラグインは、呼び出しの前に開いていなかった undo の記録が呼び出しの後に開いていれば、前面の図面が変わっていない場合に限り破棄する（`EndAndRemoveUndoEvent`。提供者が例外を送出した場合も同様）。提供者の変更は取り消せなくなる | 何を取り消しの対象に登録すべきかは、図面を変更する提供者にしか分からない（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)）。閉じ忘れると記録が数十秒開いたままになり、その間の書き込みが混在する（[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。残して閉じずに破棄するのは、閉じ忘れた記録は SDK の内部が開いた途中のものでありうるので、取り消すと図面が壊れうるため（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)） |
 
 ## 提供者の規約
 

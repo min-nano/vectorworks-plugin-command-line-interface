@@ -207,32 +207,37 @@ bool read(const PluginLibraryArg &slot, core::ArgValue &value) {
 	return true;
 }
 
-// UndoLeftOpen は、生成の前に開いていなかった undo の記録が破棄の際に開いていれば閉じる（提供者が
-// 閉じ忘れると、利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが混在する。
-// docs/plugin/interop.md「決定事項」の undo）。自身で開いていなくても閉じられる
-// （Findings「Undo」）。種類 write は記録を残して閉じ（EndUndoEvent）、read と app は破棄する
-// （EndAndRemoveUndoEvent。図面を変更しないツールの記録は SDK の内部が開いた途中のものであり、
-// 取り消すと図面が壊れうる。Findings「Undo」）。提供者が例外を送出した場合も閉じるよう、破棄の際に行う。
-// 前面の図面の状態であるため、提供者が前面を切り替えた場合は対象外（提供者の義務）。
+// UndoLeftOpen は、生成の前に開いていなかった undo の記録が、破棄の際に開いていれば破棄する
+// （EndAndRemoveUndoEvent）。docs/plugin/interop.md「決定事項」の undo。
+// - 提供者が閉じ忘れると、利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが
+//   混在する。自身で開いていなくても閉じられる（Findings「Undo」）。
+// - 残して閉じず（EndUndoEvent）に破棄するのは、閉じ忘れた記録は SDK の内部が開いた途中のもので
+//   ありうるので、取り消すと図面が壊れうるため（Findings「Undo」）。提供者の変更は取り消せなくなる。
+// - 開いているかは前面の図面ごとであるため、前面の図面が変わっていれば何もしない（他の図面の記録を
+//   破棄しない）。前面の図面は図面の見出し（GetDrawingHeader）で照合し、図面が無ければ何もしない。
+// - 提供者が例外を送出した場合も閉じるよう、破棄の際に行う。破棄の際の例外は送出しない。
 class UndoLeftOpen {
 public:
-	explicit UndoLeftOpen(core::ToolKind kind)
-	    : kind_(kind), wasOpen_(gSDK->IsCurrentlyBuildingAnUndoEvent()) {}
+	UndoLeftOpen()
+	    : header_(gSDK->GetDrawingHeader()),
+	      wasOpen_(header_ == nullptr || gSDK->IsCurrentlyBuildingAnUndoEvent()) {}
 	UndoLeftOpen(const UndoLeftOpen &) = delete;
 	UndoLeftOpen &operator=(const UndoLeftOpen &) = delete;
 	~UndoLeftOpen() {
-		if (wasOpen_ || !gSDK->IsCurrentlyBuildingAnUndoEvent()) {
-			return;
-		}
-		if (kind_ == core::ToolKind::Write) {
-			(void)gSDK->EndUndoEvent();
-		} else {
+		try {
+			if (wasOpen_ || gSDK->GetDrawingHeader() != header_ ||
+			    !gSDK->IsCurrentlyBuildingAnUndoEvent()) {
+				return;
+			}
 			(void)gSDK->EndAndRemoveUndoEvent();
+		} catch (...) {
+			// 破棄の際に例外を送出しない（例外の経路で破棄されうるため）。
+			return;
 		}
 	}
 
 private:
-	core::ToolKind kind_;
+	MCObjectHandle header_;
 	bool wasOpen_;
 };
 
@@ -276,15 +281,14 @@ public:
 	// にする）に引数を書き込んで 呼ぶ（引数テーブルを自分で宣言すると、書き込まなかった欄の argType
 	// が不定になる。Findings 「Plug-in Interop」の「【罠】生の PluginLibraryArgTable
 	// を自分で宣言しない」）。第 3 引数は 0 （同「argType は setter が立てる」）。
-	core::CallOutcome call(const std::string &routine, core::ToolKind kind,
-	                       std::vector<core::ArgValue> &args,
+	core::CallOutcome call(const std::string &routine, std::vector<core::ArgValue> &args,
 	                       std::optional<core::ArgValue> &result) override {
 		VWFC::PluginSupport::VWPluginLibraryArgTable table;
 		PluginLibraryArgTable *raw = table;
 		for (std::size_t i = 0; i < args.size(); ++i) {
 			write(raw->args[i], args[i]);
 		}
-		const UndoLeftOpen undo(kind);
+		const UndoLeftOpen undo;
 		const bool called = gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0);
 		if (!called) {
 			return core::CallOutcome::Absent;
