@@ -152,9 +152,9 @@ public:
 	// 再入した周期処理で真となる。
 	bool serving() const { return serving_; }
 
-	// setFaultForTesting は、受付処理の途中の場所（"held"・"reply"）で
-	// 呼び出す関数を設定する。テストのみが設定し、例外を送出して、要求ごとの
-	// 例外の境界を検証する（メモリの不足などを再現できないため）。
+	// setFaultForTesting は、受付処理の途中の場所（"held"・"reply"・入れ子の回の
+	// 列挙の前の "refuse"）で呼び出す関数を設定する。テストのみが設定し、例外を
+	// 送出して、要求ごとの例外の境界を検証する（メモリの不足などを再現できないため）。
 	// 本番では設定しない。
 	void setFaultForTesting(std::function<void(std::string_view point)> fault) {
 		fault_ = std::move(fault);

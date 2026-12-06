@@ -201,7 +201,7 @@ TEST(ServeRefusesEveryRequestWhileNested) {
 }
 
 // 入れ子の回で、取り出した要求の処理の途中で例外が送出されても、その要求は busy で拒否し
-// （実行していない）、残りの要求も拒否する（1 件の例外で残りを外の回へ残さない）。
+// （実行していない）、残りの要求も拒否する（1 件の例外で残りを外の回か次の回へ残さない）。
 TEST(ServeRefusesEachRequestWhenOneThrowsWhileNested) {
 	TempDir dir;
 	gCalls.clear();
@@ -220,6 +220,8 @@ TEST(ServeRefusesEachRequestWhenOneThrowsWhileNested) {
 		}
 	});
 	server.serve(kTools, kNow);
+	// 外の回の a、入れ子の回の b（例外）と c。外の回は b を取り出せない。
+	CHECK_EQ(helds, 3);
 	CHECK_EQ(gCalls, (std::vector<std::string>{"nests"}));
 	CHECK(caller.ok("a"));
 	CHECK_EQ(caller.code("b"), std::string("busy"));
@@ -252,6 +254,36 @@ TEST(ServeGoesOnWhenWritingARefusalThrowsWhileNested) {
 	CHECK(!std::filesystem::exists(dir.path() / "b.res.json"));
 	CHECK(!std::filesystem::exists(dir.path() / "b.req.json"));
 	CHECK_EQ(caller.code("c"), std::string("busy"));
+	gCaller = nullptr;
+	gServer = nullptr;
+}
+
+// 入れ子の回で、要求を列挙する途中で例外が送出されたら、何も取り出さずに戻る。要求は配置した
+// ままであり、外の回が並べていた要求（b）は外の回が、回の途中に配置された要求（c）は次の回が
+// 処理する。
+TEST(ServeLeavesRequestsWhenListingThrowsWhileNested) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	gCaller = &caller;
+	gServer = &server;
+	gTools = kTools;
+	caller.put("a", R"({"tool":"nests"})");
+	caller.put("b", R"({"tool":"first"})");
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "refuse") {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"nests", "first"}));
+	CHECK(caller.ok("a"));
+	CHECK(caller.ok("b"));
+	CHECK(std::filesystem::exists(dir.path() / "c.req.json"));
+	CHECK(!std::filesystem::exists(dir.path() / "c.res.json"));
+	server.serve(kTools, kNow);
+	CHECK(caller.ok("c"));
 	gCaller = nullptr;
 	gServer = nullptr;
 }

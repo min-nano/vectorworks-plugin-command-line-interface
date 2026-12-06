@@ -343,6 +343,7 @@ void Server::refuseAll() {
 	// SDK と Vectorworks のフレームを越えて巻き戻るため、ここで捕捉する。
 	std::vector<std::string> ids;
 	try {
+		fault("refuse");
 		ids = bridge_.poll();
 	} catch (...) {
 		// 列挙できなければ、要求は配置したままであり、外の回か次の周期処理が扱う。
