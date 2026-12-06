@@ -121,6 +121,8 @@ func startWMI(argv []string) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
+	// 打ち切った後、PowerShell の標準出力・標準エラーを受け継いだプロセスが残っていても待機しない。
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err == nil {
 		return wmiResult(exe, string(out))
