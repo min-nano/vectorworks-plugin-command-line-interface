@@ -24,7 +24,8 @@ namespace {
 //   （exec・import の先）は kind error とする（行番号が利用者のソースのものではないため）。
 // - SystemExit の値の int・str への変換と、例外の str() は、送出しても包みから抜けないように
 //   捕捉する（抜けると包みの無い SystemExit と同じく Vectorworks が停止しうる。
-//   Findings「Script Execution」）。int の派生型は int.__int__ で変換する。
+//   Findings「Script Execution」）。変換と traceback の組み立てが例外を送出した場合は、得られた
+//   部分のみを返す。int の派生型は int.__int__ で変換する。
 // - SystemExit は Python の終了コードの規則（None は 0・整数はその値・他は本文を表示して 1）で
 //   exit_code に変換する。
 // - traceback は利用者のソースの枠（<script>）から始め、linecache に登録してソースの行も表示する。
@@ -56,38 +57,38 @@ def _vw_run(encoded):
             try:
                 exec(code, {'__name__': '__main__'})
             except SystemExit as e:
-                status = e.code
-                if status is None:
-                    result = {'kind': 'exit', 'exit_code': 0, 'message': ''}
-                elif isinstance(status, int):
-                    try:
-                        code = int.__int__(status)
-                    except BaseException:
-                        code = 1
-                    result = {'kind': 'exit', 'exit_code': code, 'message': ''}
-                else:
-                    try:
-                        message = str(status)
-                    except BaseException:
-                        message = ''
-                    result = {'kind': 'exit', 'exit_code': 1, 'message': message}
-            except BaseException as e:
-                tb = e.__traceback__
-                while tb is not None and tb.tb_frame.f_code.co_filename != '<script>':
-                    tb = tb.tb_next
-                line = None
-                frame = tb
-                while frame is not None:
-                    if frame.tb_frame.f_code.co_filename == '<script>':
-                        line = frame.tb_lineno
-                    frame = frame.tb_next
                 try:
-                    message = str(e)
+                    status = e.code
+                    if status is None:
+                        result = {'kind': 'exit', 'exit_code': 0, 'message': ''}
+                    elif isinstance(status, int):
+                        result = {'kind': 'exit', 'exit_code': int.__int__(status), 'message': ''}
+                    else:
+                        result = {'kind': 'exit', 'exit_code': 1, 'message': str(status)}
                 except BaseException:
-                    message = ''
-                result = {'kind': 'error', 'type': type(e).__name__, 'message': message,
-                          'line': line,
-                          'traceback': ''.join(_vw_tb.format_exception(type(e), e, tb))}
+                    result = {'kind': 'exit', 'exit_code': 1, 'message': ''}
+            except BaseException as e:
+                try:
+                    tb = e.__traceback__
+                    while tb is not None and tb.tb_frame.f_code.co_filename != '<script>':
+                        tb = tb.tb_next
+                    line = None
+                    frame = tb
+                    while frame is not None:
+                        if frame.tb_frame.f_code.co_filename == '<script>':
+                            line = frame.tb_lineno
+                        frame = frame.tb_next
+                    result = {'kind': 'error', 'type': type(e).__name__, 'message': '',
+                              'line': line, 'traceback': ''}
+                    try:
+                        result['message'] = str(e)
+                    except BaseException:
+                        pass
+                    result['traceback'] = ''.join(_vw_tb.format_exception(type(e), e, tb))
+                except BaseException:
+                    if result.get('kind') != 'error':
+                        result = {'kind': 'error', 'type': 'BaseException', 'message': '',
+                                  'line': None, 'traceback': ''}
     finally:
         _vw_lc.cache.pop('<script>', None)
         _vw_sys.stdout, _vw_sys.stderr, _vw_sys.stdin = saved
