@@ -166,7 +166,11 @@ func livePlaces(p places, installed *Record) error {
 func (o *Options) swapLive(p places, name, tag string, oldPaths []string, live *registry.Live, again string) error {
 	// 一時ファイルは構築の場所（新しい版を置いている。clearHookPending と同じ理由）に書き込む。
 	write := func(path string, data []byte) error { return replaceFile(path, p.stageDir, data) }
+	// 前の記録の live_pending（停止した差し替えの続きであれば、その値）を保持し、戻す場合はそれに戻す
+	// （除去すると、前の差し替えの途中の状態のフォルダを、記録が完了した前のタグと示してしまう）。
+	var previousPending json.RawMessage
 	err := editRecord(p.dest, func(fields map[string]json.RawMessage) bool {
+		previousPending = fields["live_pending"]
 		fields["live_pending"] = rawJSON(tag)
 		return true
 	}, write)
@@ -191,7 +195,11 @@ func (o *Options) swapLive(p places, name, tag string, oldPaths []string, live *
 		syncMoves(p.dest, p.old, p.staging)
 		// 記録を戻してから構築の場所を削除する（一時ファイルを構築の場所に書き込むため）。
 		err := editRecord(p.dest, func(fields map[string]json.RawMessage) bool {
-			delete(fields, "live_pending")
+			if previousPending != nil {
+				fields["live_pending"] = previousPending
+			} else {
+				delete(fields, "live_pending")
+			}
 			return true
 		}, write)
 		_ = removeStaging(p)

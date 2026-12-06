@@ -319,7 +319,10 @@ func (l *Live) CheckWith(hooks Hooks) error {
 			continue
 		}
 		// 記法は Hooks.Check が検証済み。
+		// live.paths は Check が正規の形（. と空の段を含まない）に限っているが、スクリプトのパスは
+		// CheckInside のみであり ./payload/a.sh のような形も通るため、正規化してから比べる。
 		script, _ := Script(argv)
+		script = path.Clean(script)
 		for _, p := range l.Paths {
 			if PathWithin(script, p) {
 				return fmt.Errorf("the hook %q is in live.paths (%q); a hook belongs to the shell", script, p)

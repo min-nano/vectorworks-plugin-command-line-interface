@@ -334,6 +334,13 @@ func TestParseManifestLive(t *testing.T) {
 			t.Errorf("%s: should fail", name)
 		}
 	}
+	// 正規でない形のスクリプトのパスも、正規化してから live.paths と比べる。
+	for _, script := range []string{"./hooks/install.sh", "hooks/./install.sh", "hooks//install.sh"} {
+		manifest := manifestJSON("https://x/a.zip", sha, `,"hooks":{"install":["sh","`+script+`"]},"live":{"shell":"s","paths":["hooks"]}`)
+		if _, err := ParseManifest([]byte(manifest), true); err == nil {
+			t.Errorf("%s in live.paths: should fail", script)
+		}
+	}
 	// 名前の前方が一致するだけのものは、中にあるとみなさない。
 	if _, err := ParseManifest([]byte(live(`{"shell":"s","paths":["hooksdata","a","ab"]}`)), true); err != nil {
 		t.Errorf("a prefix of a name is not nesting: %v", err)

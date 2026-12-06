@@ -376,3 +376,30 @@ func TestCheckLiveRefusesAnUnreadableFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 停止した差し替えの続きの状態（live_pending がある）から別のタグへの差し替えを戻した場合は、記録の live_pending を
+// 除去せずに前の値へ戻す（除去すると、前の差し替えの途中のフォルダを、記録が完了した前のタグと示してしまう）。
+func TestLiveInstallUndoKeepsThePreviousPending(t *testing.T) {
+	h := liveSetup(t, nil)
+	restoreWrite := failRecordWriteFrom(t, h, 2)
+	if _, err := Install(h.liveOptions(), "demo", "t2", false); err == nil {
+		t.Fatal("the record update should fail")
+	}
+	restoreWrite()
+	h.publish(h.liveRelease("t3", "s1", nil))
+	restoreRename := failPlacingCatalog(t)
+	_, err := Install(h.liveOptions(), "demo", "t3", false)
+	restoreRename()
+	if err == nil || !strings.Contains(err.Error(), "the previous state is restored") {
+		t.Fatal(err)
+	}
+	if record := h.demoRecord(); record.Tag != "t1" || record.LivePending != "t2" || h.demoFile("catalog.txt") != "catalog t2" {
+		t.Fatalf("%+v", record)
+	}
+	if result, err := Install(h.liveOptions(), "demo", "t2", false); err != nil || !result.Live {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if record := h.demoRecord(); record.Tag != "t2" || record.LivePending != "" {
+		t.Errorf("not finished: %+v", record)
+	}
+}
