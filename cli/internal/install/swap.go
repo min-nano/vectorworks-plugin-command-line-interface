@@ -105,7 +105,7 @@ func (o *Options) finishInstall(p places, name, tag string, moved *movedCLI, had
 	var kept error
 	keptDir := ""
 	again := installCommand(name, tag)
-	if err := clearHookPending(p.dest); err != nil {
+	if err := clearHookPending(p); err != nil {
 		kept = fmt.Errorf("cannot record that the install hook succeeded (%v); run %s again",
 			err, again)
 	} else {
@@ -287,8 +287,11 @@ func (o *Options) settleOld(p places, name, again, state, advice string) (string
 	}
 	// 移動したことを残す（durable.go）。
 	syncMoves(p.old)
+	// 移動先は一時フォルダの下であり、OS の後処理で削除されうるため、必要なものを外へ移すよう示す
+	// （docs/plugin/install-and-update.md「作業領域」）。
 	fmt.Fprintf(o.stderr(), edition.Command+": the previous folder of %s has no valid record or module, so it is kept in %s "+
-		"(it may hold your files); delete it when it is no longer needed\n", name, kept)
+		"(it may hold your files). It is in a temporary folder that the OS may clean up: move what you need out of it, "+
+		"and delete it when it is no longer needed\n", name, kept)
 	return kept, nil
 }
 
