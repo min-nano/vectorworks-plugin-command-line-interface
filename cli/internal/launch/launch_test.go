@@ -117,10 +117,16 @@ func TestCommandDefault(t *testing.T) {
 		if argv, err := Command(""); err == nil {
 			t.Fatalf("not installed: want an error, got %v", argv)
 		}
-		exe := writeFile(t, filepath.Join(root, defaultWindowsExe))
+		// 後の候補のみがあれば後の候補を、両方あれば先の候補を起動する。
+		second := writeFile(t, filepath.Join(root, defaultWindowsExes[1]))
 		argv, err := Command("")
-		if err != nil || !reflect.DeepEqual(argv, []string{exe}) {
-			t.Fatalf("got %v, %v", argv, err)
+		if err != nil || !reflect.DeepEqual(argv, []string{second}) {
+			t.Fatalf("second only: got %v, %v", argv, err)
+		}
+		first := writeFile(t, filepath.Join(root, defaultWindowsExes[0]))
+		argv, err = Command("")
+		if err != nil || !reflect.DeepEqual(argv, []string{first}) {
+			t.Fatalf("both: got %v, %v", argv, err)
 		}
 	default:
 		if argv, err := Command(""); err == nil {

@@ -77,6 +77,13 @@ plug-in had taken the request and its response had not come. A second
 interrupt ends call at once. A call that is killed while waiting leaves a
 request that will not run either, but cannot tell whether the tool had run.
 
+While waiting, call also checks the lock of the bridge once a second. If it
+finds the lock released twice in a row (Vectorworks quit or crashed), it
+withdraws the request in the same way without waiting for --timeout: it exits
+with 5 if the tool did not run, and with 4 if the plug-in had taken the
+request: the tool may have run. A single release is not taken as a stop, so
+that another Vectorworks can take over the spool.
+
 A tool that changes the drawing or Vectorworks (kind write or app, such as
 quit; see "${cmd} tools") runs only in a session (see "${cmd} help session").
 Called outside its session, it exits with 23: the tool did not run. So it does
