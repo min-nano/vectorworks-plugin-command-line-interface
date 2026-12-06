@@ -321,13 +321,13 @@ std::optional<std::string> Server::held(const std::string &id, bool &taken) {
 		return std::nullopt;
 	case files::WaitState::Missing:
 		bridge_.reply(id, failure(protocol::kCodeNoWait,
-		                          "待つ印（" + id + ".wait）が無いので実行しませんでした")
+		                          "待機標識（" + id + ".wait）が存在しないので実行しませんでした")
 		                      .dump());
 		return std::nullopt;
 	case files::WaitState::Unknown:
 		// 待機しているか否かが不明であるため、存在しない場合と同じく実行しない側に倒す。
 		bridge_.reply(id, failure(protocol::kCodeNoWait,
-		                          "待つ印（" + id + ".wait）を確かめられないので実行しませんでした")
+		                          "待機標識（" + id + ".wait）を確認できないので実行しませんでした")
 		                      .dump());
 		return std::nullopt;
 	case files::WaitState::Held:
