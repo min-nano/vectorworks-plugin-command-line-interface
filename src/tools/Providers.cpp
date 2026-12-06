@@ -207,40 +207,6 @@ bool read(const PluginLibraryArg &slot, core::ArgValue &value) {
 	return true;
 }
 
-// UndoLeftOpen は、生成の前に開いていなかった undo の記録が、破棄の際に開いていれば破棄する
-// （EndAndRemoveUndoEvent）。docs/plugin/interop.md「決定事項」の undo。
-// - 提供者が閉じ忘れると、利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが
-//   混在する。自身で開いていなくても閉じられる（Findings「Undo」）。
-// - 残して閉じず（EndUndoEvent）に破棄するのは、閉じ忘れた記録は SDK の内部が開いた途中のもので
-//   ありうるので、取り消すと図面が壊れうるため（Findings「Undo」）。提供者の変更は取り消せなくなる。
-// - 開いているかは前面の図面ごとであるため、前面の図面が変わっていれば何もしない（他の図面の記録を
-//   破棄しない）。前面の図面は図面の見出し（GetDrawingHeader）で照合し、図面が無ければ何もしない。
-// - 提供者が例外を送出した場合も閉じるよう、破棄の際に行う。破棄の際の例外は送出しない。
-class UndoLeftOpen {
-public:
-	UndoLeftOpen()
-	    : header_(gSDK->GetDrawingHeader()),
-	      wasOpen_(header_ == nullptr || gSDK->IsCurrentlyBuildingAnUndoEvent()) {}
-	UndoLeftOpen(const UndoLeftOpen &) = delete;
-	UndoLeftOpen &operator=(const UndoLeftOpen &) = delete;
-	~UndoLeftOpen() {
-		try {
-			if (wasOpen_ || gSDK->GetDrawingHeader() != header_ ||
-			    !gSDK->IsCurrentlyBuildingAnUndoEvent()) {
-				return;
-			}
-			(void)gSDK->EndAndRemoveUndoEvent();
-		} catch (...) {
-			// 破棄の際に例外を送出しない（例外の経路で破棄されうるため）。
-			return;
-		}
-	}
-
-private:
-	MCObjectHandle header_;
-	bool wasOpen_;
-};
-
 class SdkProviderLink final : public core::ProviderLink {
 public:
 	// registered は全ての IExtensionVSFunctions を Vectorworks の並びの順に読み、名前が一致する
@@ -288,9 +254,7 @@ public:
 		for (std::size_t i = 0; i < args.size(); ++i) {
 			write(raw->args[i], args[i]);
 		}
-		const UndoLeftOpen undo;
-		const bool called = gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0);
-		if (!called) {
+		if (!gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0)) {
 			return core::CallOutcome::Absent;
 		}
 		// 全ての欄の型を確かめてから値を書き戻す（記述と異なる場合は、いずれの値も書き戻さない）。
