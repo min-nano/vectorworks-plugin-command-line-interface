@@ -15,16 +15,16 @@
 #include <utility>
 
 // run_script の SDK の側。Python の実行・undo の記録・Error Output のパスを core::ScriptEngine
-// として 渡すのみで、包み・結果の解釈・Error Output の比較・前面を戻す手順は
-// src/core/ScriptTools.cpp （docs/plugin/tools.md「run_script」。Findings「Script Execution」）。
+// として渡すのみで、包み・結果の解釈・Error Output の比較・前面を戻す手順は
+// src/core/ScriptTools.cpp（docs/plugin/tools.md「run_script」。Findings「Script Execution」）。
 
 namespace VwCli::tools {
 
 namespace {
 
-// Logger は ScriptContext_Begin に渡すロガー。出力と traceback は Begin に渡したロガーに届き、RunEx
-// に 渡したロガーには届かない（Findings「Script Execution」の「ロガーと出力」）。print 1
-// 回は本文と改行の 2 回の呼び出しに分かれて届くため、連結して保持する。
+// Logger は ScriptContext_Begin に渡すロガー。出力と traceback は Begin に渡したロガーに届き、
+// RunEx に渡したロガーには届かない（Findings「Script Execution」の「ロガーと出力」）。print 1 回は
+// 本文と改行の 2 回の呼び出しに分かれて届くため、連結して保持する。
 class Logger final : public VectorWorks::Scripting::IPythonLogger {
 public:
 	void LogStdOut(const char *msg) override {
@@ -52,7 +52,12 @@ public:
 			    "Python のエンジン（IPythonScriptEngine）を取得できませんでした");
 		}
 		// RunEx にも同じロガーを渡す（Findings の通り届かないが、届いた場合も失わないように）。
-		Logger logger;
+		// ロガーはプラグインが読み込まれている間保持し、実行のたびに空にする。スクリプトが開始した
+		// スレッドが戻った後に出力すると、エンジンが保持しているロガーに届くため（関数の中の変数で
+		// あれば、破棄された後のものに書き込まれる）。その出力は次の実行で捨てる。
+		static Logger logger;
+		logger.out.clear();
+		logger.err.clear();
 		core::EngineRun result;
 		result.begin =
 		    static_cast<std::uint32_t>(engine->ScriptContext_Begin(TXString(source), &logger));

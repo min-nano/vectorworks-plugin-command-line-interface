@@ -702,7 +702,7 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
 
 | `kind` | 場面 | `detail` のその他のフィールド |
 | --- | --- | --- |
-| `syntax` | `compile` が失敗した（構文エラー。ソースの NUL は `ValueError`） | `type`（`SyntaxError` など）・`message`・`line`・`offset`（桁。1 から数える）・`stdout`・`stderr` |
+| `syntax` | `compile` が失敗した（構文エラー。ソースの NUL は `ValueError`、複雑すぎて解析できないソースは `MemoryError`・`RecursionError` で、`line`・`offset` は `null`） | `type`（`SyntaxError` など）・`message`・`line`・`offset`（桁。1 から数える）・`stdout`・`stderr` |
 | `error` | 実行中に例外が送出され、スクリプトが捕捉しなかった | `type`（例外の型の名前）・`message`（`str(例外)`）・`line`・`traceback`・`stdout`・`stderr` |
 | `exit` | `sys.exit` が 0 以外の終了コードで呼び出された | `message`（`sys.exit` に文字列を渡した場合のその文字列。他は空）・`exit_code`・`stdout`・`stderr` |
 
@@ -738,7 +738,7 @@ Error Output（mac は `Error Output`、Windows は `ErrorOut.txt`。`IApplicati
 
 - **無限ループは中断できません。** SDK 呼び出しはメインスレッドからのみで（CLAUDE.md の 4）、受付処理は実行が戻るまで停止する
   ためです。呼び出し元の待機の上限を過ぎても、プラグインは実行を継続します（[通信規則「予約ツール」](../protocol.md#予約ツール)の
-  「長く掛かるツール」）。Vectorworks を強制終了するほかなく、未保存の変更は失われます。
+  「長く掛かるツール」）。Vectorworks を強制終了する他無く、未保存の変更は失われます。
 - **スクリプト自身が表示するダイアログ（`vs.AlrtDialog` など）は、人が応答するまで戻りません。** プラグインは押しません
   （[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133)）。
 - **スクリプトが前面の図面を切り替える・閉じる・開く場合は扱いません。** undo の記録を閉じるのは実行の後の前面の図面で、

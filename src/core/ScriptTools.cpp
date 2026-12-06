@@ -45,7 +45,7 @@ def _vw_run(encoded):
         _vw_lc.cache['<script>'] = (len(source), None, source.splitlines(True), '<script>')
         try:
             code = compile(source, '<script>', 'exec', dont_inherit=True)
-        except (SyntaxError, ValueError) as e:
+        except (SyntaxError, ValueError, MemoryError, RecursionError) as e:
             result = {'kind': 'syntax', 'type': type(e).__name__,
                       'message': getattr(e, 'msg', None) or str(e),
                       'line': getattr(e, 'lineno', None), 'offset': getattr(e, 'offset', None)}
@@ -59,7 +59,11 @@ def _vw_run(encoded):
                 elif isinstance(status, int):
                     result = {'kind': 'exit', 'exit_code': int(status), 'message': ''}
                 else:
-                    result = {'kind': 'exit', 'exit_code': 1, 'message': str(status)}
+                    try:
+                        message = str(status)
+                    except BaseException:
+                        message = ''
+                    result = {'kind': 'exit', 'exit_code': 1, 'message': message}
             except BaseException as e:
                 tb = e.__traceback__
                 while tb is not None and tb.tb_frame.f_code.co_filename != '<script>':
@@ -91,9 +95,9 @@ constexpr std::string_view kWrapperTail = "')\n";
 // kMaxResultDepth は結果の JSON の入れ子の深さの上限（包みが書き出すのはオブジェクト 1 段のみ）。
 constexpr int kMaxResultDepth = 4;
 
-// resultLine は、ロガーの stdout の内、kResultMarker
-// で始まる最後の行の印より後方を返す。無ければ空。 利用者のソースが元の
-// stdout（sys.__stdout__）に書き込んでも、包みは最後に書き出すため最後の行を 使用する。
+// resultLine は、ロガーの stdout の内、kResultMarker で始まる最後の行の印より後方を返す。
+// 無ければ空。利用者のソースが元の stdout（sys.__stdout__）に書き込んでも、包みは最後に
+// 書き出すため最後の行を使用する。
 std::optional<std::string_view> resultLine(std::string_view out) {
 	for (std::size_t at = out.rfind(kResultMarker); at != std::string_view::npos;
 	     at = at == 0 ? std::string_view::npos : out.rfind(kResultMarker, at - 1)) {
