@@ -125,13 +125,15 @@ func startWMI(argv []string) error {
 	if err == nil {
 		return wmiResult(exe, string(out))
 	}
-	if ctx.Err() != nil {
-		return fmt.Errorf("WMI did not answer in %s; %s may still start", wmiTimeout, exe)
-	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {
 		return fmt.Errorf("WMI could not start %s: Windows PowerShell runs in a constrained "+
 			"language mode (for example, an application control policy restricts it)", exe)
+	}
+	// 上限を超えた場合は、PowerShell が自ら失敗した場合と区別できない（打ち切ると終了コードは 1 となる）ので、
+	// 時間切れとする。
+	if ctx.Err() != nil {
+		return fmt.Errorf("WMI did not answer in %s; %s may still start", wmiTimeout, exe)
 	}
 	// スクリプトの外の誤り（PowerShell の起動の失敗など）は CLIXML で書き込まれるので、示さない。
 	if message := strings.TrimSpace(stderr.String()); message != "" && !strings.HasPrefix(message, "#< CLIXML") {
@@ -146,8 +148,11 @@ func systemDirectory() (string, error) {
 	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
 	buf := make([]uint16, syscall.MAX_PATH)
 	n, _, err := proc.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if n == 0 || n >= uintptr(len(buf)) {
+	if n == 0 {
 		return "", fmt.Errorf("GetSystemDirectory: %w", err)
+	}
+	if n >= uintptr(len(buf)) {
+		return "", errors.New("GetSystemDirectory: the system folder is longer than MAX_PATH")
 	}
 	return syscall.UTF16ToString(buf[:n]), nil
 }

@@ -4,6 +4,7 @@ package launch
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -44,8 +45,13 @@ func TestStartWMIStartsOutsideTheCaller(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if ppid, err := strconv.Atoi(lines[0]); err != nil || ppid == os.Getpid() {
-		t.Errorf("parent %q: want a process other than this test (%d)", lines[0], os.Getpid())
+	// 親は WMI のプロバイダー（WmiPrvSE）である（このテストや、その子の PowerShell ではない）。
+	if _, err := strconv.Atoi(lines[0]); err != nil {
+		t.Fatalf("parent %q", lines[0])
+	}
+	out, err := exec.Command("tasklist", "/FI", "PID eq "+lines[0], "/NH", "/FO", "CSV").Output()
+	if err != nil || !strings.Contains(strings.ToLower(string(out)), `"wmiprvse.exe"`) {
+		t.Errorf("parent %s is not WmiPrvSE.exe: %q, %v", lines[0], out, err)
 	}
 	if !strings.EqualFold(lines[1], bin) {
 		t.Errorf("working folder %q, want %q", lines[1], bin)
@@ -81,4 +87,3 @@ func TestSystemDirectory(t *testing.T) {
 		t.Errorf("got %q, %v", dir, err)
 	}
 }
-
