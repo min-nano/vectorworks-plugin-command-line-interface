@@ -41,7 +41,8 @@ irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releas
    案内に従って PATH に追加します。
 2. **Vectorworks を起動します。** 起動の途中で「開発元不明のプラグイン」のダイアログが表示され、`cli` が「無効」と
    示された場合は、`cli` を選択して「有効化」し、Vectorworks を再起動します。
-3. **Vectorworks の推奨設定を適用します。** 人が応答するまで処理が停止するダイアログを、設定で抑止します
+3. **Vectorworks の推奨設定を適用します。** 人が応答するまで処理が停止するダイアログを、環境設定と事前の準備（使用する図面を
+   一度 GUI で開いてフォントの対応を記憶させるなど）で抑止します
    （[docs/recommended-settings.md](docs/recommended-settings.md)）。
 4. 新しい端末で次の結果が返されれば、使用可能です。
 
