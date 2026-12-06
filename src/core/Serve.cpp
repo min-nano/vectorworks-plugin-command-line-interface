@@ -8,6 +8,7 @@
 #include <exception>
 #include <optional>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -361,18 +362,31 @@ std::optional<std::string> Server::held(const std::string &id, bool &taken) {
 void Server::refuseAll() {
 	// 入れ子の回は、ツールの SDK 呼び出しが処理するイベントの中で実行される。例外を外へ送出すると
 	// SDK と Vectorworks のフレームを越えて巻き戻るため、ここで捕捉する。
+	std::vector<std::string> ids;
 	try {
-		for (const std::string &id : bridge_.poll()) {
-			bool taken = false;
+		fault("refuse");
+		ids = bridge_.poll();
+	} catch (...) {
+		// 列挙できなければ、要求は配置したままであり、外の回か次の周期処理が扱う。
+		return;
+	}
+	for (const std::string &id : ids) {
+		// 要求ごとに例外を捕捉する（1 件の例外で、残りの要求を拒否せずに外の回へ
+		// 残さないように）。取り出した後に例外が送出されても、実行はしていないため、
+		// 同じく busy で応答する（応答しなければ、呼び出し元は「実行されたかも
+		// しれない」で終了する）。取り出す前ならば、要求は残っているため、外の回か
+		// 次の周期処理が扱う。応答を書き込めなければ（replyQuietly）、その要求には
+		// 応答しない。
+		bool taken = false;
+		try {
 			if (held(id, taken)) {
-				bridge_.reply(id, nestedRefusal_);
+				replyQuietly(id, nestedRefusal_);
+			}
+		} catch (...) {
+			if (taken) {
+				replyQuietly(id, nestedRefusal_);
 			}
 		}
-	} catch (...) {
-		// 取り出す前の要求は、外の回か次の周期処理が扱う。取り出した後に例外が送出されたら（応答を
-		// 書き込むパスを構築できないなど）その要求には応答せず、呼び出し元は待機の上限に達して
-		// 終了する（実行はしていない）。
-		return;
 	}
 }
 
