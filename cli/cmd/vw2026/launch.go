@@ -43,6 +43,8 @@ creation through WMI, or Windows PowerShell is blocked or restricted to a
 constrained language mode), launch writes the reason to the standard error
 and exits with 1; it does not try another way to start it. If WMI does not
 answer within a minute, launch exits with 1, and Vectorworks may still start.
+Starting through WMI takes a few seconds, so two launch commands run at the
+same time can both start Vectorworks; run one at a time.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).
