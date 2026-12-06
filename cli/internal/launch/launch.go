@@ -28,8 +28,9 @@ import (
 const DefaultMacApp = edition.Product
 
 // defaultWindowsExe は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下の
-// Vectorworks 2026\Vectorworks2026.exe。2025 の CLI は 2025）。
-const defaultWindowsExe = edition.Product + `\Vectorworks` + edition.Year + `.exe`
+// VW2026\Vectorworks2026.exe。2025 の CLI は 2025）。インストーラーの既定のフォルダの名前は
+// 製品の名前（Vectorworks 2026）ではなく VW2026 である（docs/plugin/editions.md）。
+const defaultWindowsExe = `VW` + edition.Year + `\Vectorworks` + edition.Year + `.exe`
 
 // macOpen は macOS で起動に使用するコマンド。テストが、終了の仕方を指定できる代替のプログラムに
 // 差し替える。
