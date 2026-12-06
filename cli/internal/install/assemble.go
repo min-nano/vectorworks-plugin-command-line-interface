@@ -45,18 +45,26 @@ func trimBOM(data []byte) []byte {
 	return bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 }
 
-// writeRecord は記録を dir に書き込む。
+// writeRecord は記録を dir に書き込む（dir は構築の場所であるため、一時ファイルも dir に書き込む）。
 func writeRecord(dir string, record *Record) error {
 	// 文字列・文字列の配列・真偽値のみの構造体であるため、失敗しない。
 	data, _ := json.MarshalIndent(record, "", "\t")
-	return replaceFile(filepath.Join(dir, RecordFile), append(data, '\n'))
+	return replaceFile(filepath.Join(dir, RecordFile), dir, append(data, '\n'))
 }
 
-// clearHookPending は、dir の記録から hook_pending を除去する（無ければ何もしない）。
+// clearHookPending は、<Plug-Ins>/<name>/ の記録から hook_pending を除去する（無ければ何もしない）。
 // 読み取った JSON の項目をそのまま書き戻し、この CLI の知らない項目（新しい CLI が
 // 書き込んだもの）も欠落させない。
-func clearHookPending(dir string) error {
-	path := filepath.Join(dir, RecordFile)
+// 一時ファイルは <Plug-Ins>/<name>/ ではなく <Work>/staging/<name>/ に書き込む。失敗した場合に
+// 削除するものと、書き込みの途中で停止した場合（電源断）の残存物が、いずれも install の削除して
+// よいもの（構築の場所。CLAUDE.md の遵守事項 9）に収まり、プラグインのフォルダに残らないように。
+// 名前の変更で置換できるのは、<Plug-Ins> と <Work> が同一のボリュームにある前提による（遵守事項 3）。
+// 構築の場所は、差し替えの後は存在せず（<Plug-Ins>/<name>/ へ移動した）、同じタグでフックのみを実行した
+// 場合は前の回の残りがありうる。前の回の残りの削除を試みてから作成し、置換の後で、この関数が作成した
+// 構築の場所と zip（もう不要）を削除する（削除できなくても、finishInstall の後処理と次の回が削除する。
+// この後の settleOld の discard も、構築の場所を削除してから使用する）。
+func clearHookPending(p places) error {
+	path := filepath.Join(p.dest, RecordFile)
 	// フックが記録を削除した・破損させた場合も、読み取れないという 1 つの誤りとする
 	// （通知するのみであり、インストールしたことは変わらない）。
 	var fields map[string]json.RawMessage
@@ -71,24 +79,36 @@ func clearHookPending(dir string) error {
 		return nil
 	}
 	delete(fields, "hook_pending")
+	// 前の回の残りがあれば先に削除を試みる（構築の場所にファイルが残っていると作成できない。discard の残した
+	// 前の版は、removeStaging が移動を Sync してから削除する）。削除できなくても（ウイルス対策が開いている
+	// など）、残りが無関係のファイルを含むフォルダであれば、一時ファイルはその中に書き込める（名前は回ごとに
+	// 異なる）ため、ここでは失敗としない（失敗とすると、残りを削除できるまで、フックの成功を記録できない）。
+	_ = removeStaging(p)
+	if err := mkdirAllSynced(p.stageDir, 0o700); err != nil {
+		return err
+	}
 	// 読み取れた JSON の値のみであるため、失敗しない。
 	out, _ := json.MarshalIndent(fields, "", "\t")
-	return replaceFile(path, append(out, '\n'))
+	err = replaceFile(path, p.stageDir, append(out, '\n'))
+	// この関数が作成した構築の場所を削除する（前の回の残りを削除できなかった場合は、それも削除を試みる。
+	// removeStaging の Sync の順序を保つため、removeAll を直接使用しない）。
+	_ = removeStaging(p)
+	return err
 }
 
-// replaceFile は path を data で置換する。隣に書き込んで Sync してから名前の変更で置換し、
+// replaceFile は path を data で置換する。tempDir に書き込んで Sync してから名前の変更で置換し、
 // 書き込みの途中で停止しても（電源が落ちた）空や半分の記録を残置しない（読み取れない記録では
-// install も uninstall も通過しなくなる。durable.go）。
-func replaceFile(path string, data []byte) error {
-	// 隣の名前は回ごとに異なる名前とする（以前から存在するファイルを上書きしたり、
+// install も uninstall も通過しなくなる。durable.go）。tempDir は path と同一のボリュームにある
+// ディレクトリ（path の隣か構築の場所）。
+func replaceFile(path, tempDir string, data []byte) error {
+	// 一時ファイルの名前は回ごとに異なる名前とする（以前から存在するファイルを上書きしたり、
 	// 失敗した場合に削除したりしない）。
-	temp := path + ".new-" + stamp()
+	temp := filepath.Join(tempDir, filepath.Base(path)+".new-"+stamp())
 	err := writeFile(temp, data, 0o644)
 	if err == nil {
 		err = rename(temp, path)
 	}
-	// 書き込めなかった・置換できなかった隣のファイル（この回に書き込んだもの）は、
-	// プラグインのフォルダに残置しない。
+	// 書き込めなかった・置換できなかった一時ファイル（この回に書き込んだもの）は残置しない。
 	if err != nil {
 		_ = removeFile(temp)
 		return err
@@ -308,14 +328,21 @@ func writeEntry(file *zip.File, path string) error {
 	return err
 }
 
+// モジュールの拡張子（mac は *.vwlibrary のフォルダ、Windows は *.vlb のファイル）。展開した zip の検証
+// （findModule）と、インストールされた CLI のフォルダの判定（PluginsDirOf）が使用する。
+const (
+	macModuleExt     = ".vwlibrary"
+	windowsModuleExt = ".vlb"
+)
+
 // findModule は、dir に展開した直下の項目の名前 top の内、モジュール（mac は *.vwlibrary の
 // フォルダ、Windows は *.vlb のファイル）が丁度 1 つ存在することを確認し、その名前を返す。
 // 拡張子のみでなく、フォルダかファイルかも確認する（Vectorworks が読み込めない形の zip を
 // インストールしない）。
 func findModule(dir string, top []string, target string) (string, error) {
-	ext, folder, kind := ".vlb", false, "file"
+	ext, folder, kind := windowsModuleExt, false, "file"
 	if strings.HasPrefix(target, "macos-") {
-		ext, folder, kind = ".vwlibrary", true, "folder"
+		ext, folder, kind = macModuleExt, true, "folder"
 	}
 	var found []string
 	for _, name := range top {

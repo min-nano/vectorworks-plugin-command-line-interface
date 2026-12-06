@@ -7,8 +7,10 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 1 回の受付処理の内、通信規則のフィクスチャ（FixtureTests.cpp）で表現しにくいもの。
@@ -235,6 +237,51 @@ TEST(ServeAnswersAnyExceptionWithInternal) {
 	CHECK(caller.ok("2"));
 }
 
+// 要求を取り出した後、実行する前に例外が送出されたら（待機標識の確認の
+// 途中のメモリの不足など）、その要求には実行せずに internal で応答し、
+// 残りの要求を処理する（応答しなければ、呼び出し元は「実行されたかも
+// しれない」で終了する）。
+TEST(ServeAnswersInternalWhenATakenRequestThrows) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	caller.put("1", R"({"tool":"first"})");
+	caller.put("2", R"({"tool":"first"})");
+	int helds = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "held" && ++helds == 1) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK_EQ(caller.code("1"), std::string("internal"));
+	CHECK(caller.ok("2"));
+	CHECK_EQ(gCalls.size(), std::size_t{1});
+	CHECK(!std::filesystem::exists(dir.path() / "1.req.json"));
+}
+
+// 応答を書き込む途中で例外が送出されたら、書き込めなかったものとして扱い
+// （占有などの状態を反映しない）、残りの要求を処理する（例外を serve の
+// 外へ送出して、同じ回の残りの要求を次の回へ残さない）。
+TEST(ServeGoesOnWhenWritingAResponseThrows) {
+	TempDir dir;
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	caller.put("1", R"({"tool":"@session_start"})");
+	caller.put("2", R"({"tool":"first"})");
+	int replies = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "reply" && ++replies == 1) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK(!std::filesystem::exists(dir.path() / "1.res.json"));
+	CHECK(!server.inSession());
+	CHECK(caller.ok("2"));
+}
+
 TEST(ServeTellsToolsWhetherASessionIsIssued) {
 	TempDir dir;
 	Server server(dir.utf8Path());
@@ -331,6 +378,7 @@ TEST(ServeAnswersInternalForABrokenInputSchema) {
 
 TEST(ServeCreatesTheSpool) {
 	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
 	Server server(dir.sub("cli/spool"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
@@ -362,6 +410,58 @@ TEST(ServeReportsAnErrorWhenTheLockCannotBeOpened) {
 	CHECK(std::filesystem::remove(dir.path() / "bridge.lock"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 }
+
+#ifndef _WIN32
+// 受付処理の最中にスプールが削除されたら（POSIX は保持しているロックも削除できる）、次の回に
+// スプールを作成し直してロックを取得し直し、受付処理に戻る（Vectorworks を再起動しなくてよい）。
+TEST(ServeTakesTheLockAgainWhenTheSpoolIsRemoved) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path());
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "bridge.lock"));
+	// 呼び出し元は、作成し直されたロックが取得されている（動作中である）と判定する。
+	files::Lock other;
+	std::string error;
+	CHECK(other.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Busy);
+	caller.put("1", R"({"tool":"first"})");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"first"}));
+	CHECK(caller.ok("1"));
+}
+
+// スプールが移動されたのみならば、移動された先のロックを保持し続け、元の場所にスプールを作成しない
+// （install・uninstall は、移動したロックで実行中の Vectorworks を検出する）。
+TEST(ServeKeepsTheLockWhenTheSpoolIsMoved) {
+	TempDir dir;
+	Server server(dir.sub("spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::rename(dir.path() / "spool", dir.path() / "moved");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(!std::filesystem::exists(dir.path() / "spool"));
+	std::string error;
+	files::Lock moved;
+	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Busy);
+}
+
+// スプールの親（<Plug-Ins>/cli）ごと削除されたら、ロックを手放し、親を作成し直さない（誤りを返して
+// 次の回に再試行する）。親が戻れば、スプールを作成して取得する。
+TEST(ServeDoesNotRecreateTheParentOfTheSpool) {
+	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
+	Server server(dir.sub("cli/spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Error);
+	CHECK(!std::filesystem::exists(dir.path() / "cli"));
+	std::filesystem::create_directory(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
+}
+#endif
 
 // 読み取れない要求（名前にディレクトリがある）は通知せずに飛ばし（応答しない）、残りに応答する
 // （通信規則「プラグイン側の義務」）。

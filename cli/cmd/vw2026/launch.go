@@ -24,9 +24,19 @@ It prints one of
 	{"running":true,"spool":"...","launched":false}
 
 The default application is "${product}" on macOS, started with
-"open -a", and %ProgramFiles%\${product}\Vectorworks${year}.exe on
-Windows. Launch does not search other places; name them with --app. A value
-that does not end in .app is started as an executable.
+"open -a". On Windows it is the first of these that exists:
+
+	%ProgramFiles%\VW${year}\Vectorworks${year}.exe
+	%ProgramFiles%\${product}\Vectorworks${year}.exe
+
+(the first is where the Japanese installer puts it by default). Launch tries
+only these two paths; name any other place with --app. A value that does not
+end in .app is started as an executable.
+
+On macOS, launch waits for "open -a" to finish (it returns once it has asked
+the system to start the application; launch does not wait for Vectorworks).
+If it fails, for example because no application has the name given with
+--app, launch writes its message to the standard error and exits with 1.
 
 Launch does not start a second Vectorworks. When Vectorworks is running but
 the bridge is not, launch prints {"launched":true,...} and exits with 0 on
@@ -48,8 +58,9 @@ run again.
 `)
 }
 
-// run does not wait: waiting is the caller's choice
-// (docs/design.md「CLI のプリミティブ性の維持」).
+// run does not wait for the bridge: waiting is the caller's choice
+// (docs/design.md「CLI のプリミティブ性の維持」). On macOS it waits only for
+// open to finish.
 func (c *launchCmd) run(e *env) int {
 	bridge := open(e)
 	if bridge == nil {

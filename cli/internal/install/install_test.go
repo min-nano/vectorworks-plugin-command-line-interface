@@ -603,7 +603,9 @@ func TestInstallLeftoverOld(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.publish(release{name: "cli", tag: "c4"})
-	if _, err := h.install("cli", "c4"); err == nil || !strings.Contains(err.Error(), "only copy") {
+	// 戻すことは案内しない（停止した回が実行中の CLI を退避していれば、old は CLI を欠いている）。
+	if _, err := h.install("cli", "c4"); err == nil || !strings.Contains(err.Error(), "only copy") ||
+		!strings.Contains(err.Error(), "do not move it back") {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(old, "version.txt")) || exists(filepath.Join(h.plugins, "cli")) {

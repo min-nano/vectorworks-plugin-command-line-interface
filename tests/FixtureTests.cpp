@@ -347,7 +347,7 @@ public:
 	CaseRunner(std::string name, const std::vector<Tool> &tools)
 	    : name_(std::move(name)), tools_(tools), spool_(dir_.sub("spool")), server_(spool_) {
 		std::string error;
-		CHECK(files::makeDirectories(spool_, error));
+		CHECK(files::makeDirectory(spool_, error));
 	}
 
 	~CaseRunner() {
