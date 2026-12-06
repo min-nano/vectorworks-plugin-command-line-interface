@@ -69,7 +69,8 @@ exit $code
 const wmiRestricted = 3
 
 // wmiTimeout は PowerShell の終了を待機する上限（WMI のサービスが応答しない場合に、launch が戻らなく
-// ならないように）。スクリプトは WMI の応答を 30 秒で打ち切るので、PowerShell の起動を含めてもこれを超えない。
+// ならないように）。スクリプトは WMI の呼び出しを 30 秒で打ち切るが、接続と PowerShell の起動はその外にあるため、
+// こちらでも打ち切る。
 const wmiTimeout = time.Minute
 
 // createNoWindow は、PowerShell にコンソールのウィンドウを作成させない（launch をコンソールの無い
@@ -124,21 +125,23 @@ func startWMI(argv []string) error {
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 	out, err := cmd.Output()
+	if err == nil {
+		return wmiResult(exe, string(out))
+	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("WMI could not start %s: Windows PowerShell did not finish in %s", exe, wmiTimeout)
+		return fmt.Errorf("%w: Windows PowerShell did not finish in %s; %s may have started",
+			errWMITimeout, wmiTimeout, exe)
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {
 		return fmt.Errorf("WMI could not start %s: Windows PowerShell runs in a constrained "+
 			"language mode (for example, an application control policy restricts it)", exe)
 	}
-	if err != nil {
-		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return fmt.Errorf("WMI could not start %s: %w: %s", exe, err, message)
-		}
-		return fmt.Errorf("WMI could not start %s: %w", exe, err)
+	// スクリプトの外の誤り（PowerShell の起動の失敗など）は CLIXML で書き込まれるので、示さない。
+	if message := strings.TrimSpace(stderr.String()); message != "" && !strings.HasPrefix(message, "#< CLIXML") {
+		return fmt.Errorf("WMI could not start %s: %w: %s", exe, err, message)
 	}
-	return wmiResult(exe, string(out))
+	return fmt.Errorf("WMI could not start %s: %w", exe, err)
 }
 
 // systemDirectory は Windows のシステムフォルダ（通常は C:\Windows\System32）を OS から取得する
@@ -161,6 +164,7 @@ func commandLine(argv []string) string {
 	}
 	return strings.Join(quoted, " ")
 }
+
 // wmiReturnValues は Win32_Process.Create の戻り値の意味（Microsoft の文書の通り）。
 var wmiReturnValues = map[int]string{
 	2:  "access denied",

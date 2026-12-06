@@ -3,6 +3,8 @@
 package launch
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,10 +68,62 @@ func TestWMIResult(t *testing.T) {
 
 func TestCommandLine(t *testing.T) {
 	exe := `C:\Program Files\VW2026\Vectorworks2026.exe`
-	if got := commandLine([]string{exe}); got != `"`+exe+`"` {
-		t.Errorf("got %s", got)
+	want := `"` + exe + `" plain "with space" "say \"hi\""`
+	if got := commandLine([]string{exe, "plain", "with space", `say "hi"`}); got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
+}
+
+func TestSystemDirectory(t *testing.T) {
 	if dir, err := systemDirectory(); err != nil || !filepath.IsAbs(dir) {
-		t.Errorf("systemDirectory: got %q, %v", dir, err)
+		t.Errorf("got %q, %v", dir, err)
 	}
+}
+
+// WMI で起動できなければ直接起動する（起動された側は Start を呼び出したプロセスの子となる）。
+func TestStartFallsBackWhenWMIFails(t *testing.T) {
+	stubWMI(t, errors.New("blocked by a policy"))
+	exe := copyTestBinary(t, filepath.Join(t.TempDir(), "helper.exe"))
+	t.Cleanup(func() { removeWhenReleased(t, exe) })
+	marker := filepath.Join(t.TempDir(), "started")
+	t.Setenv(helperEnv, marker)
+	if err := Start([]string{exe}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if data, err := os.ReadFile(marker); err == nil && strings.Count(string(data), "\n") == 2 {
+			if ppid, _ := strconv.Atoi(strings.SplitN(string(data), "\n", 2)[0]); ppid != os.Getpid() {
+				t.Errorf("parent %d, want this test (%d)", ppid, os.Getpid())
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the started process did not run")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// WMI が上限までに応答しなければ、WMI が起動を受け付けた可能性があるので、直接は起動しない。
+func TestStartDoesNotFallBackOnTimeout(t *testing.T) {
+	stubWMI(t, fmt.Errorf("%w: test", errWMITimeout))
+	exe := copyTestBinary(t, filepath.Join(t.TempDir(), "helper.exe"))
+	marker := filepath.Join(t.TempDir(), "started")
+	t.Setenv(helperEnv, marker)
+	if err := Start([]string{exe}); !errors.Is(err, errWMITimeout) {
+		t.Fatalf("want the timeout, got %v", err)
+	}
+	time.Sleep(2 * time.Second)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("started it directly")
+	}
+}
+
+// stubWMI は、WMI での起動を err を返すものに差し替える。
+func stubWMI(t *testing.T, err error) {
+	t.Helper()
+	original := wmiStart
+	wmiStart = func([]string) error { return err }
+	t.Cleanup(func() { wmiStart = original })
 }
