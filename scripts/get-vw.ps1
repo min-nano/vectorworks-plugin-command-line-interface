@@ -181,7 +181,14 @@
 		}
 	}
 	finally {
+		# Windows refuses to delete the executable of the CLI for a short while (about 0.1 seconds
+		# measured) after its process has exited, so the removal is tried again for up to 5 seconds.
 		# A failure to remove the temporary folder does not hide the outcome of the CLI.
-		Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+		for ($attempt = 0; $attempt -lt 50 -and (Test-Path -LiteralPath $temp); $attempt++) {
+			if ($attempt -gt 0) {
+				Start-Sleep -Milliseconds 100
+			}
+			Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+		}
 	}
 } @($args | ForEach-Object { [string] $_ })

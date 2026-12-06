@@ -172,7 +172,9 @@ irm …/releases/download/<tag>/get-vw2026.ps1 | iex
    規則と同一の形式で決定する（`releases/download/<そのリリースのタグ>/cli-<target>.zip`）。JSON の読み取りが不要になるように、
    マニフェストは読み取らない。
 3. 展開した CLI で `install`（又は `uninstall`）を実行する。
-4. 一時フォルダを削除し、実行した `install` / `uninstall` の終了コードで終了する。「Vectorworks が実行中」の終了コード
+4. 一時フォルダを削除し、実行した `install` / `uninstall` の終了コードで終了する。Windows は、CLI のプロセスが
+   終了した直後の短い間（実測で約 0.1 秒）その実行ファイルの削除を拒否するので、削除を最長 5 秒間再試行する
+   （削除できなくても、CLI の結果は変更しない）。「Vectorworks が実行中」の終了コード
    （番号は `vw2026 --help`）なら「Vectorworks を終了してから再度実行する」と表示する。
 
 - CLI のみの資産は有しません。zip から展開します。
