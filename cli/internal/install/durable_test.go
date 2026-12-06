@@ -48,7 +48,7 @@ func (l *syncLog) dir(path string) bool {
 	return l.dirs[path]
 }
 
-// recordSyncs は、テストの間だけ syncFile・syncDir を、記録してから元の操作をするものに替える。fail が誤りを返せば、
+// recordSyncs は、テストの間のみ syncFile・syncDir を、記録してから元の操作をするものに替える。fail が誤りを返せば、
 // それで失敗させる。
 func recordSyncs(t *testing.T, fail func(path string) error) *syncLog {
 	t.Helper()

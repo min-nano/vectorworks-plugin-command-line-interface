@@ -135,7 +135,7 @@ std::optional<std::string> checkWindowsTo(std::string_view to, std::string_view 
 			return refuse(problem, "to に長すぎる段があります（255 文字を超える）");
 		}
 		if (segment.find_first_of("<>:\"|?*") != std::string_view::npos) {
-			return refuse(problem, "to に Windows で使えない文字（< > : \" | ? *）があります");
+			return refuse(problem, "to に Windows で使用できない文字（< > : \" | ? *）があります");
 		}
 		bool last = i + 1 == segments.size();
 		if (!last && (segment.back() == '.' || segment.back() == ' ')) {
@@ -143,7 +143,7 @@ std::optional<std::string> checkWindowsTo(std::string_view to, std::string_view 
 		}
 	}
 	if (unc && segments.size() < 3) {
-		return refuse(problem, "UNC の to にはサーバー・共有・ファイル名が要ります");
+		return refuse(problem, "UNC の to にはサーバー・共有・ファイル名が必要です");
 	}
 	if (!endsWith(segments.back(), extension)) {
 		return refuse(problem, "to の拡張子が " + std::string(extension) + " ではありません");
@@ -172,7 +172,7 @@ bool check(const std::string &to, const std::string &parent,
 	}
 	auto checkFailed = [&](std::string_view step, const std::string &path, std::int64_t osError) {
 		args::fail(status, ErrorCode::Internal,
-		           "保存先を確かめられませんでした（" + path + "。OS のエラー " +
+		           "保存先を確認できませんでした（" + path + "。OS のエラー " +
 		               std::to_string(osError) + "）",
 		           Json::object({{"reason", Json::string(std::string(kToCheckFailed))},
 		                         {"check", Json::string(std::string(step))},
@@ -184,7 +184,7 @@ bool check(const std::string &to, const std::string &parent,
 	case Entry::File:
 	case Entry::Directory:
 		args::failWithReason(status, kFileExists,
-		                     "保存先が既にあります（" + to + "）。新しいパスを渡してください");
+		                     "保存先が既に存在します（" + to + "）。新しいパスを渡してください");
 		return false;
 	case Entry::Failed:
 		return checkFailed("to", to, target.osError);
@@ -201,7 +201,8 @@ bool check(const std::string &to, const std::string &parent,
 	case Entry::Missing:
 		break;
 	}
-	args::failWithReason(status, kParentMissing, "保存先のフォルダがありません（" + parent + "）");
+	args::failWithReason(status, kParentMissing,
+	                     "保存先のフォルダが存在しません（" + parent + "）");
 	return false;
 }
 

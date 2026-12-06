@@ -1,7 +1,7 @@
 {
-	"description": "@tools は道具の表を返す。表に無い道具は unknown_tool（@ の無い tools・session_start・session_end も、予約された道具ではなく表に無い道具）、道具の失敗は invalid_args と internal（例外を含む）で、道具が返した詳細を失敗のときだけ detail に載せる。値を返さない道具の result は {}、オブジェクトでない値を返す道具は internal。種類 write の道具は占有の中でだけ呼べる（占有されていなければ no_session）",
+	"description": "@tools はツールの一覧を返す。一覧に無いツールは unknown_tool（@ の無い tools・session_start・session_end も、予約ツールではなく一覧に無いツール）、ツールの失敗は invalid_args と internal（例外を含む）で、ツールが返した詳細を失敗の場合のみ detail に含める。値を返さないツールの result は {}、オブジェクトでない値を返すツールは internal。種類 write のツールは占有の中でのみ呼び出せる（占有されていなければ no_session）",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {
 				"tools": "tools.json",
@@ -38,7 +38,7 @@
 							"tools": [
 								{
 									"name": "ping",
-									"description": "生きているかを確かめる",
+									"description": "動作しているかを確認する",
 									"inputSchema": {
 										"type": "object",
 										"properties": {},
@@ -54,7 +54,7 @@
 								},
 								{
 									"name": "edit",
-									"description": "図面を変える道具の代わり",
+									"description": "図面を変更するツールの代替",
 									"inputSchema": {"type": "object"},
 									"kind": "write"
 								},
@@ -66,13 +66,13 @@
 								},
 								{
 									"name": "broken",
-									"description": "道具の中で失敗する",
+									"description": "ツールの中で失敗する",
 									"inputSchema": {"type": "object"},
 									"kind": "read"
 								},
 								{
 									"name": "throws",
-									"description": "道具の中で例外を投げる",
+									"description": "ツールの中で例外を送出する",
 									"inputSchema": {"type": "object"},
 									"kind": "read"
 								},
@@ -96,31 +96,31 @@
 								},
 								{
 									"name": "empty_detail",
-									"description": "成功し、詳細を返す（成功の応答には載らない）",
+									"description": "成功し、詳細を返す（成功の応答には含まれない）",
 									"inputSchema": {"type": "object"},
 									"kind": "read"
 								},
 								{
 									"name": "save",
-									"description": "図面のファイルに働き、終了は頼まない道具の代わり",
+									"description": "図面のファイルに作用し、終了は依頼しないツールの代替",
 									"inputSchema": {"type": "object"},
 									"kind": "app"
 								},
 								{
 									"name": "quit_refused",
-									"description": "終了を頼んでから失敗し、詳細を返す道具の代わり",
+									"description": "終了を依頼してから失敗し、詳細を返すツールの代替",
 									"inputSchema": {"type": "object"},
 									"kind": "app"
 								},
 								{
 									"name": "quit_broken",
-									"description": "終了を頼み、オブジェクトでない値を返す道具の代わり",
+									"description": "終了を依頼し、オブジェクトでない値を返すツールの代替",
 									"inputSchema": {"type": "object"},
 									"kind": "app"
 								},
 								{
 									"name": "quit",
-									"description": "Vectorworks を終わらせる道具の代わり",
+									"description": "Vectorworks を終了させるツールの代替",
 									"inputSchema": {
 										"type": "object",
 										"properties": {},

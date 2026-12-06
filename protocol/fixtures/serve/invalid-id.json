@@ -1,7 +1,7 @@
 {
-	"description": "綴り（[0-9A-Za-z_-]{1,64}）を満たさない id の要求は、読まず・消さず・応えない",
+	"description": "綴り（[0-9A-Za-z_-]{1,64}）を満たさない id の要求は、読み取らず・削除せず・応答しない",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"waits": {
 				"a.b": "held",

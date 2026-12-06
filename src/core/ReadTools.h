@@ -22,26 +22,26 @@ namespace VwCli::core {
 inline constexpr ToolSpec kLayersSpec{
     "layers",
     "前面の図面のレイヤ（デザインとシート）を、列の順（背面→前面）に返す。"
-    "名前・種類・参照で入ったか・縮尺の分母・直下の図形の数・現在のレイヤか",
+    "名前・種類・参照によるものか・縮尺の分母・直下の図形の数・現在のレイヤか",
     R"({"type":"object","properties":{"include_sheets":{"type":"boolean","default":true,)"
     R"("description":"偽ならシートレイヤを除く"}},"additionalProperties":false})",
     ToolKind::Read};
 
 inline constexpr ToolSpec kClassesSpec{
     "classes",
-    "前面の図面のクラスの名前を、ID の順（作った順）に返す（参照している図面のクラスは含めない）",
+    "前面の図面のクラスの名前を、ID の順（作成した順）に返す（参照している図面のクラスは含めない）",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 inline constexpr ToolSpec kLayerObjectsSpec{
     "layer_objects",
     "前面の図面のレイヤの直下の図形を、背面→前面の順に返す（種別・名前・クラス・外形（mm））。"
-    "type で種別を絞り、offset と limit で頁を送る",
+    "type で種別を限定し、offset と limit でページを指定する",
     R"({"type":"object","properties":{)"
     R"("layer":{"type":"string","description":"レイヤの名前（layers の name）"},)"
     R"("limit":{"type":"integer","minimum":1,"maximum":1000,"default":50},)"
     R"("offset":{"type":"integer","minimum":0,"maximum":2147483647,"default":0},)"
     R"("type":{"type":"integer","minimum":0,"maximum":2147483647,)"
-    R"("description":"GetObjectTypeN の種別の番号。省くとすべての種別"}},)"
+    R"("description":"GetObjectTypeN の種別の番号。省略すると全ての種別"}},)"
     R"("required":["layer"],"additionalProperties":false})",
     ToolKind::Read};
 
@@ -49,7 +49,7 @@ inline constexpr ToolSpec kObjectCountsSpec{
     "object_counts",
     "前面の図面（layer を渡せばそのレイヤ）の直下の図形の数を、種別ごとに番号の昇順で返す",
     R"({"type":"object","properties":{)"
-    R"("layer":{"type":"string","description":"レイヤの名前（layers の name）。省くと図面全体"}},)"
+    R"("layer":{"type":"string","description":"レイヤの名前（layers の name）。省略すると図面全体"}},)"
     R"("additionalProperties":false})",
     ToolKind::Read};
 

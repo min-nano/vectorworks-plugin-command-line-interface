@@ -24,11 +24,11 @@ const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 // コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
-// helperOrphanEnv が設定されていれば、起動される側は、その値の時間だけ待機する子のプロセスを、自身の標準エラーを
+// helperOrphanEnv が設定されていれば、起動される側は、その値の時間の間待機する子のプロセスを、自身の標準エラーを
 // 受け継がせて起動し、直ちに終了する（終了した後も、標準エラーを保持するプロセスが残る open の代替）。
 const helperOrphanEnv = edition.EnvPrefix + "LAUNCH_TEST_ORPHAN"
 
-// helperSleepEnv が設定されていれば、起動される側はその時間だけ待機してから終了する。
+// helperSleepEnv が設定されていれば、起動される側はその時間の間待機してから終了する。
 const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
 
 func TestMain(m *testing.M) {

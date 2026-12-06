@@ -30,7 +30,7 @@ func TestCallContextWithdrawsWhenInterrupted(t *testing.T) {
 	assertNoFiles(t, dir, WaitSuffix)
 }
 
-// 中断された時点で要求が受け取られていれば、期限の場合と同じく応答を 1 度だけ確認する。届いていれば
+// 中断された時点で要求が受け取られていれば、期限の場合と同じく応答を 1 度のみ確認する。届いていれば
 // その応答を返し、届いていなければ待機せずに ErrNoResponse（実行されたかもしれない）とする。
 func TestCallContextChecksATakenRequestOnce(t *testing.T) {
 	for _, answered := range []bool{true, false} {
