@@ -551,17 +551,22 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
   できなければ実行せずに `internal`（`reason` なし）で失敗します。検証の順序は[共通の規則](#共通の規則)の通りです
   （引数の形式 → `no_document` → `document` が実在しない・`document_ambiguous`）。
 - **実行した変更は、取り消し 1 回で全て戻ります**（要求 1 件で undo 1 つ。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。前面に
-  した図面に undo の記録を開き（`SetUndoMethod(kUndoSwapObjects)` と `NameUndoEvent`。名前は `vw2026: run_script`）、実行した後に
-  記録が開いていれば `EndUndoEvent` で閉じてから前面を戻します。途中で例外になったスクリプトも、それまでに作成したものが
-  1 回で戻ります（[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)）。スクリプトが取り消しを実行すると記録は既に閉じているため、開いている場合のみ
+  した図面に undo の記録を開き（`SetUndoMethod(kUndoSwapObjects)` と `NameUndoEvent`。名前は `vw2026: run_script` で、ステータスバーに
+  「取り消し: vw2026: run_script」と表示される）、実行した後に記録が開いていれば `EndUndoEvent` で閉じてから前面を戻します。途中で
+  例外になったスクリプトも、それまでに作成したものが 1 回で戻ります（[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)）。スクリプトが取り消しを実行すると記録は既に閉じているため、開いている場合のみ
   閉じます（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
   「取り消しを実行すると、開きかけのイベントごと終わる」）。
-  - **確認済みなのは、図形・レイヤを作成するスクリプトのみです。** 何も作成しないスクリプト（空の記録を閉じる）と、既存の図形を
-    変更するスクリプトの取り消しは調査中です（[SDK リファレンス #359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)。
-    結果によって、空の記録を `EndAndRemoveUndoEvent` で破棄する手順に改める）。
+  - **図面を変更しないスクリプト（`print` のみなど）は、取り消しの段を積みません。** 何も記録されなかった記録は Vectorworks が
+    段として残さないためで、その後の取り消しは、利用者の直前の操作を戻します（メニューの何も変更しない操作と同じ。Windows の実機で
+    確認。利用者の判断で、この振る舞いとする）。空の段を残す手段は設けません（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
+    「空のイベントを残すと…図面が壊れる」）。呼び出し元は、変更しなかった `run_script` の後に取り消しを押すよう利用者に案内しません。
+  - 既存の図形を変更するスクリプト（`vs.HMove`・`vs.SetName` など）の取り消しは調査中です
+    （[SDK リファレンス #359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)）。
 - **出力。** `stdout`・`stderr` は、スクリプトが `sys.stdout`・`sys.stderr` に書き込んだ内容（`print` など）です。それぞれ
   1 MiB（UTF-8 の文字の境界）で切り詰め、切り詰めたら `stdout_truncated`・`stderr_truncated` を `true` で追加します
   （`error_output`・`traceback` も同じ）。`sys.stdin` は空で、`input()` は待機せずに `EOFError` になります。
+  `vs.*` が失敗した場合に Vectorworks が `stderr` へ書き込む枠には、包みの枠（`File "<string>"`・`_vw_run`）も含まれます。利用者の
+  ソースの枠は `<script>` で区別します（包みの枠を除外するかは [#179](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/179)）。
 
 ### 実行の方法
 

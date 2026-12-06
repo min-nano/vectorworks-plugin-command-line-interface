@@ -25,9 +25,9 @@ inline constexpr ToolSpec kRunScriptSpec{
     "名指した図面を前面にして、source の Python を実行する（vs.* が作用するのはその図面）。"
     "print した内容を stdout・stderr で返す。構文エラー・捕捉されない例外・0 以外の sys.exit は "
     "internal（reason は script_error）で失敗し、detail に種類・行番号・理由を載せる。"
-    "vs.* の失敗は例外にならないため、実行の間に Vectorworks の Error Output "
-    "が更新されたら、その内容を "
-    "error_output で返す。実行した変更は取り消し 1 回で全て戻る",
+    "vs.* の失敗は例外にならないため、実行の間に Vectorworks の Error Output が更新されたら、"
+    "その内容を error_output で返す。実行した変更は取り消し 1 回で全て戻る"
+    "（図面を変更しなければ取り消しの段を積まない）",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
     R"("source":{"type":"string","description":"Python のソース（UTF-8）"}},)"
@@ -38,7 +38,8 @@ inline constexpr ToolSpec kRunScriptSpec{
 inline constexpr std::string_view kScriptError = "script_error";
 inline constexpr std::string_view kScriptNotRun = "script_not_run";
 
-// kRunScriptUndoName は run_script が開く undo の記録の名前（取り消しのメニューに表示される）。
+// kRunScriptUndoName は run_script が開く undo の記録の名前（ステータスバーの「取り消し: <名前>」に
+// 表示される）。
 inline constexpr std::string_view kRunScriptUndoName = "vw2026: run_script";
 
 // kResultMarker は包みが結果の JSON の行の先頭に付ける印。
