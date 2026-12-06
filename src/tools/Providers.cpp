@@ -254,7 +254,16 @@ public:
 		for (std::size_t i = 0; i < args.size(); ++i) {
 			write(raw->args[i], args[i]);
 		}
-		if (!gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0)) {
+		// 呼び出しの前に開いていなかった undo の記録が、呼び出しの後に開いていれば閉じる（提供者が閉じ忘れると、
+		// 利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが混在する。自身で開いていなくても
+		// EndUndoEvent で閉じられる。Findings「Undo」。docs/plugin/interop.md「決定事項」の undo）。
+		// 前面の図面の状態であるため、提供者が前面を切り替えた場合は対象外（提供者の義務）。
+		const bool undoWasOpen = gSDK->IsCurrentlyBuildingAnUndoEvent();
+		const bool called = gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0);
+		if (!undoWasOpen && gSDK->IsCurrentlyBuildingAnUndoEvent()) {
+			gSDK->EndUndoEvent();
+		}
+		if (!called) {
 			return core::CallOutcome::Absent;
 		}
 		// 全ての欄の型を確かめてから値を書き戻す（記述と異なる場合は、いずれの値も書き戻さない）。
