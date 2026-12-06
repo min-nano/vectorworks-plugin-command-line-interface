@@ -7,6 +7,8 @@
 #include <exception>
 #include <optional>
 #include <random>
+#include <string>
+#include <vector>
 
 namespace VwCli::core {
 
@@ -31,17 +33,17 @@ Json failure(std::string_view code, std::string message, Json detail = Json()) {
 // staleSession は、付与されたセッション ID が現在の占有のものでない場合の応答。
 Json staleSession() {
 	return failure(protocol::kCodeNoSession,
-	               "載せた印はいまの占有のものではありません（占有は終わったか、"
-	               "Vectorworks を起動し直しました）");
+	               "要求のセッション ID は現在の占有のものではありません（占有が終了したか、"
+	               "Vectorworks が再起動されました）");
 }
 
 // occupied は、他の呼び出し元が占有している場合の応答。
-Json occupied() { return failure(protocol::kCodeOccupied, "ほかの呼ぶ側が占有しています"); }
+Json occupied() { return failure(protocol::kCodeOccupied, "他の呼び出し元が占有しています"); }
 
 // toolDefect は、ツールの定義か返した値が通信規則に適合しない場合の文言
 // （ツールの不具合。internal で応答する）。
 std::string toolDefect(std::string_view name, std::string_view what) {
-	return "道具 " + std::string(name) + " の " + std::string(what);
+	return "ツール " + std::string(name) + " の " + std::string(what);
 }
 
 struct Request {
@@ -62,7 +64,7 @@ std::optional<Request> readRequest(const std::string &text, std::string &reason)
 	std::string error;
 	std::optional<Json> json = Json::parse(text, protocol::kMaxNestingDepth, &error);
 	if (!json) {
-		reason = "要求を JSON として読めません（" + error + "）";
+		reason = "要求を JSON として解釈できません（" + error + "）";
 		return std::nullopt;
 	}
 	if (!json->isObject()) {
@@ -118,7 +120,7 @@ std::optional<Json> toolsList(std::span<const Tool> tools, std::string &reason) 
 	for (const Tool &tool : tools) {
 		std::optional<Json> schema = Json::parse(tool.inputSchema, protocol::kMaxNestingDepth);
 		if (!schema) {
-			reason = toolDefect(tool.name, "inputSchema が JSON として読めません");
+			reason = toolDefect(tool.name, "inputSchema を JSON として解釈できません");
 			return std::nullopt;
 		}
 		list.push(Json::object({{"name", Json::string(std::string(tool.name))},
@@ -137,7 +139,7 @@ std::optional<Json> refuseOutsideSession(const std::string &current, const Reque
 		if (!request.session.empty()) {
 			return staleSession();
 		}
-		return failure(protocol::kCodeNoSession, request.tool + " は占有の中でだけ呼べます");
+		return failure(protocol::kCodeNoSession, request.tool + " は占有の中でのみ呼び出せます");
 	}
 	if (request.session != current) {
 		return occupied();
@@ -160,9 +162,9 @@ ToolReply runTool(const Tool &tool, const Json &args, const ToolContext &context
 		result = tool.run(args, context, status);
 	} catch (const std::exception &exception) {
 		return {failure(protocol::kCodeInternal,
-		                std::string("道具の中で例外が起きました: ") + exception.what())};
+		                std::string("ツールの中で例外が発生しました: ") + exception.what())};
 	} catch (...) {
-		return {failure(protocol::kCodeInternal, "道具の中で例外が起きました")};
+		return {failure(protocol::kCodeInternal, "ツールの中で例外が発生しました")};
 	}
 	// 終了の依頼は、ツールが成功した場合のみ発行する（失敗した quit は終了を依頼しない）。
 	// 種類では決定しない。
@@ -206,9 +208,10 @@ std::string_view kindName(ToolKind kind) {
 
 Server::Server(std::string spoolDir)
     : bridge_(std::move(spoolDir)),
-      internalFailure_(failure(protocol::kCodeInternal, "要求の処理の中で例外が起きました").dump()),
+      internalFailure_(
+          failure(protocol::kCodeInternal, "要求の処理の中で例外が発生しました").dump()),
       nestedRefusal_(
-          failure(protocol::kCodeBusy, "ほかの要求を処理している最中なので実行しませんでした")
+          failure(protocol::kCodeBusy, "他の要求を処理している最中なので実行しませんでした")
               .dump()) {}
 
 ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Activity activity,
@@ -217,6 +220,14 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 	if (serving_) {
 		refuseAll();
 		return result;
+	}
+	// 保持しているロックのファイルが削除されたら（rm でスプールを削除されたなど）、
+	// 呼び出し元からは停止中に見える。手放して、スプールを作成し直して取得する
+	// （Vectorworks を再起動しなくても受付処理に戻るように）。移動されたのみならば
+	// 保持し続ける（install・uninstall は、移動したロックで実行中の Vectorworks を
+	// 検出する。Finder でゴミ箱へ入れることも移動である）。
+	if (bridge_.locked() && bridge_.lockRemoved()) {
+		bridge_.unlock();
 	}
 	if (!bridge_.locked()) {
 		if (!bridge_.prepare(result.message)) {
@@ -313,13 +324,13 @@ std::optional<std::string> Server::held(const std::string &id, bool &taken) {
 		return std::nullopt;
 	case files::WaitState::Missing:
 		bridge_.reply(id, failure(protocol::kCodeNoWait,
-		                          "待つ印（" + id + ".wait）が無いので実行しませんでした")
+		                          "待機標識（" + id + ".wait）が存在しないので実行しませんでした")
 		                      .dump());
 		return std::nullopt;
 	case files::WaitState::Unknown:
 		// 待機しているか否かが不明であるため、存在しない場合と同じく実行しない側に倒す。
 		bridge_.reply(id, failure(protocol::kCodeNoWait,
-		                          "待つ印（" + id + ".wait）を確かめられないので実行しませんでした")
+		                          "待機標識（" + id + ".wait）を確認できないので実行しませんでした")
 		                      .dump());
 		return std::nullopt;
 	case files::WaitState::Held:
@@ -331,18 +342,31 @@ std::optional<std::string> Server::held(const std::string &id, bool &taken) {
 void Server::refuseAll() {
 	// 入れ子の回は、ツールの SDK 呼び出しが処理するイベントの中で実行される。例外を外へ送出すると
 	// SDK と Vectorworks のフレームを越えて巻き戻るため、ここで捕捉する。
+	std::vector<std::string> ids;
 	try {
-		for (const std::string &id : bridge_.poll()) {
-			bool taken = false;
+		fault("refuse");
+		ids = bridge_.poll();
+	} catch (...) {
+		// 列挙できなければ、要求は配置したままであり、外の回か次の周期処理が扱う。
+		return;
+	}
+	for (const std::string &id : ids) {
+		// 要求ごとに例外を捕捉する（1 件の例外で、残りの要求を拒否せずに外の回へ
+		// 残さないように）。取り出した後に例外が送出されても、実行はしていないため、
+		// 同じく busy で応答する（応答しなければ、呼び出し元は「実行されたかも
+		// しれない」で終了する）。取り出す前ならば、要求は残っているため、外の回か
+		// 次の周期処理が扱う。応答を書き込めなければ（replyQuietly）、その要求には
+		// 応答しない。
+		bool taken = false;
+		try {
 			if (held(id, taken)) {
-				bridge_.reply(id, nestedRefusal_);
+				replyQuietly(id, nestedRefusal_);
+			}
+		} catch (...) {
+			if (taken) {
+				replyQuietly(id, nestedRefusal_);
 			}
 		}
-	} catch (...) {
-		// 取り出す前の要求は、外の回か次の周期処理が扱う。取り出した後に例外が送出されたら（応答を
-		// 書き込むパスを構築できないなど）その要求には応答せず、呼び出し元は待機の上限に達して
-		// 終了する（実行はしていない）。
-		return;
 	}
 }
 
@@ -400,14 +424,14 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 	// 一覧に無いツールは、終了の依頼の処理中も unknown_tool で応答する（SDK を呼び出さない。綴りの
 	// 誤りを、呼び出し直せば通過するかのような busy で返さない）。
 	if (!tool) {
-		return respond(failure(protocol::kCodeUnknownTool, "知らない道具です: " + name));
+		return respond(failure(protocol::kCodeUnknownTool, "未知のツールです: " + name));
 	}
 	// 終了の依頼の処理中は、一覧のツールを全て拒否する（種類 Read と ping も）。終了の呼び出しの
 	// 途中で、ツールに SDK を呼び出させないため。SDK を呼び出さない 3 つのツール（上の @tools・
 	// @session_start・@session_end）は応答する。占有との照合が先。
 	if (activity == Activity::Quitting) {
 		return respond(failure(protocol::kCodeBusy,
-		                       "Vectorworks に終了を頼んでいる最中なので実行しませんでした"));
+		                       "Vectorworks に終了を依頼している最中なので実行しませんでした"));
 	}
 
 	ToolReply reply = runTool(*tool, request->args, ToolContext{inSession(), startup});

@@ -1,12 +1,12 @@
 {
-	"description": "終了の依頼の最中は、表の道具を全て busy で断る（種類 read と ping も）。@tools・@session_start・@session_end は応え、表に無い道具は unknown_tool。種類 write と app は占有に照らすのが先",
+	"description": "終了の依頼の最中は、一覧のツールを全て busy で拒否する（種類 read と ping も）。@tools・@session_start・@session_end は応答し、一覧に無いツールは unknown_tool。種類 write と app は占有との照合が先",
 	"steps": [
 		{
-			"description": "ロックを取る（空のスプールなので何も消さない）",
+			"description": "ロックを取得する（空のスプールなので何も削除しない）",
 			"expect": {"files": ["bridge.lock"]}
 		},
 		{
-			"description": "印を発行する",
+			"description": "セッション ID を発行する",
 			"requests": {"start": "session-start.json"},
 			"expect": {
 				"responses": {"start": {"ok": true, "result": {"session": "$session"}}},
@@ -55,7 +55,7 @@
 			}
 		},
 		{
-			"description": "占有の終わりと始めは、終了の依頼の最中も応える",
+			"description": "占有の終了と開始は、終了の依頼の最中も応答する",
 			"activity": "quitting",
 			"requests": {"a-end": "session-end-in-session.json", "b-start": "session-start.json"},
 			"expect": {

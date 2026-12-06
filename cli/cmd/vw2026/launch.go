@@ -24,9 +24,27 @@ It prints one of
 	{"running":true,"spool":"...","launched":false}
 
 The default application is "${product}" on macOS, started with
-"open -a", and %ProgramFiles%\${product}\Vectorworks${year}.exe on
-Windows. Launch does not search other places; name them with --app. A value
-that does not end in .app is started as an executable.
+"open -a". On Windows it is the first of these that exists:
+
+	%ProgramFiles%\VW${year}\Vectorworks${year}.exe
+	%ProgramFiles%\${product}\Vectorworks${year}.exe
+
+(the first is where the Japanese installer puts it by default). Launch tries
+only these two paths; name any other place with --app. A value that does not
+end in .app is started as an executable.
+
+On Windows, launch asks WMI to start the executable (Win32_Process.Create,
+called through Windows PowerShell), so Vectorworks is not a child of the
+process that ran launch and stays out of its job objects. It gets the
+environment variables of launch, and the folder of the executable as its
+working folder. Launch does not wait for Vectorworks. If WMI cannot start it
+(for example, the executable is missing, a security policy blocks process
+creation through WMI, or Windows PowerShell is blocked or restricted to a
+constrained language mode), launch writes the reason to the standard error
+and exits with 1; it does not try another way to start it. If WMI does not
+answer within a minute, launch exits with 1, and Vectorworks may still start.
+Starting through WMI takes a few seconds, so two launch commands run at the
+same time can both start Vectorworks; run one at a time.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).

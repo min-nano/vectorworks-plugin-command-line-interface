@@ -26,6 +26,8 @@ core::Json documents(const core::Json &args, const core::ToolContext &context,
 core::Json save(const core::Json &args, const core::ToolContext &context, core::ToolStatus &status);
 core::Json close(const core::Json &args, const core::ToolContext &context,
                  core::ToolStatus &status);
+core::Json exportPdf(const core::Json &args, const core::ToolContext &context,
+                     core::ToolStatus &status);
 
 // 任意の Python の実行（Documents.cpp。SDK の側は Script.cpp）。
 core::Json runScript(const core::Json &args, const core::ToolContext &context,

@@ -11,7 +11,7 @@
 | `src/core/Json.{h,cpp}` | 依らない | 小規模な JSON の実装。読み取りの挙動は Go の `encoding/json` に合わせる（[通信規則「要求」](../protocol.md#要求idreqjson)）。実数の書き出しの規則は[ツール「共通の規則」](tools.md#共通の規則) |
 | `src/core/Files.{h,cpp}`・`FilesPosix.cpp`・`FilesWindows.cpp` | 依らない | スプールに使用する OS の呼び出し（ロック・待機標識・読み書き・自身のモジュールの場所）。開き方の規則は[通信規則「ファイル」](../protocol.md#ファイル)と[「プラグイン側の義務」](../protocol.md#プラグイン側の義務) |
 | `src/core/WindowsPath.{h,cpp}` | 依らない | Windows のパスに `\\?\` を付加する変換と、UTF-8 と UTF-16 の変換。WIN32 の場合のみビルドし、スプールと `save` の保存先の検証が共に使用する |
-| `src/core/SaveTarget.{h,cpp}`・`SaveTargetPosix.cpp`・`SaveTargetWindows.cpp` | 依らない | `save` の保存先の検証（[保存先の検証](save-target.md)） |
+| `src/core/SaveTarget.{h,cpp}`・`SaveTargetPosix.cpp`・`SaveTargetWindows.cpp` | 依らない | `save` の保存先と `export_pdf` の書き出す先の検証（[保存先の検証](save-target.md)） |
 | `src/core/PathCompare.h`・`PathCompareMac.cpp`・`PathCompareWindows.cpp` | 依らない | `save` の `to` と開いている図面のパスを比較する OS の呼び出し。APPLE と WIN32 の場合のみビルドする（[保存先の検証「パスの一致の判定」](save-target.md#パスの一致の判定)） |
 | `src/core/Bridge.{h,cpp}` | 依らない | スプール 1 つの操作と、モジュールのパスからスプールの場所を算出する処理（[スプールの準備](#スプールの準備)） |
 | `src/core/Serve.{h,cpp}` | 依らない | 1 回の受付処理の手順と占有のセッション ID（[1 回の受付処理](#1-回の受付処理coreserverserve)） |
@@ -38,10 +38,14 @@
 - 場所は `<Plug-Ins>/cli/spool`（[通信規則「スプールの場所」](../protocol.md#スプールの場所)）。
   自身のモジュールの場所から算出し、環境変数は読み取らず、**探索しません**。算出できなければ、次の
   周期処理で再試行します。
-- `prepare`: 存在しなければ作成します。失敗した場合は次の回に再試行します（理由は受付処理の結果に含める）。
+- `prepare`: 存在しなければ作成します。親（`<Plug-Ins>/cli`）は作成しません
+  （[通信規則「スプールの場所」](../protocol.md#スプールの場所)）。失敗した場合は次の回に再試行します
+  （理由は受付処理の結果に含める）。
 - `lock`: `bridge.lock` を取得し、取得できたら終了まで解放しません（取得の方法と、拒否された `bridge.lock` を
-  1 度だけ再作成することは[通信規則「ロック」](../protocol.md#ロックbridgelock)）。
-- `sweep`: **ロックを取得した直後に 1 度だけ**、待機標識を取得できる・存在しない id のファイルを削除します
+  1 度だけ再作成することは[通信規則「ロック」](../protocol.md#ロックbridgelock)）。但し、`lockRemoved` が真を
+  返す（保持しているファイルが削除された）場合は `unlock` で手放します（`files::Lock::removed`）。
+- `sweep`: **ロックを取得した直後に 1 度だけ**（削除されたロックを取得し直した場合は、その直後にも）、
+  待機標識を取得できる・存在しない id のファイルを削除します
   （[通信規則「ロック」](../protocol.md#ロックbridgelock)）。待機標識を確認できない id のファイル
   （`files::WaitState::Unknown`）は残置します。
 
@@ -52,8 +56,10 @@
 受け取ります。いずれもタイマーが `core::Lifecycle` から渡します（`core::tick`）。
 
 0. **`serve` の途中で再び呼び出された場合（受付処理の入れ子）**、外側の回の状態に触れず、取り出せる要求を
-   全て `busy` で拒否して戻ります。解析もツールの実行も行いません（[通信規則「Vectorworks が処理中」](../protocol.md#vectorworks-が処理中)）。
-1. ロックを取得していなければ準備（`prepare` → `lock` → `sweep`）を行います。**ロックを取得できなければ
+   全て `busy` で拒否して戻ります。解析もツールの実行も行いません。例外は要求ごとに捕捉し、取り出した後の
+   例外にも `busy` で応答します（応答を書き込めなければ応答しない。[通信規則「Vectorworks が処理中」](../protocol.md#vectorworks-が処理中)）。
+1. ロックを保持していても、そのファイルが削除されていれば手放します（[通信規則「ロック」](../protocol.md#ロックbridgelock)）。
+   ロックを取得していなければ準備（`prepare` → `lock` → `sweep`）を行います。**ロックを取得できなければ
    何もせずに戻ります**（結果は `waiting`）。
 2. 回の始めに列挙した要求を名前の昇順で取り出し、読み取れたら削除し、削除できたものについて待機標識を試行します
    （[通信規則「待機標識」](../protocol.md#待機標識idwait)・[「プラグイン側の義務」](../protocol.md#プラグイン側の義務)）。
@@ -117,4 +123,5 @@ Windows では Vectorworks 2026 を 2 つ起動でき、どちらのプラグイ
   undo 1 つ）。終了せずに戻ると記録が数十秒開いたままになり、その間の書き込みがそこへ含まれるためです
   （[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 7「落とし穴」）。自身で終了する限り、
   他の記録と混在しないので、受付処理は undo の記録が開いているか否かを確認しません
-  （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。
+  （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。種類 `app` の `export_pdf` は例外で、自身の記録を
+  開いて破棄するため、ツールの中で確認し、開いていれば拒否します（[ツール「export_pdf」](tools.md#export_pdf)）。

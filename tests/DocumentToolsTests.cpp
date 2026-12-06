@@ -594,16 +594,17 @@ Json serveOnce(Server &server, Caller &caller, std::span<const Tool> tools, cons
 
 }
 
-// ツールの一覧と同じ種類で登録した save・close は、セッション ID なしなら no_session、
+// ツールの一覧と同じ種類で登録した save・close・export_pdf は、セッション ID なしなら no_session、
 // 他のセッション ID なら occupied で、実行されずに拒否される。
-TEST(ServeRefusesSaveAndCloseOutsideTheSession) {
+TEST(ServeRefusesWriteToolsOutsideTheSession) {
 	const Tool tools[] = {VwCli::core::toolOf(VwCli::core::kSaveSpec, &counts),
-	                      VwCli::core::toolOf(VwCli::core::kCloseSpec, &counts)};
+	                      VwCli::core::toolOf(VwCli::core::kCloseSpec, &counts),
+	                      VwCli::core::toolOf(VwCli::core::kExportPdfSpec, &counts)};
 	TempDir dir;
 	Caller caller(dir);
 	Server server(dir.utf8Path());
 	gRuns = 0;
-	for (const char *tool : {"save", "close"}) {
+	for (const char *tool : {"save", "close", "export_pdf"}) {
 		Json refused = serveOnce(server, caller, tools, std::string("a") + tool,
 		                         std::string(R"({"tool":")") + tool + "\"}");
 		CHECK_EQ(*refused.find("code"), Json::string("no_session"));
@@ -611,7 +612,7 @@ TEST(ServeRefusesSaveAndCloseOutsideTheSession) {
 	Json started = serveOnce(server, caller, tools, "b", R"({"tool":"@session_start"})");
 	REQUIRE(started.find("result"));
 	std::string session = started.find("result")->find("session")->asString();
-	for (const char *tool : {"save", "close"}) {
+	for (const char *tool : {"save", "close", "export_pdf"}) {
 		Json other = serveOnce(server, caller, tools, std::string("c") + tool,
 		                       std::string(R"({"tool":")") + tool + R"(","session":"other"})");
 		CHECK_EQ(*other.find("code"), Json::string("occupied"));
@@ -706,4 +707,499 @@ TEST(SaveKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
 	}
 	CHECK_EQ(message, std::string("cannot read the list"));
 	CHECK(docs.calls == calls({"list", "switch 22", "list", "list"}));
+}
+
+namespace {
+
+using VwCli::core::SheetPdf;
+
+// FakePdf は IExportPDF の代わり。呼び出しを図面の呼び出しと同じ列（docs.calls）に記録し、
+// 書き終えたら差し替えのファイルシステムにファイルを配置する。
+class FakePdf : public SheetPdf {
+public:
+	FakePdf(std::vector<std::string> &log, Fs &fs) : log_(log), fs_(fs) {}
+
+	std::vector<Layer> present = {{"1F", false}, {"S-1", true}, {"S-2", true}, {"S-3", true}};
+	// 前面の図面に undo イベントが開いている（他の処理が開いたイベント）。
+	bool undoOpen = false;
+	// undoEventOpen を呼び出した回数（呼び出しの列には記録しない）。
+	int undoAsked = 0;
+	std::uint32_t openError = 0;
+	std::uint32_t closeError = 0;
+	// この名前の頁で失敗する（1 を返す。存在しない名前を渡した場合の ExportPDFPages と同じ）。
+	std::string failsAt;
+	// この名前の頁で例外を送出する。
+	std::string throwsAt;
+	// 閉じる際に例外を送出する（閉じた記録の後）。
+	bool closeThrows = false;
+	// 書き終えてもファイルを配置しない（出力先のフォルダが存在しない場合を再現する）。
+	bool writes = true;
+	// 書き終えた後の to の問い合わせを失敗させる。
+	std::optional<Probe> probeAfterClose;
+
+	bool undoEventOpen() override {
+		++undoAsked;
+		return undoOpen;
+	}
+	std::vector<Layer> layers() override {
+		log_.emplace_back("layers");
+		return present;
+	}
+	std::uint32_t open(const std::string &path) override {
+		log_.push_back("open " + path);
+		path_ = path;
+		return openError;
+	}
+	std::uint32_t page(const std::string &sheet) override {
+		log_.push_back("page " + sheet);
+		if (sheet == throwsAt) {
+			throw std::runtime_error("page");
+		}
+		return sheet == failsAt ? 1 : 0;
+	}
+	std::uint32_t close() override {
+		log_.emplace_back("close pdf");
+		if (writes) {
+			fs_.files.push_back(path_);
+		}
+		if (probeAfterClose) {
+			fs_.toFails = probeAfterClose;
+		}
+		if (closeThrows) {
+			throw std::runtime_error("close");
+		}
+		return closeError;
+	}
+
+private:
+	std::vector<std::string> &log_;
+	Fs &fs_;
+	std::string path_;
+};
+
+Json exportArgs(std::string_view document, std::initializer_list<const char *> sheets,
+                std::string_view to) {
+	Json list = Json::array();
+	for (const char *sheet : sheets) {
+		list.push(Json::string(sheet));
+	}
+	return Json::object({{"document", Json::string(std::string(document))},
+	                     {"sheets", std::move(list)},
+	                     {"to", Json::string(std::string(to))}});
+}
+
+}
+
+static_assert(VwCli::core::kExportPdfSpec.kind == ToolKind::App);
+
+TEST(ExportPdfSpec) {
+	CHECK_EQ(std::string(VwCli::core::kExportPdfSpec.name), std::string("export_pdf"));
+	CHECK(must(VwCli::core::kExportPdfSpec.inputSchema).isObject());
+}
+
+// 前面でない図面は前面にしてからシートレイヤの名前を検証し、sheets の順に書き出し、書き終えた
+// ファイルを確認してから前面を戻す。
+TEST(ExportPdfWritesTheSheetsInOrderAndRestoresTheFront) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	Json result =
+	    VwCli::core::exportPdf(exportArgs(kUntitled, {"S-3", "S-1"}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, Json::object({{"document", Json::string(std::string(kUntitled))},
+	                               {"path", Json::string("/Users/me/tmp/a.pdf")},
+	                               {"pages", Json::integer(2)}}));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "page S-3", "page S-1", "close pdf", "list", "switch 11"}));
+	CHECK(docs.open[0].active);
+	std::vector<std::string> asked = {"to /Users/me/tmp/a.pdf", "parent /Users/me/tmp",
+	                                  "to /Users/me/tmp/a.pdf"};
+	CHECK(fs.asked == asked);
+	CHECK_EQ(pdf.undoAsked, 1);
+}
+
+// 前面の図面ならば切り替えない。同じシートを 2 度渡せば 2 頁になる（重複を拒否しない）。
+TEST(ExportPdfExportsTheFrontDocumentWithoutSwitching) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	Json result = VwCli::core::exportPdf(
+	    exportArgs("/Users/me/plan.vwx", {"S-2", "S-2"}, "/Users/me/tmp/a.PDF"), docs, pdf,
+	    fs.environment(), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(*result.find("pages"), Json::integer(2));
+	CHECK(docs.calls == calls({"list", "layers", "open /Users/me/tmp/a.PDF", "page S-2", "page S-2",
+	                           "close pdf", "list"}));
+}
+
+// 前面にできなければ（SwitchToOpenFile が偽を返す・真を返しても前面が変化しない）、シートレイヤの
+// 名前も書き出す先も検証せず、PDF を開かずに internal（reason なし）で失敗し、前面を戻す。
+TEST(ExportPdfFailsWhenItCannotSwitch) {
+	for (bool ignored : {false, true}) {
+		FakeDocuments docs = sample();
+		docs.switchFails = !ignored;
+		docs.switchIgnored = ignored;
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		Json result = VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"),
+		                                     docs, pdf, fs.environment(), status);
+		CHECK(result.isNull());
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK(status.detail.isNull());
+		CHECK(docs.calls == calls({"list", "switch 22", "list", "switch 11"}));
+		CHECK(fs.asked.empty());
+	}
+}
+
+TEST(ExportPdfRejectsBadArguments) {
+	for (
+	    const char *args : {
+	        R"({})",
+	        R"({"document":"/Users/me/plan.vwx","to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1"]})",
+	        R"({"sheets":["S-1"],"to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":[],"to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":"S-1","to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":[1],"to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1",null],"to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":null,"to":"/Users/me/tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1"],"to":"/Users/me/tmp/a.vwx"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1"],"to":"tmp/a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1"],"to":"/Users/me/../a.pdf"})",
+	        R"({"document":"/Users/me/plan.vwx","sheets":["S-1"],"to":"/Users/me/tmp/a.pdf","x":1})",
+	    }) {
+		FakeDocuments docs = sample();
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		Json result = VwCli::core::exportPdf(must(args), docs, pdf, fs.environment(), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(result.isNull());
+		CHECK(docs.calls.empty());
+		CHECK(fs.asked.empty());
+	}
+	// Windows の規則を渡せば、/ を含む to を拒否する。
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "C:/x/a.pdf"), docs, pdf,
+	                       fs.environment(&save_target::checkWindowsTo), status);
+	CHECK(status.code == ErrorCode::InvalidArgs);
+	CHECK(docs.calls.empty());
+}
+
+TEST(ExportPdfFailsWithoutDocuments) {
+	FakeDocuments docs;
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs("/Users/me/plan.vwx", {"S-1"}, "/Users/me/tmp/a.pdf"), docs,
+	                       pdf, fs.environment(), status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"no_document"})"));
+	CHECK(docs.calls == calls({"list"}));
+	CHECK(fs.asked.empty());
+}
+
+TEST(ExportPdfRejectsADocumentThatIsNotOpenOrAmbiguous) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs("/Users/me/Plan.vwx", {"S-1"}, "/Users/me/tmp/a.pdf"), docs,
+	                       pdf, fs.environment(), status);
+	CHECK(status.code == ErrorCode::InvalidArgs);
+	CHECK(docs.calls == calls({"list"}));
+
+	FakeDocuments twins;
+	twins.open = {{"/Applications/Vectorworks 2026/plan v2026.vwx", true, false, 1},
+	              {"/Applications/Vectorworks 2026/plan v2026.vwx", false, true, 2}};
+	FakePdf twinPdf(twins.calls, fs);
+	ToolStatus ambiguous;
+	VwCli::core::exportPdf(
+	    exportArgs("/Applications/Vectorworks 2026/plan v2026.vwx", {"S-1"}, "/Users/me/tmp/a.pdf"),
+	    twins, twinPdf, fs.environment(), ambiguous);
+	CHECK_EQ(ambiguous.detail, must(R"({"reason":"document_ambiguous"})"));
+	CHECK(ambiguous.message.find("どれも書き出しませんでした") != std::string::npos);
+	CHECK(twins.calls == calls({"list"}));
+	CHECK(fs.asked.empty());
+}
+
+// 存在しない名前（デザインレイヤの名前・空の名前・大文字と小文字のみが異なる名前を含む）は、書き出す
+// 先を検証する前・PDF を開く前に invalid_args で拒否し、前面を戻す。
+TEST(ExportPdfRejectsNamesThatAreNotSheets) {
+	for (const char *sheet : {"S-4", "1F", "", "s-1"}) {
+		FakeDocuments docs = sample();
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", sheet}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(status.message.find("シートレイヤ " + std::string(sheet) + " がありません") !=
+		      std::string::npos);
+		CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "list", "switch 11"}));
+		CHECK(fs.asked.empty());
+	}
+}
+
+// 同じ名前のレイヤが 2 枚以上あれば（デザインレイヤとシートレイヤの組み合わせを含む）、いずれも
+// 書き出さずに internal（layer_ambiguous）で拒否し、前面を戻す。
+TEST(ExportPdfRefusesAmbiguousNames) {
+	for (bool sheet : {true, false}) {
+		FakeDocuments docs = sample();
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		pdf.present.push_back({"S-2", sheet});
+		ToolStatus status;
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(reasonOf(status), std::string("layer_ambiguous"));
+		CHECK(status.message.find("名前が S-2 のレイヤが 2 枚ある") != std::string::npos);
+		CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "list", "switch 11"}));
+		CHECK(fs.asked.empty());
+	}
+}
+
+// 書き出す先の状態は save と同じ順序で、undo イベントの確認より先に検証し、PDF を開く前に拒否する
+// （to_is_open は返さない）。
+TEST(ExportPdfRefusesTargetsBeforeOpening) {
+	struct Case {
+		std::vector<std::string> files;
+		std::vector<std::string> folders;
+		const char *to;
+		const char *reason;
+	};
+	for (const Case &c : {
+	         Case{{"/Users/me/tmp/a.pdf"}, {"/Users/me/tmp"}, "/Users/me/tmp/a.pdf", "file_exists"},
+	         Case{{},
+			      {"/Users/me/tmp/a.pdf", "/Users/me/tmp"},
+			      "/Users/me/tmp/a.pdf",
+			      "file_exists"},
+	         Case{{}, {}, "/Users/me/none/a.pdf", "parent_missing"},
+	         Case{{"/Users/me/file"}, {}, "/Users/me/file/a.pdf", "parent_missing"},
+	     }) {
+		FakeDocuments docs = sample();
+		Fs fs;
+		fs.files = c.files;
+		fs.folders = c.folders;
+		FakePdf pdf(docs.calls, fs);
+		// 書き出す先の状態は undo イベントの確認より先に返す。
+		pdf.undoOpen = true;
+		ToolStatus status;
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, c.to), docs, pdf, fs.environment(),
+		                       status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(reasonOf(status), std::string(c.reason));
+		CHECK_EQ(pdf.undoAsked, 0);
+		CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "list", "switch 11"}));
+	}
+	FakeDocuments docs = sample();
+	Fs fs;
+	fs.toFails = Probe{Entry::Failed, 13};
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+	                       fs.environment(), status);
+	CHECK_EQ(status.detail, must(R"({"reason":"to_check_failed","check":"to","os_error":13})"));
+}
+
+TEST(ExportPdfReportsAnOpenFailure) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.openError = 1;
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+	                       fs.environment(), status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"export_failed","step":"open","vcom_error":1})"));
+	// 開けなければ閉じない。
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "list", "switch 11"}));
+}
+
+// 頁の失敗では残りを書き出さずに閉じ、書き込みの途中の PDF を削除しない。
+TEST(ExportPdfStopsAtAFailedPageAndCloses) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.failsAt = "S-2";
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2", "S-3"}, "/Users/me/tmp/a.pdf"),
+	                       docs, pdf, fs.environment(), status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail,
+	         must(R"({"reason":"export_failed","step":"page","sheet":"S-2","vcom_error":1})"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
+	CHECK(fs.files == std::vector<std::string>{"/Users/me/tmp/a.pdf"});
+
+	// 閉じることにも失敗すれば、段階は page のまま、その戻り値も返す。
+	FakeDocuments closing = sample();
+	Fs closingFs;
+	FakePdf failing(closing.calls, closingFs);
+	failing.failsAt = "S-2";
+	failing.closeError = 7;
+	ToolStatus closingStatus;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), closing,
+	                       failing, closingFs.environment(), closingStatus);
+	CHECK_EQ(closingStatus.detail,
+	         must(R"({"reason":"export_failed","step":"page","sheet":"S-2","vcom_error":1,)"
+	              R"("close_vcom_error":7})"));
+	CHECK(closingStatus.message.find("ClosePDFDocument が 7 を返した") != std::string::npos);
+}
+
+TEST(ExportPdfReportsACloseFailure) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.closeError = 1;
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs("/Users/me/plan.vwx", {"S-1"}, "/Users/me/tmp/a.pdf"), docs,
+	                       pdf, fs.environment(), status);
+	CHECK_EQ(status.detail, must(R"({"reason":"export_failed","step":"close","vcom_error":1})"));
+	CHECK(status.message.find("/Users/me/tmp/a.pdf に書き込みの途中の PDF が残っている") !=
+	      std::string::npos);
+}
+
+// 全てが成功を返してもファイルが存在しなければ失敗とする（出力先のフォルダが存在しない場合の
+// IExportPDF）。
+TEST(ExportPdfChecksTheFileAfterWriting) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.writes = false;
+	ToolStatus status;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+	                       fs.environment(), status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"export_failed","step":"file"})"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "page S-1", "close pdf", "list", "switch 11"}));
+
+	// 書き終えた後の問い合わせが「存在しない」以外の理由で失敗したら、os_error を付与する。
+	FakeDocuments failing = sample();
+	Fs probe;
+	FakePdf failingPdf(failing.calls, probe);
+	failingPdf.probeAfterClose = Probe{Entry::Failed, 13};
+	ToolStatus failed;
+	VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), failing,
+	                       failingPdf, probe.environment(), failed);
+	CHECK_EQ(failed.detail, must(R"({"reason":"export_failed","step":"file","os_error":13})"));
+}
+
+// 頁の途中で例外を送出した場合も、PDF を閉じ、前面を戻してから送出する（Server が internal で
+// 応答する）。
+TEST(ExportPdfClosesAndRestoresTheFrontWhenAPageThrows) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.throwsAt = "S-2";
+	ToolStatus status;
+	bool threw = false;
+	try {
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+	} catch (const std::runtime_error &) {
+		threw = true;
+	}
+	CHECK(threw);
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
+}
+
+// 頁の途中の例外の後に閉じる処理も例外を送出した場合は、頁の例外をそのまま送出する（前面は戻す）。
+TEST(ExportPdfKeepsThePageExceptionWhenClosingThrows) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.throwsAt = "S-2";
+	pdf.closeThrows = true;
+	ToolStatus status;
+	std::string message;
+	try {
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1", "S-2"}, "/Users/me/tmp/a.pdf"), docs,
+		                       pdf, fs.environment(), status);
+	} catch (const std::runtime_error &error) {
+		message = error.what();
+	}
+	CHECK_EQ(message, std::string("page"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf",
+	                           "page S-1", "page S-2", "close pdf", "list", "switch 11"}));
+}
+
+// 前面を切り替えた後に一覧を読み取れずに例外を送出した場合（前面の確認・書き出した後の読み直し）も、
+// 前面を戻してから例外を送出する（save・close と同様）。
+TEST(ExportPdfRestoresTheFrontWhenTheListThrows) {
+	struct Case {
+		int throwsAt;
+		std::vector<std::string> calls;
+	};
+	const std::vector<Case> cases = {
+	    {2, calls({"list", "switch 22", "list", "list", "switch 11"})},
+	    {3, calls({"list", "switch 22", "list", "layers", "open /Users/me/tmp/a.pdf", "page S-1",
+		           "close pdf", "list", "list", "switch 11"})},
+	};
+	for (const Case &c : cases) {
+		FakeDocuments docs = sample();
+		docs.listThrowsAt = c.throwsAt;
+		Fs fs;
+		FakePdf pdf(docs.calls, fs);
+		ToolStatus status;
+		bool threw = false;
+		try {
+			VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+			                       fs.environment(), status);
+		} catch (const std::runtime_error &) {
+			threw = true;
+		}
+		CHECK(threw);
+		CHECK(docs.calls == c.calls);
+	}
+}
+
+// 前面を戻すための読み直しも失敗する場合は、戻さずに、元の例外をそのまま送出する。
+TEST(ExportPdfKeepsTheOriginalExceptionWhenTheFrontCannotBeRestored) {
+	FakeDocuments docs = sample();
+	docs.listThrowsAt = 2;
+	docs.listKeepsThrowing = true;
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	ToolStatus status;
+	std::string message;
+	try {
+		VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"), docs, pdf,
+		                       fs.environment(), status);
+	} catch (const std::runtime_error &error) {
+		message = error.what();
+	}
+	CHECK_EQ(message, std::string("cannot read the list"));
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "list"}));
+}
+
+// 書き出す先の状態の後に undo イベントが開いているかを確認し、開いていれば PDF を開かずに
+// internal（undo_event_open）で拒否し、前面を戻す（他の処理のイベントを破棄しないように）。
+TEST(ExportPdfRefusesWhileAnUndoEventIsOpen) {
+	FakeDocuments docs = sample();
+	Fs fs;
+	FakePdf pdf(docs.calls, fs);
+	pdf.undoOpen = true;
+	ToolStatus status;
+	Json result = VwCli::core::exportPdf(exportArgs(kUntitled, {"S-1"}, "/Users/me/tmp/a.pdf"),
+	                                     docs, pdf, fs.environment(), status);
+	CHECK(result.isNull());
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"undo_event_open"})"));
+	CHECK_EQ(pdf.undoAsked, 1);
+	CHECK(docs.calls == calls({"list", "switch 22", "list", "layers", "list", "switch 11"}));
+	std::vector<std::string> asked = {"to /Users/me/tmp/a.pdf", "parent /Users/me/tmp"};
+	CHECK(fs.asked == asked);
+	CHECK(fs.files.empty());
 }

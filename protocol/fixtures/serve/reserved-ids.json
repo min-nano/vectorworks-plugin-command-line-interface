@@ -1,7 +1,7 @@
 {
 	"description": "Windows の予約されたデバイス名（NUL・CON・COM1 など）も正しい id で、デバイスではなくファイルとして読み書きする",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {
 				"CON": "ping.json",

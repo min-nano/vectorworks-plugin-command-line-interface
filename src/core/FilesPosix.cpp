@@ -97,17 +97,12 @@ std::optional<std::string> absolute(const std::string &path) {
 	return std::filesystem::absolute(path).string();
 }
 
-bool makeDirectories(const std::string &path, std::string &error) {
+bool makeDirectory(const std::string &path, std::string &error) {
 	// 既に存在すれば何もしない（prepare は受付処理の度に呼ばれうるため、毎回失敗する mkdir を
 	// メインスレッドで実行しない）。
 	struct stat existing{};
 	if (::stat(path.c_str(), &existing) == 0 && S_ISDIR(existing.st_mode)) {
 		return true;
-	}
-	// 区切りごとに作成する。途中が既に存在すれば EEXIST で、それは差し支えない。最後に path が
-	// ディレクトリか否かで成否を判定する。
-	for (std::size_t at = path.find('/', 1); at != std::string::npos; at = path.find('/', at + 1)) {
-		(void)::mkdir(path.substr(0, at).c_str(), 0700);
 	}
 	if (::mkdir(path.c_str(), 0700) == 0) {
 		return true;
@@ -257,8 +252,8 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	}
 	if (opened.fd < 0) {
 		error = opened.notRegular ? "open " + path +
-		                                ": 通常のファイルではありません（消して、Vectorworks を"
-		                                "起動し直してください）"
+		                                ": 通常のファイルではありません（削除して、Vectorworks を"
+		                                "再起動してください）"
 		                          : describe("open", path, opened.error);
 		return Result::Failed;
 	}
@@ -274,6 +269,19 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	}
 	handle_ = fd;
 	return Result::Taken;
+}
+
+bool Lock::removed() const {
+	if (handle_ == kNone) {
+		return false;
+	}
+	// 名前が全て削除されると、リンクの数が 0 になる（開いている間は内容が残る）。
+	// fstat が失敗すれば（開いている記述子では起きない）確認できないので偽とする。
+	// ビットの論理積（&）で結合するのは、起きない失敗のみを扱う分岐を設けないため
+	// （held は 0 で初期化してあり、失敗しても読み取ってよい）。
+	struct stat held{};
+	bool known = ::fstat(static_cast<int>(handle_), &held) == 0;
+	return known & (held.st_nlink == 0);
 }
 
 void Lock::release() {

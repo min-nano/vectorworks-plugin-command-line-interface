@@ -1,7 +1,7 @@
 # ツール
 
 プラグインが提供するツールの仕様です。版と状態を返す `ping`、図面を**読み取るのみ**のツール（`layers`・`classes`・
-`layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、任意の Python を実行する
+`layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、シートレイヤを PDF に書き出す `export_pdf`、任意の Python を実行する
 `run_script`、Vectorworks を終了させる `quit` があります。更新はツールではなく CLI の `vw2026 install` で行います
 （[インストール](install-and-update.md#インストールと更新vw2026-install)）。
 
@@ -21,6 +21,7 @@
 | `documents` | read | なし | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
 | `save` | app | `document`（必須）・`to`（必須） | 同上 |
 | `close` | app | `document`（必須） | 同上 |
+| `export_pdf` | app（mac のみ） | `document`（必須）・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
 | `run_script` | write | `document`（必須）・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
 | `quit` | app | なし | `{"quitting":true}`。図面が開いていれば `internal` で失敗し、`detail` に一覧（下記） |
 
@@ -59,31 +60,31 @@
   ないので、通信規則のフィクスチャ（`protocol/fixtures`。[通信規則のフィクスチャ](../fixtures.md)）とは区別して配置します。
 
 **引数の検証は次の順に行い、最初に該当したもので返します**（どの `reason` を返すかを定めておくため）。
-1. 引数の形式（未知の引数・型・値の範囲・必須の欠落・`save` の `to` の形式。[保存先の検証](save-target.md#to-の形式)）→ `invalid_args`。
+1. 引数の形式（未知の引数・型・値の範囲・必須の欠落・`save`・`export_pdf` の `to` の形式。[保存先の検証](save-target.md#to-の形式)）→ `invalid_args`。
 2. 図面が無い → `internal`（`no_document`）。**「図面が無い」は、ツールが使用するものの有無で判定します。** 前面の図面を読み取る
    ツール（`layers`・`classes`・`layer_objects`・`object_counts`）は `GetCurrentLayer()` が `nullptr` か否か（`ping` の
-   `document_open` と同じ基準）、図面を指定するツール（`save`・`close`）は `GetOpenFilesList` の件数が 0 か否か（指定する図面を
+   `document_open` と同じ基準）、図面を指定するツール（`save`・`close`・`export_pdf`）は `GetOpenFilesList` の件数が 0 か否か（指定する図面を
    検索する一覧と同じもの。`run_script` も同じ）で判定します。2 つが一致することを確認したのは、起動の直後と全て閉じた後のみです（mac / Windows）（[Findings「Timers and Notifications」の 4 の 8](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md)）。件数が 1 以上でも前面の
-   図面が無い状態があれば、読み取りツールは `no_document` で拒否し、`save`・`close` は指定した図面に作用します（いずれもツールが
+   図面が無い状態があれば、読み取りツールは `no_document` で拒否し、`save`・`close`・`export_pdf` は指定した図面に作用します（いずれもツールが
    使用するものに適合している）。`documents` は失敗にせず空の一覧を返し、`ping` は失敗せずに `document_open` を偽にします。
-3. 引数が指定するもの（`document`・`layer`）が実在しない → `invalid_args`。指定するものが 1 つに定まらない
-   （`document` に一致する図面が 2 枚以上 → `internal`（`document_ambiguous`）、`layer` に一致するレイヤが 2 枚以上 →
-   `internal`（`layer_ambiguous`））。
-4. ツールごとの状態（`save` は[保存先の検証「状態の検証」](save-target.md#状態の検証)の順）→ `internal`。
+3. 引数が指定するもの（`document`・`layer`・`export_pdf` の `sheets`）が実在しない → `invalid_args`。指定するものが 1 つに定まらない
+   （`document` に一致する図面が 2 枚以上 → `internal`（`document_ambiguous`）、`layer`・`sheets` の要素に一致するレイヤが 2 枚以上 →
+   `internal`（`layer_ambiguous`））。`export_pdf` は `document` を検証した後、`sheets` を検証する前に図面を前面にし、前面にできなければ
+   その時点で `internal`（`reason` なし）で失敗します（シートレイヤの名前は前面の図面からのみ読み取れるため。[`export_pdf`](#export_pdf)）。
+4. ツールごとの状態（`save`・`export_pdf` は[保存先の検証「状態の検証」](save-target.md#状態の検証)の順）→ `internal`。
 
 **ツールが返す失敗の `invalid_args` と `internal` は、次のように区別します**（[通信規則「応答」](../protocol.md#応答idresjson)）。
 
 - **`invalid_args`** は、引数そのものが誤っている場合: 未知の引数・型や値の誤り・必須の欠落、引数が指定するもの
-  （`document` の図面・`layer` のレイヤ）が実在しない、
-  `save` の `to` の形式（拡張子・使用できない文字など）。
+  （`document` の図面・`layer` のレイヤ・`sheets` のシートレイヤ）が実在しない、
+  `save`・`export_pdf` の `to` の形式（拡張子・使用できない文字など）。
 - **`internal`** は、引数は正しく、指定するものも実在するが、それ以外の状態のために実行できない場合: 図面が無い
-  （`no_document`）・指定するものが 1 つに定まらない（`save`・`close`・`run_script` の `document_ambiguous`、`layer_objects`・
-  `object_counts` の `layer_ambiguous`）・
+  （`no_document`）・指定するものが 1 つに定まらない（`save`・`close`・`export_pdf`・`run_script` の `document_ambiguous`、`layer_objects`・
+  `object_counts`・`export_pdf` の `layer_ambiguous`）・
   図面が開いている（`quit` の `documents_open`）・保存先が既に使用されている（`save` の `to_is_open`・
   `file_exists`。`to` は新規に作成するファイルを指定するので、既に存在することは状態に該当する）・保存先の親のフォルダが無い
-  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面が閉じなかった（`close` の
-  `not_closed`）・SDK の失敗（`save` の `save_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・
-  ツール内部の例外。
+  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
+  `undo_event_open`）・図面が閉じなかった（`close` の `not_closed`）・SDK の失敗（`save` の `save_failed`・`export_pdf` の `export_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・ツール内部の例外。
 
 呼び出し元が理由で分岐する場合は、`code` ではなく `detail` の `reason` を参照します（`reason` を返す失敗のみ）。
 
@@ -324,6 +325,8 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
 
 ## 図面を操作するツール（`documents`・`save`・`close`）
 
+シートレイヤを PDF に書き出す [`export_pdf`](#export_pdf) も、`document` をここと同じ規則で指定します。
+
 `quit` の前に図面を整理する（残したい図面を新しいパスへ保存する・図面を閉じる）ためのツールです。使用する SDK 呼び出しは SDK
 リファレンスで確認済みです（[Findings「指定した図面を保存する・閉じる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#指定した図面を保存する閉じる前面に依存せず)。
 Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパスの比較方法。[同「Windows」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#windows振る舞いは-mac-と同じ違うのはパスの比べ方と開ける図面は-8-枚まで)・[SDK リファレンス #283](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/283)）。**`close` は保存の確認を表示せずに閉じ、未保存の変更を破棄します**（利用者の判断。下記）。保存は呼び出し元の責任で、
@@ -519,6 +522,109 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
 - **Windows も同様に後処理を行います**（Vectorworks 2025 の Windows でも図面が残存し、この後処理で確認が表示されなくなる。同じ節。
   Vectorworks 2026 の Windows は計測していない。[#323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323)）。
 
+## `export_pdf`
+
+シートレイヤを PDF に書き出すツールです。利用者が GUI のパブリッシュで作成する PDF を CLI からも作成し、仕上がりを
+確認できるようにします。使用する SDK 呼び出しは SDK リファレンスで確認済みです
+（[Findings「PDF Export」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md)。Vectorworks 2026 / mac。
+[SDK リファレンス #332](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/332)）。
+**mac にのみ登録します。** Windows での挙動を確認するまで（[SDK リファレンス #334](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/334)）、
+Windows のプラグインの `@tools` には含まれず、呼び出すと `unknown_tool` になります（CLAUDE.md の 7）。
+SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 のプラグインにも同一のソースで含まれます（[版](editions.md)。2025 の
+挙動は実機での確認で検証する）。
+
+| ツール | 種類 | 引数 | 結果 |
+| --- | --- | --- | --- |
+| `export_pdf` | app | `document`（必須）・`sheets`（必須）・`to`（必須） | `{"document","path","pages"}` |
+
+```json
+{"document":"/Users/me/plan.vwx","path":"/Users/me/tmp/plan.pdf","pages":2}
+```
+
+- **同一の計算機・同一の設定であれば、GUI のパブリッシュ・「PDF の取り出し」と画素単位で同一の PDF になります**
+  （[Findings「PDF Export」の結論](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#結論)）。
+  パブリッシュのセットは SDK から作成できないため使用せず、書き出すシートは呼び出し元が `sheets` で決定します。
+- 種類は `app` です（ファイルに書き込み、前面の図面を一時的に切り替える。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。書き出しに
+  伴う下記のシートの内容の更新は取り消しの対象にならないため、[通信規則「予約ツール」](../protocol.md#予約ツール)の `kind` の定義により、
+  図面の内容の変更に含めません。やり直しの履歴の消去と、保存が必要な状態になることも同様です。
+- **`document`** は `save`・`close` と同じです（`documents` の `path` と完全に一致する図面。存在しなければ `invalid_args`、
+  2 枚以上ならば `document_ambiguous`。[図面を操作するツール](#図面を操作するツールdocumentssaveclose)）。
+- **`sheets`** はシートレイヤの名前の配列であり、**この順に 1 枚 1 頁で並びます**。`layers` の `kind` が `sheet` の `name` を渡します。
+  1 つ以上の要素が必要です（空の配列は `invalid_args`）。同じ名前を 2 度渡すと 2 頁になります（重複は拒否しない）。
+  - **書き出す前に全ての名前を検証し、指定した図面のシートレイヤの名前と完全に一致しないもの（デザインレイヤの名前・
+    空の名前・大文字と小文字のみが異なる名前を含む）が 1 つでもあれば、何も書き出さずに `invalid_args` で拒否します。**
+    存在しない名前を渡すと `ExportPDFPages` が失敗し、頁の欠落した PDF が残るためです（空の名前は現在のレイヤを書き出す。
+    [Findings「失敗の見え方」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#失敗の見え方)）。
+  - 名前が一致するレイヤ（デザインレイヤを含む）が 2 枚以上あれば、何も書き出さずに `internal`（`layer_ambiguous`）で拒否します
+    （`ExportPDFPages` は名前でシートを指定するため、いずれが書き出されるかを定められない。読み取りツールの `layer` と同じ扱い）。
+- **`to`** は書き出す先の新しいパスであり、`save` と同じ規則で形式と状態を検証します（[保存先の検証](save-target.md)）。
+  相違点は次の通りです。
+  - 拡張子は `.pdf` です（大文字と小文字を区別しない）。
+  - 状態は `file_exists` → `parent_missing` の順に検証し（検証できなければ `to_check_failed`）、`to_is_open` は返しません
+    （開いている図面は `.vwx` であるため、`.pdf` の `to` と一致しない）。
+  - **既存のファイルは拒否します**（`file_exists`）。Vectorworks は同じパスの PDF を確認なしに上書きするため、
+    プラグインが利用者のファイルを置き換えないようにします（CLAUDE.md の 9）。書き直す場合は、呼び出し元が先にファイルを削除するか、
+    新しい `to` を渡します。検証は書き出す直前に 1 度のみ行うため、検証から書き出しまでの間に他のプログラムが `to` に作成した
+    ファイルは置き換えられます。
+  - **出力先のフォルダが存在しなければ `parent_missing` で拒否します。** この場合、Vectorworks はいずれの呼び出しも成功を返したまま
+    ファイルを作成しないためです。
+- **結果の `path`** は `to` をそのまま返します（PDF は図面ではないため、一覧から読み直さない）。**`pages`** は書き出した頁の数であり、
+  `sheets` の要素の数です（範囲を「全体を 1 頁」とするため、シート 1 枚が 1 頁になる。PDF を読み直して数えてはいない）。
+- **書き出す間のみ、利用者の PDF の書き出しの設定を 2 つ変更し、書き終えたら（失敗した場合も）元に戻します**
+  （[Findings「設定」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#設定sexportpdfoptions)）。
+  - 「PDF を開く」（`fOpenInViewer`）を無効にします。保存される設定であり、既定値が起動ごとに変化するためです（有効であれば、書き出す度に
+    PDF の閲覧ソフトが前面に表示される）。
+  - 範囲を「全体を 1 頁」（`eWholeAreaAsOnePage`。既定値）とします。シートを用紙の大きさの頁にするためです（「現在のビュー」では
+    画面の大きさの頁になる）。
+  - 他の設定（解像度・PDF/A・書体の埋め込み・ビューポートの更新など）は利用者の設定のままです。設定を変更する引数は設けません。
+  - 元に戻せなかった場合（`SetOptions` が 0 以外を返した場合）は、書き出しの成否に関わらず `internal`（`reason` なし）で失敗し、
+    `error` に戻せなかったことを記述します。PDF は書き出されている場合があります。設定は GUI の「PDF の取り出し」のダイアログで確認します。
+- **ダイアログは表示しません。現在のレイヤも変化しません。** 但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
+  「オブジェクトの設定」のダイアログを表示しないことは、SDK リファレンスの調査の条件（`DefineCustomObject` で設定を定めた種類）でのみ
+  確認しています（定めずに作成した種類は、`ResetObject` でダイアログを表示した。
+  [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)）。
+- **利用者の設定に従い、書き出すシートの内容を書き出しの中で更新します**（GUI の「PDF の取り出し」・パブリッシュと同じ。
+  [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)。
+  [SDK リファレンス #352](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/352)）。
+  - 「ビューポートを更新」「ワークシートを再計算」「プラグインオブジェクトをリセット」（いずれも既定で有効）が有効であれば、古いビューポートを
+    描き直し、ワークシートを再計算し、書き出すシートの上の「書き出し前にリセットする」プラグインオブジェクト（図面ラベル・図枠・データタグ）を
+    作り直します。無効にすると図面は変化しませんが、PDF には最後に更新した時点の内容が出力されます。GUI と同じ PDF にするため、
+    これらの設定は変更しません。
+  - **この更新は取り消しの対象になりません**（取り消しの段階にならず、取り消しても戻らない。GUI も同様）。下記の undo イベントの破棄に
+    よって取り消せなくなる変更はありません。
+  - **書き出しの後、図面は保存が必要な状態（ウインドウの編集済みの印）になります。** ビューポートが古くない場合も同様です（どの呼び出しで
+    この状態になるかは SDK リファレンスでも切り分けていない）。保存が必要であれば、呼び出し元が `save` で保存します。`close` は保存の確認を
+    表示せずに閉じます。
+- **取り消しの履歴に段階を残しません。** `ExportPDFPages` は、現在のレイヤと異なるシートを書き出す度に「画面移動」の段階を取り消しの
+  履歴に積むため（取り消すと、現在のレイヤが書き出したシートを逆順にたどる）、書き出しを自身の undo イベントで囲み、
+  `EndAndRemoveUndoEvent` で破棄します（[Findings「取り消しの履歴」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#取り消しの履歴)）。
+  - 書き出しより前の取り消しの履歴は残ります。**やり直しの履歴は消去されます**（書き出しそのものによるもので、囲み方に依らない。
+    残す手段は SDK リファレンスでも見つかっていない）。
+  - **書き出す時点で図面に undo イベントが開いていれば、何も書き出さずに `internal` で失敗し、`detail` に
+    `{"reason":"undo_event_open"}` を付与します。** そのイベントは他の処理のものであり、破棄すると他の処理の記録が失われるためです
+    （囲まずに書き出すと段階が残る）。検証の順序は `to` の状態の後です。前面は戻ります。呼び出し元は、時間を置いて呼び出し直します。
+- **指定した図面を前面にしてから、シートレイヤの名前と `to` の状態を検証して書き出し、成否に関わらず（例外を送出した場合も）前面を
+  元に戻します**（前面でない図面のシートは書き出せない。シートレイヤの名前も前面の図面からのみ読み取れる）。手順は `save` と同じであり、
+  前面にできなければ何もせずに `internal`（`reason` なし）で失敗します。`save` と異なり、`to` の状態は前面を切り替えた後に検証します
+  （[共通の規則](#共通の規則)の検証の順序の 3（`sheets`）を 4（`to` の状態）より先にするため）。いずれで拒否しても前面は戻ります。
+- **書き出しの失敗は `internal` であり、`detail` に `{"reason":"export_failed","step":<段階>}` を付与します。**
+  `vcom_error` は SDK の戻り値（`VCOMError`）であり、値ごとの意味は SDK に記述されていないため、そのまま記載します。
+  - `open`: `OpenPDFDocument` が 0 以外を返した（書き込めないフォルダなど）。`vcom_error` を付与する。ファイルは作成されません。
+  - `page`: `ExportPDFPages` が 0 以外を返した。`sheet`（失敗したシートの名前）と `vcom_error` を付与する。残りのシートは
+    書き出さずに PDF を閉じます。閉じることにも失敗した場合は、`ClosePDFDocument` の戻り値を `close_vcom_error` に付与します。**`to` に書き込みの途中の PDF が残る場合があり、プラグインは削除しません**（CLAUDE.md の 9）。
+    名前は事前に検証しているため、通常は発生しません。
+  - `close`: `ClosePDFDocument` が 0 以外を返した。`vcom_error` を付与する。
+  - `file`: 全ての呼び出しが成功を返したにも関わらず、`to` にファイルが存在しない（ファイルでないものが存在する場合も）。戻り値のみでは
+    成否を判定できないため、書き終えた後に確認します。問い合わせが「存在しない」以外の理由で失敗した場合は `os_error` を付与します。
+- **ツールが戻った時点で、PDF の書き込みは完了しています**（`ClosePDFDocument` から戻った時点で完了する）。
+- **時間を要します。** 起動後の最初の書き出しは小さなシートでも時間を要し、シートの枚数に応じて長くなります
+  （[Findings「出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#出力)）。
+  多くのシートを書き出す場合は、`vw2026 call` に長い `--timeout` を指定します（既定は 30 秒）。上限を超えても、プラグインは
+  書き出しを継続します（`save` と同じ）。
+- **埋め込む書体は、Vectorworks が動作する計算機にインストールされている書体で決まります。** 書体によっては、描画される文字は正しいものの、PDF の
+  検索・コピーで文字化けが発生します（PDF の文字の対応表が欠落している。GUI の「PDF の取り出し」・パブリッシュも同様。
+  [Findings「出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#出力)）。プラグインからは変更できません。
+
 ## スクリプトの実行（`run_script`）
 
 呼び出し元が記述した任意の Python を、指定した図面で実行するツールです。図面を変更する操作をツールごとに設ける代わりに、
@@ -557,11 +663,11 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
   閉じます（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
   「取り消しを実行すると、開きかけのイベントごと終わる」）。
   - **図面を変更しないスクリプト（`print` のみなど）は、取り消しの段を積みません。** 何も記録されなかった記録は Vectorworks が
-    段として残さないためで、その後の取り消しは、利用者の直前の操作を戻します（メニューの何も変更しない操作と同じ。Windows の実機で
-    確認。利用者の判断で、この振る舞いとする）。空の段を残す手段は設けません（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
+    段として残さないためで、その後の取り消しは、利用者の直前の操作を戻します（メニューの何も変更しない操作と同じ。mac・Windows。
+    [Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)。利用者の判断で、この振る舞いとする）。空の段を残す手段は設けません（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
     「空のイベントを残すと…図面が壊れる」）。呼び出し元は、変更しなかった `run_script` の後に取り消しを押すよう利用者に案内しません。
-  - 既存の図形を変更するスクリプト（`vs.HMove`・`vs.SetName` など）の取り消しは調査中です
-    （[SDK リファレンス #359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)）。
+  - 既存の図形を変更するスクリプト（`vs.HMove`・`vs.SetName`・`vs.SetClass`・`vs.DelObject`・`vs.SetLW` など）も、取り消し 1 回で
+    変更が戻ります（[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)）。
 - **出力。** `stdout`・`stderr` は、スクリプトが `sys.stdout`・`sys.stderr` に書き込んだ内容（`print` など）です。それぞれ
   1 MiB（UTF-8 の文字の境界）で切り詰め、切り詰めたら `stdout_truncated`・`stderr_truncated` を `true` で追加します
   （`error_output`・`traceback` も同じ）。`sys.stdin` は空で、`input()` は待機せずに `EOFError` になります。

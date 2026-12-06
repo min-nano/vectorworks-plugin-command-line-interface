@@ -48,7 +48,7 @@ func (l *syncLog) dir(path string) bool {
 	return l.dirs[path]
 }
 
-// recordSyncs は、テストの間だけ syncFile・syncDir を、記録してから元の操作をするものに替える。fail が誤りを返せば、
+// recordSyncs は、テストの間のみ syncFile・syncDir を、記録してから元の操作をするものに替える。fail が誤りを返せば、
 // それで失敗させる。
 func recordSyncs(t *testing.T, fail func(path string) error) *syncLog {
 	t.Helper()
@@ -104,7 +104,7 @@ func TestReplaceFileSyncsBeforeRename(t *testing.T) {
 		}
 		return nil
 	})
-	if err := replaceFile(path, []byte("new")); err != nil {
+	if err := replaceFile(path, dir, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	if !renamed || !log.dir(dir) {
@@ -126,7 +126,7 @@ func TestReplaceFileIgnoresTheFolderSync(t *testing.T) {
 		}
 		return nil
 	})
-	if err := replaceFile(path, []byte("new")); err != nil {
+	if err := replaceFile(path, dir, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "new" {

@@ -76,6 +76,6 @@ TEST(PingRejectsUnknownArguments) {
 	    VwCli::core::ping(must(R"({"verbose":true})"), ToolContext{false, {}}, facts("1F"), status);
 	CHECK(status.code == ErrorCode::InvalidArgs);
 	// 文言は他のツールと同じ args::Reader の形式（docs/plugin/tools.md「共通の規則」）。
-	CHECK_EQ(status.message, std::string("ping の引数が誤っています: 知らない引数 verbose"));
+	CHECK_EQ(status.message, std::string("ping の引数が誤っています: 未知の引数 verbose"));
 	CHECK(result.isNull());
 }

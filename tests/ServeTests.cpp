@@ -200,6 +200,94 @@ TEST(ServeRefusesEveryRequestWhileNested) {
 	gServer = nullptr;
 }
 
+// 入れ子の回で、取り出した要求の処理の途中で例外が送出されても、その要求は busy で拒否し
+// （実行していない）、残りの要求も拒否する（1 件の例外で残りを外の回か次の回へ残さない）。
+TEST(ServeRefusesEachRequestWhenOneThrowsWhileNested) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	gCaller = &caller;
+	gServer = &server;
+	gTools = kTools;
+	caller.put("a", R"({"tool":"nests"})");
+	caller.put("b", R"({"tool":"first"})");
+	int helds = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		// 外の回の a が 1 件目、入れ子の回の b が 2 件目。
+		if (point == "held" && ++helds == 2) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	// 外の回の a、入れ子の回の b（例外）と c。外の回は b を取り出せない。
+	CHECK_EQ(helds, 3);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"nests"}));
+	CHECK(caller.ok("a"));
+	CHECK_EQ(caller.code("b"), std::string("busy"));
+	CHECK_EQ(caller.code("c"), std::string("busy"));
+	gCaller = nullptr;
+	gServer = nullptr;
+}
+
+// 入れ子の回で、応答を書き込む途中で例外が送出されたら、その要求には応答せず、残りの要求を
+// 拒否する。
+TEST(ServeGoesOnWhenWritingARefusalThrowsWhileNested) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	gCaller = &caller;
+	gServer = &server;
+	gTools = kTools;
+	caller.put("a", R"({"tool":"nests"})");
+	caller.put("b", R"({"tool":"first"})");
+	int replies = 0;
+	server.setFaultForTesting([&](std::string_view point) {
+		// 入れ子の回の b への応答が 1 件目（a への応答は入れ子から戻った後）。
+		if (point == "reply" && ++replies == 1) {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK(caller.ok("a"));
+	CHECK(!std::filesystem::exists(dir.path() / "b.res.json"));
+	CHECK(!std::filesystem::exists(dir.path() / "b.req.json"));
+	CHECK_EQ(caller.code("c"), std::string("busy"));
+	gCaller = nullptr;
+	gServer = nullptr;
+}
+
+// 入れ子の回で、要求を列挙する途中で例外が送出されたら、何も取り出さずに戻る。要求は配置した
+// ままであり、外の回が並べていた要求（b）は外の回が、回の途中に配置された要求（c）は次の回が
+// 処理する。
+TEST(ServeLeavesRequestsWhenListingThrowsWhileNested) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	gCaller = &caller;
+	gServer = &server;
+	gTools = kTools;
+	caller.put("a", R"({"tool":"nests"})");
+	caller.put("b", R"({"tool":"first"})");
+	server.setFaultForTesting([&](std::string_view point) {
+		if (point == "refuse") {
+			throw std::bad_alloc();
+		}
+	});
+	server.serve(kTools, kNow);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"nests", "first"}));
+	CHECK(caller.ok("a"));
+	CHECK(caller.ok("b"));
+	CHECK(std::filesystem::exists(dir.path() / "c.req.json"));
+	CHECK(!std::filesystem::exists(dir.path() / "c.res.json"));
+	server.serve(kTools, kNow);
+	CHECK(caller.ok("c"));
+	gCaller = nullptr;
+	gServer = nullptr;
+}
+
 // 確認できない待機標識の要求は、実行せずに no_wait で応答する。
 // 待機しているか否かが不明であるため、実行しない側に倒す。待機標識は削除しない。
 // 読み取れなくできない環境（POSIX の root）では検証しない。
@@ -378,6 +466,7 @@ TEST(ServeAnswersInternalForABrokenInputSchema) {
 
 TEST(ServeCreatesTheSpool) {
 	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
 	Server server(dir.sub("cli/spool"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
@@ -409,6 +498,58 @@ TEST(ServeReportsAnErrorWhenTheLockCannotBeOpened) {
 	CHECK(std::filesystem::remove(dir.path() / "bridge.lock"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 }
+
+#ifndef _WIN32
+// 受付処理の最中にスプールが削除されたら（POSIX は保持しているロックも削除できる）、次の回に
+// スプールを作成し直してロックを取得し直し、受付処理に戻る（Vectorworks を再起動しなくてよい）。
+TEST(ServeTakesTheLockAgainWhenTheSpoolIsRemoved) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path());
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "bridge.lock"));
+	// 呼び出し元は、作成し直されたロックが取得されている（動作中である）と判定する。
+	files::Lock other;
+	std::string error;
+	CHECK(other.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Busy);
+	caller.put("1", R"({"tool":"first"})");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"first"}));
+	CHECK(caller.ok("1"));
+}
+
+// スプールが移動されたのみならば、移動された先のロックを保持し続け、元の場所にスプールを作成しない
+// （install・uninstall は、移動したロックで実行中の Vectorworks を検出する）。
+TEST(ServeKeepsTheLockWhenTheSpoolIsMoved) {
+	TempDir dir;
+	Server server(dir.sub("spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::rename(dir.path() / "spool", dir.path() / "moved");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(!std::filesystem::exists(dir.path() / "spool"));
+	std::string error;
+	files::Lock moved;
+	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Busy);
+}
+
+// スプールの親（<Plug-Ins>/cli）ごと削除されたら、ロックを手放し、親を作成し直さない（誤りを返して
+// 次の回に再試行する）。親が戻れば、スプールを作成して取得する。
+TEST(ServeDoesNotRecreateTheParentOfTheSpool) {
+	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
+	Server server(dir.sub("cli/spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Error);
+	CHECK(!std::filesystem::exists(dir.path() / "cli"));
+	std::filesystem::create_directory(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
+}
+#endif
 
 // 読み取れない要求（名前にディレクトリがある）は通知せずに飛ばし（応答しない）、残りに応答する
 // （通信規則「プラグイン側の義務」）。

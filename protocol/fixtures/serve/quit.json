@@ -1,7 +1,7 @@
 {
-	"description": "道具が終了の依頼を立てて成功したら、応答を書いて終了の依頼を返し、その回の残りの要求は取り出さない。終了の依頼は種類では決めず（種類 app でも立てなければ頼まない）、失敗の応答では出さない（結果がオブジェクトでなく internal で応えるときを含む）",
+	"description": "ツールが終了の依頼を設定して成功したら、応答を書き込んで終了の依頼を返し、その回の残りの要求は取り出さない。終了の依頼は種類では決定せず（種類 app でも設定しなければ依頼しない）、失敗の応答では依頼しない（結果がオブジェクトでなく internal で応答する場合を含む）",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {"start": "session-start.json"},
 			"expect": {
@@ -10,7 +10,7 @@
 			}
 		},
 		{
-			"description": "種類 app の道具が成功しても、終了の依頼を立てなければ終了を頼まず、残りも処理する",
+			"description": "種類 app のツールが成功しても、終了の依頼を設定しなければ終了を依頼せず、残りも処理する",
 			"requests": {"1": "save-in-session.json", "2": "echo-in-session.json"},
 			"expect": {
 				"calls": [{"tool": "save", "args": {}}, {"tool": "echo"}],
@@ -19,7 +19,7 @@
 			}
 		},
 		{
-			"description": "終了の依頼を立てても、失敗したら終了を頼まず、残りも処理する。失敗の detail は応答に載る",
+			"description": "終了の依頼を設定しても、失敗したら終了を依頼せず、残りも処理する。失敗の detail は応答に含まれる",
 			"requests": {"1": "quit-refused-in-session.json", "2": "echo-in-session.json"},
 			"expect": {
 				"calls": [{"tool": "quit_refused", "args": {}}, {"tool": "echo"}],
@@ -35,7 +35,7 @@
 			}
 		},
 		{
-			"description": "終了の依頼を立てても、結果がオブジェクトでなく internal で応えるなら終了を頼まず、残りも処理する",
+			"description": "終了の依頼を設定しても、結果がオブジェクトでなく internal で応答するならば終了を依頼せず、残りも処理する",
 			"requests": {"1": "quit-broken-in-session.json", "2": "echo-in-session.json"},
 			"expect": {
 				"calls": [{"tool": "quit_broken", "args": {}}, {"tool": "echo"}],
@@ -53,7 +53,7 @@
 			}
 		},
 		{
-			"description": "残した要求は次の回に処理する",
+			"description": "残した要求は次の回で処理する",
 			"expect": {
 				"calls": [{"tool": "echo"}],
 				"responses": {"2": {"ok": true, "result": {}}},

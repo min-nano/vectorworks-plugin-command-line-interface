@@ -234,7 +234,7 @@ template <std::size_t I> Json runFake(const Json &args, const ToolContext &, Too
 	}
 	if (fake.does == "internal") {
 		status.code = ErrorCode::Internal;
-		status.message = "道具が失敗しました";
+		status.message = "ツールが失敗しました";
 		return Json();
 	}
 	if (fake.does == "null") {
@@ -244,7 +244,7 @@ template <std::size_t I> Json runFake(const Json &args, const ToolContext &, Too
 		return Json::array();
 	}
 	if (fake.does == "throw") {
-		throw std::runtime_error("道具が例外を投げました");
+		throw std::runtime_error("ツールが例外を送出しました");
 	}
 	failAt("fake-tools.json", "unknown does: " + fake.does);
 	return Json();
@@ -347,7 +347,7 @@ public:
 	CaseRunner(std::string name, const std::vector<Tool> &tools)
 	    : name_(std::move(name)), tools_(tools), spool_(dir_.sub("spool")), server_(spool_) {
 		std::string error;
-		CHECK(files::makeDirectories(spool_, error));
+		CHECK(files::makeDirectory(spool_, error));
 	}
 
 	~CaseRunner() {
