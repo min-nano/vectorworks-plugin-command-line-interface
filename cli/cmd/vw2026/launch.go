@@ -29,9 +29,9 @@ The default application is "${product}" on macOS, started with
 	%ProgramFiles%\VW${year}\Vectorworks${year}.exe
 	%ProgramFiles%\${product}\Vectorworks${year}.exe
 
-(the first is where the Japanese installer puts it by default). Launch does
-not search other places; name them with --app. A value that does not end in
-.app is started as an executable.
+(the first is where the Japanese installer puts it by default). Launch tries
+only these two paths; name any other place with --app. A value that does not
+end in .app is started as an executable.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).
