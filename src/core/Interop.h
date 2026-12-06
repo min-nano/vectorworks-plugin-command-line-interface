@@ -181,8 +181,9 @@ public:
 	// call はルーチン routine を呼ぶ。args は位置引数の並びで、入力と入出力には値を設定済み、
 	// 出力は値が 0（文字列は空）。出力の欄も値を書き込んでから渡す（Vectorworks も SDK も出力の
 	// 欄を初期化しない）。呼んだ後、出力と入出力の値と、戻り値（result に型が設定されていれば）を
-	// 書き戻す。
-	virtual CallOutcome call(const std::string &routine, std::vector<ArgValue> &args,
+	// 書き戻す。kind はツールの種類（呼び出しの後に提供者が開いたままにした undo の記録の
+	// 扱いを決める）。
+	virtual CallOutcome call(const std::string &routine, ToolKind kind, std::vector<ArgValue> &args,
 	                         std::optional<ArgValue> &result) = 0;
 };
 

@@ -732,7 +732,7 @@ Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &
 	if (std::optional<std::string> mismatch = registrationMismatch(tool, found)) {
 		return internal(*mismatch, "provider_mismatch");
 	}
-	switch (link.call(tool.routine, values, result)) {
+	switch (link.call(tool.routine, tool.kind, values, result)) {
 	case CallOutcome::Called:
 		break;
 	case CallOutcome::Absent:

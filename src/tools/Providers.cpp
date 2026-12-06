@@ -207,6 +207,35 @@ bool read(const PluginLibraryArg &slot, core::ArgValue &value) {
 	return true;
 }
 
+// UndoLeftOpen は、生成の前に開いていなかった undo の記録が破棄の際に開いていれば閉じる（提供者が
+// 閉じ忘れると、利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが混在する。
+// docs/plugin/interop.md「決定事項」の undo）。自身で開いていなくても閉じられる
+// （Findings「Undo」）。種類 write は記録を残して閉じ（EndUndoEvent）、read と app は破棄する
+// （EndAndRemoveUndoEvent。図面を変更しないツールの記録は SDK の内部が開いた途中のものであり、
+// 取り消すと図面が壊れうる。Findings「Undo」）。提供者が例外を送出した場合も閉じるよう、破棄の際に行う。
+// 前面の図面の状態であるため、提供者が前面を切り替えた場合は対象外（提供者の義務）。
+class UndoLeftOpen {
+public:
+	explicit UndoLeftOpen(core::ToolKind kind)
+	    : kind_(kind), wasOpen_(gSDK->IsCurrentlyBuildingAnUndoEvent()) {}
+	UndoLeftOpen(const UndoLeftOpen &) = delete;
+	UndoLeftOpen &operator=(const UndoLeftOpen &) = delete;
+	~UndoLeftOpen() {
+		if (wasOpen_ || !gSDK->IsCurrentlyBuildingAnUndoEvent()) {
+			return;
+		}
+		if (kind_ == core::ToolKind::Write) {
+			(void)gSDK->EndUndoEvent();
+		} else {
+			(void)gSDK->EndAndRemoveUndoEvent();
+		}
+	}
+
+private:
+	core::ToolKind kind_;
+	bool wasOpen_;
+};
+
 class SdkProviderLink final : public core::ProviderLink {
 public:
 	// registered は全ての IExtensionVSFunctions を Vectorworks の並びの順に読み、名前が一致する
@@ -247,22 +276,16 @@ public:
 	// にする）に引数を書き込んで 呼ぶ（引数テーブルを自分で宣言すると、書き込まなかった欄の argType
 	// が不定になる。Findings 「Plug-in Interop」の「【罠】生の PluginLibraryArgTable
 	// を自分で宣言しない」）。第 3 引数は 0 （同「argType は setter が立てる」）。
-	core::CallOutcome call(const std::string &routine, std::vector<core::ArgValue> &args,
+	core::CallOutcome call(const std::string &routine, core::ToolKind kind,
+	                       std::vector<core::ArgValue> &args,
 	                       std::optional<core::ArgValue> &result) override {
 		VWFC::PluginSupport::VWPluginLibraryArgTable table;
 		PluginLibraryArgTable *raw = table;
 		for (std::size_t i = 0; i < args.size(); ++i) {
 			write(raw->args[i], args[i]);
 		}
-		// 呼び出しの前に開いていなかった undo の記録が、呼び出しの後に開いていれば閉じる（提供者が閉じ忘れると、
-		// 利用者の次の取り消せる操作まで開いたままになり、その間の書き込みが混在する。自身で開いていなくても
-		// EndUndoEvent で閉じられる。Findings「Undo」。docs/plugin/interop.md「決定事項」の undo）。
-		// 前面の図面の状態であるため、提供者が前面を切り替えた場合は対象外（提供者の義務）。
-		const bool undoWasOpen = gSDK->IsCurrentlyBuildingAnUndoEvent();
+		const UndoLeftOpen undo(kind);
 		const bool called = gSDK->CallPluginLibrary(TXString(routine.c_str()), raw, 0);
-		if (!undoWasOpen && gSDK->IsCurrentlyBuildingAnUndoEvent()) {
-			gSDK->EndUndoEvent();
-		}
 		if (!called) {
 			return core::CallOutcome::Absent;
 		}

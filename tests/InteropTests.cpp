@@ -72,8 +72,9 @@ public:
 	std::vector<std::pair<std::string, RegisteredRoutine>> registrations;
 	std::map<std::string, Routine> routines;
 	std::vector<std::string> calls;
-	// 最後の呼び出しの引数。
+	// 最後の呼び出しの引数と種類。
 	std::vector<ArgValue> lastArgs;
+	std::optional<ToolKind> lastKind;
 	bool throws = false;
 
 	// add はルーチンを登録し、呼び出せるようにする。
@@ -92,9 +93,10 @@ public:
 		return found;
 	}
 
-	CallOutcome call(const std::string &routine, std::vector<ArgValue> &args,
+	CallOutcome call(const std::string &routine, ToolKind kind, std::vector<ArgValue> &args,
 	                 std::optional<ArgValue> &result) override {
 		calls.push_back(routine);
+		lastKind = kind;
 		if (throws) {
 			throw std::runtime_error("壊れた");
 		}
@@ -389,6 +391,8 @@ TEST(InteropCallsRoutines) {
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(result, must(R"({"return":true,"out":{"count":200}})"));
 	CHECK_EQ(link.lastArgs.at(1).integer, std::int64_t{100});
+	// ツールの種類を渡す（提供者が開いたままにした undo の記録の扱いを決める）。
+	CHECK(link.lastKind == ToolKind::Write);
 
 	// 提供者が成否の出力で返した失敗は、そのまま返す。
 	status = {};
