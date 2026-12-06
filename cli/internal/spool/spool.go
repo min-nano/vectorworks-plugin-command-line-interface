@@ -89,7 +89,7 @@ const (
 	CodeInvalidArgs = "invalid_args"
 	// その他（ツールの中の例外など）
 	CodeInternal = "internal"
-	// 待機標識（<id>.wait）が無いので実行しなかった
+	// 待機標識（<id>.wait）が存在しないので実行しなかった
 	CodeNoWait = "no_wait"
 	// Vectorworks かプラグインが処理中（終了の依頼の最中・ツールの中のダイアログで受付処理が
 	// 入れ子になった）なので実行しなかった。処理中でも周期処理が来ない間は busy も返らない
@@ -114,7 +114,7 @@ var ErrNotRunning = errors.New("bridge is not running")
 // 無かった。Vectorworks が周期処理を配信しない（重い処理・一部のダイアログの最中）ことが多い。
 var ErrTimeout = errors.New("timed out waiting for the response")
 
-// ErrNoWait は、プラグインが no_wait で拒否した（待機標識が無いので実行しなかった）。ErrTimeout と
+// ErrNoWait は、プラグインが no_wait で拒否した（待機標識が存在しないので実行しなかった）。ErrTimeout と
 // 同様に実行されていないが、期限まで待機したとは限らない（掃除が待機標識を削除した場合などは、
 // 期限の前に届く）ので、待機しきれなかったとは示さない。
 var ErrNoWait = errors.New("the bridge did not run the request, as its wait file was missing")
