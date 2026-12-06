@@ -127,6 +127,12 @@ func startWMI(argv []string) error {
 	if err == nil {
 		return wmiResult(exe, string(out))
 	}
+	return wmiError(exe, err, stderr.String(), ctx.Err() != nil)
+}
+
+// wmiError は、PowerShell が失敗した場合（err）の誤りを、その標準エラー（stderr）と、上限を超えて打ち切ったか
+// （timedOut）から組み立てる。
+func wmiError(exe string, err error, stderr string, timedOut bool) error {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {
 		return fmt.Errorf("WMI could not start %s: Windows PowerShell runs in a constrained "+
@@ -134,11 +140,11 @@ func startWMI(argv []string) error {
 	}
 	// 上限を超えた場合は、PowerShell が自ら失敗した場合と区別できない（打ち切ると終了コードは 1 となる）ので、
 	// 時間切れとする。
-	if ctx.Err() != nil {
+	if timedOut {
 		return fmt.Errorf("WMI did not answer in %s; %s may still start", wmiTimeout, exe)
 	}
 	// スクリプトの外の誤り（PowerShell の起動の失敗など）は CLIXML で書き込まれるので、示さない。
-	if message := strings.TrimSpace(stderr.String()); message != "" && !strings.HasPrefix(message, "#< CLIXML") {
+	if message := strings.TrimSpace(stderr); message != "" && !strings.HasPrefix(message, "#< CLIXML") {
 		return fmt.Errorf("WMI could not start %s: %w: %s", exe, err, message)
 	}
 	return fmt.Errorf("WMI could not start %s: %w", exe, err)

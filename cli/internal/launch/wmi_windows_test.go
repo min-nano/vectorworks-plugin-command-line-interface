@@ -87,3 +87,34 @@ func TestSystemDirectory(t *testing.T) {
 		t.Errorf("got %q, %v", dir, err)
 	}
 }
+
+// PowerShell が失敗した場合は、制約付き言語モード・時間切れ・スクリプトの書き込んだ理由の順に判定し、
+// CLIXML は示さない。
+func TestWMIError(t *testing.T) {
+	exitCode := func(code string) error {
+		err := exec.Command("cmd.exe", "/c", "exit "+code).Run()
+		if err == nil {
+			t.Fatalf("exit %s: want an error", code)
+		}
+		return err
+	}
+	restricted, failed := exitCode("3"), exitCode("1")
+	for _, c := range []struct {
+		err      error
+		stderr   string
+		timedOut bool
+		want     string
+		not      string
+	}{
+		{restricted, "", true, "constrained language mode", ""},
+		{failed, "Access denied", true, "did not answer", "Access denied"},
+		{failed, "Access denied", false, "exit status 1: Access denied", ""},
+		{failed, "#< CLIXML\n<Objs/>", false, "exit status 1", "CLIXML"},
+		{failed, " ", false, "exit status 1", ""},
+	} {
+		got := wmiError("vw.exe", c.err, c.stderr, c.timedOut).Error()
+		if !strings.Contains(got, c.want) || (c.not != "" && strings.Contains(got, c.not)) {
+			t.Errorf("%q, %v: got %q, want %q without %q", c.stderr, c.timedOut, got, c.want, c.not)
+		}
+	}
+}
