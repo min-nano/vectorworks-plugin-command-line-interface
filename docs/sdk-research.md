@@ -29,6 +29,21 @@ issue を立てて `Findings/` に反映されてから、それを根拠に実�
 
 - 採用しなかった手段: メニューコマンドの起動（`ISDK::DoMenuName`。引数も結果も渡せない）・C の ABI（`dlsym` /
   `GetProcAddress`。推奨されていない）。
+- 型ごとの受け渡し・名前と範囲（`scope`）・登録されたシグネチャの読み取りは
+  [#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)（Vectorworks 2025 / mac）・
+  [#338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338)（2026 / mac）・
+  [#339](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/339)（2025 / Windows）で判明しました
+  （3 つとも同じ結果）。Windows の 2026 は測定されていませんが、同じものとして実装しました（[調査しないと決定した事項](#調査しないと決定した事項)）。
+  [他のプラグインのツール](plugin/interop.md)での扱いは次の通りです（追跡は
+  [#131](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/131)）。
+
+  | 判明したこと（Findings「Plug-in Interop」の節） | 扱い |
+  | --- | --- |
+  | `kVLIBScopeSDKOnly` のルーチンは `CallPluginLibrary` から呼べない（「呼べるかは提供側の `scope` 次第」） | 提供者は `kVLIBScopeUniversal` で登録する（[決定事項](plugin/interop.md#決定事項)）。呼べない範囲で登録されたルーチンは呼ばずに失敗する |
+  | Universal のルーチンの名前は Python の `vs` の属性になり、識別子でない名前は全ての Python のスクリプトを失敗させる。名前の照合は大文字と小文字を区別せず、同じ名前は先に登録された方が呼ばれる（「名前と scope の決め方」） | ルーチンの名前を `<接頭辞>_<名前>` に限り、重複は大文字と小文字を区別せずに判定する（[ルーチンの登録](plugin/interop.md#ルーチンの登録)） |
+  | 引数の表は型の照合も単位の換算もなく素通りし、全ての型の値が往復する。出力の欄は初期化されない（「型ごとの受け渡し」） | 長さは mm・角度は度を提供者の規約とし、出力の欄を 0 で埋める。色の番号と RGB を扱う（[型](plugin/interop.md#型)） |
+  | 登録されたシグネチャは `IExtensionVSFunctions` の列挙で読める（「登録されたシグネチャを呼ぶ前に読む」） | 呼ぶたびに記述と照合する（[呼び出しの手順](plugin/interop.md#呼び出しの手順)） |
+
 
 ## 3. 開いている図面の一覧と前面の図面の切り替え（判明）
 
@@ -100,6 +115,27 @@ SDK リファレンスの `Findings/` に記載がありません。`vw2026 inst
 真になることが判明しました（[Findings「Layers and Stories」の「参照で入ってきたレイヤ」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Layers%20and%20Stories.md#参照で入ってきたレイヤ参照の方法で-2-通りの姿になる見分けは-isobjectfromreferencedfilelayer)）。
 使用方法は[ツール「`layers`」](plugin/tools.md#layers)にあります。
 
+## 9. 殻と本体の入れ替え（mac の VW 2026・Windows の VW 2025 は判明。Windows の VW 2026 は未調査）
+
+`vw2026 install --live`（[インストール「動作中の差し替え」](plugin/install-and-update.md#動作中の差し替え--live)）のため。
+[Findings「Plug-in Modules」の「本体を外部モジュールへ出せば、再起動なしで入れ替えられる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#本体を外部モジュールへ出せば再起動なしで入れ替えられる)に
+まとめられています。`vw2026` は殻と本体を読み込まず、提供側が宣言したパスの名前を変更するのみなので、
+本リポジトリが依存するのは次の 3 点です。
+
+- 殻が自ら読み込む本体は、Vectorworks を再起動せずに入れ替えられる（mac の VW 2026 と、Windows の VW 2025 で判明。
+  Windows は一時フォルダへ複製して `LoadLibraryExW` で読み込み、`FreeLibrary` で降ろす形。
+  [同「Windows でも、本体のファイルの名前の変更だけで再起動なしに入れ替わる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#windows-でも本体のファイルの名前の変更だけで再起動なしに入れ替わるvw-2025342)）。
+- プラグインのフォルダの中の、モジュール以外のファイル・フォルダは、Vectorworks の動作中も名前を変更できる（[6](#6-プラグインのフォルダ内のモジュール以外のファイルとモジュールの読み込み元判明)。
+  殻が読み込んでいる本体のファイルも、複製から読み込まれているので名前を変更できる（Windows の VW 2025。同上）。殻が本体を
+  開いたままにしないことは提供側の要件）。
+- mac では、ビルドでアドホック署名した本体を、zip から展開した後に署名し直さずに読み込める（VW 2026。`vw2026` は署名し直さない。
+  [同「署名し直さずに展開した本体を mac で読み込む」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#署名し直さずに展開した本体を-mac-で読み込むvw-2026342)）。
+
+Windows の VW 2026 と、本体をフォルダにまとめた形の Windows での名前の変更は、SDK リファレンスで未調査です
+（[SDK リファレンス #342](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/342) はこれを未調査のまま閉じた）。
+`vw2026` の手順はこれに依存しないため、実装を待機させません。実機での確認は本リポジトリの
+[#163](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/163) で追跡します。
+
 ## 調査しないと決定した事項
 
 利用者の判断で、SDK リファレンスで調査しないと決定した事項です（`CLAUDE.md` の 7 の例外）。
@@ -112,3 +148,6 @@ SDK リファレンスの `Findings/` に記載がありません。`vw2026 inst
 - **`RegisterNotificationProcedure` の呼び出しの途中に、Vectorworks がイベントを処理するか（周期処理が再入するか）。**
   再入した周期処理は、登録を重ねて試行せず、受付処理も実行しない（`core::Lifecycle::registerNotification`・`core::tick`。
   [構成「エントリポイント」](plugin/architecture.md#エントリポイント)）ので、処理するかどうかで実装は変わりません。
+- **Windows の Vectorworks 2026 で、`CallPluginLibrary` の型ごとの受け渡し・名前と範囲（`scope`）・登録されたシグネチャの読み取りが
+  他の環境と同じか。** mac の 2025・2026 と Windows の 2025 で同じ結果であり（[1](#1-他のプラグインの機能を名前で呼び出す手段判明)）、
+  同じものとして実装します。異なれば、その変更の実機での確認（[実機での確認](plugin/verification.md)）で判明します。

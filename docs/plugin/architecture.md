@@ -156,7 +156,7 @@ src/
 ├─ ModuleMain.cpp                          … エントリポイント: VCOM の初期化・タイマーの開始
 ├─ Clock.{h,cpp}                           … OS タイマー・終了の依頼
 ├─ Module-Info.plist.in                    … mac のバンドルの Info.plist（版の鍵を持たない）
-├─ core/                                   … SDK に依存しない（Protocol・Json・Files・Bridge・Serve・Lifecycle・Ping・Quit など）。プラグインとテストがリンク
+├─ core/                                   … SDK に依存しない（Protocol・Json・Files・Bridge・Serve・Lifecycle・Interop・Ping・Quit など）。プラグインとテストがリンク
 └─ tools/                                  … ツールの一覧（ToolTable.cpp）と実装（Ping.cpp など。SDK 依存。SDK に依存しない部分は core へ）
 scripts/                                   … 整形と検査・CI の補助・初回スクリプトの雛形（get-vw）・cli のフック（hooks/）
 resources/                                 … cli.vwr（拡張機能を登録しないので最小限。Strings/cli.vwstrings に未使用の文字列 1 つのみ）

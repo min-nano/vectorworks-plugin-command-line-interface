@@ -1,5 +1,6 @@
 #include "core/Serve.h"
 
+#include "core/Interop.h"
 #include "core/Protocol.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace VwCli::core {
@@ -114,8 +116,11 @@ const Tool *findTool(std::span<const Tool> tools, const std::string &name) {
 	return found == tools.end() ? nullptr : &*found;
 }
 
-// toolsList は予約ツール @tools の結果（通信規則「予約ツール」）。
-std::optional<Json> toolsList(std::span<const Tool> tools, std::string &reason) {
+// toolsList は予約ツール @tools の結果（通信規則「予約ツール」）。providers
+// が有れば、提供者の記述を 読んで <提供者>.<名前> で掲載し、記述を読んだ結果を providers に含める
+// （docs/plugin/interop.md「ツールの一覧」）。
+std::optional<Json> toolsList(std::span<const Tool> tools, Providers providers,
+                              std::string &reason) {
 	Json list = Json::array();
 	for (const Tool &tool : tools) {
 		std::optional<Json> schema = Json::parse(tool.inputSchema, protocol::kMaxNestingDepth);
@@ -128,8 +133,21 @@ std::optional<Json> toolsList(std::span<const Tool> tools, std::string &reason) 
 		                        {"inputSchema", std::move(*schema)},
 		                        {"kind", Json::string(std::string(kindName(tool.kind)))}}));
 	}
-	return Json::object(
-	    {{"protocol", Json::integer(protocol::kVersion)}, {"tools", std::move(list)}});
+	Json result = Json::object({{"protocol", Json::integer(protocol::kVersion)}});
+	if (!providers.catalog) {
+		result.set("tools", std::move(list));
+		return result;
+	}
+	// 提供者の記述はファイルの読み取りのみで、SDK を呼び出さない（終了の依頼の最中も掲載する）。
+	std::vector<ProviderListing> listings = listProviders(*providers.catalog);
+	for (const ProviderListing &listing : listings) {
+		for (const ProviderTool &tool : listing.tools) {
+			list.push(providerToolJson(tool));
+		}
+	}
+	result.set("tools", std::move(list));
+	result.set("providers", providerStatesJson(listings));
+	return result;
 }
 
 // refuseOutsideSession は、占有の中でのみ呼び出せる要求（@session_end・種類 Write と App）を、
@@ -155,11 +173,13 @@ struct ToolReply {
 
 // runTool はツールを実行して応答を返す（通信規則「応答」）。1 つのツールの失敗でブリッジを停止
 // させないよう、例外はここで捕捉する。
-ToolReply runTool(const Tool &tool, const Json &args, const ToolContext &context) {
+// run はツールの内容を呼び出す（Json run(ToolStatus &)。本プラグインのツールと提供者のツールで
+// 共通に使用する）。name は不具合の文言に含めるツールの名前。
+template <typename Run> ToolReply runTool(std::string_view name, Run &&run) {
 	ToolStatus status;
 	Json result;
 	try {
-		result = tool.run(args, context, status);
+		result = std::forward<Run>(run)(status);
 	} catch (const std::exception &exception) {
 		return {failure(protocol::kCodeInternal,
 		                std::string("ツールの中で例外が発生しました: ") + exception.what())};
@@ -173,7 +193,7 @@ ToolReply runTool(const Tool &tool, const Json &args, const ToolContext &context
 		// ツールの不具合として internal で応答し、detail を付けない。
 		if (!status.detail.isNull() && !status.detail.isObject()) {
 			return {failure(protocol::kCodeInternal,
-			                toolDefect(tool.name, "detail がオブジェクトではありません"))};
+			                toolDefect(name, "detail がオブジェクトではありません"))};
 		}
 		std::string_view code = status.code == ErrorCode::InvalidArgs ? protocol::kCodeInvalidArgs
 		                                                              : protocol::kCodeInternal;
@@ -186,8 +206,8 @@ ToolReply runTool(const Tool &tool, const Json &args, const ToolContext &context
 	if (result.isNull()) {
 		result = Json::object();
 	} else if (!result.isObject()) {
-		return {failure(protocol::kCodeInternal,
-		                toolDefect(tool.name, "結果がオブジェクトではありません"))};
+		return {
+		    failure(protocol::kCodeInternal, toolDefect(name, "結果がオブジェクトではありません"))};
 	}
 	return {success(std::move(result)), status.quit};
 }
@@ -215,7 +235,7 @@ Server::Server(std::string spoolDir)
               .dump()) {}
 
 ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Activity activity,
-                          Startup startup) {
+                          Startup startup, Providers providers) {
 	ServeResult result;
 	if (serving_) {
 		refuseAll();
@@ -277,7 +297,7 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 		Outcome outcome;
 		const std::string *body = nullptr;
 		try {
-			outcome = answer(*text, tools, nowNanos, activity, startup);
+			outcome = answer(*text, tools, nowNanos, activity, startup, providers);
 			body = &outcome.body;
 		} catch (...) {
 			// answer は状態を変更しない（Serve.h）。outcome も代入されていない。
@@ -371,7 +391,8 @@ void Server::refuseAll() {
 }
 
 Server::Outcome Server::answer(const std::string &text, std::span<const Tool> tools,
-                               std::int64_t nowNanos, Activity activity, Startup startup) {
+                               std::int64_t nowNanos, Activity activity, Startup startup,
+                               Providers providers) {
 	auto respond = [](const Json &response, bool quit = false) {
 		Outcome outcome;
 		outcome.body = response.dump();
@@ -386,7 +407,7 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 
 	const std::string &name = request->tool;
 	if (name == protocol::kToolTools) {
-		std::optional<Json> list = toolsList(tools, reason);
+		std::optional<Json> list = toolsList(tools, providers, reason);
 		if (!list) {
 			return respond(failure(protocol::kCodeInternal, reason));
 		}
@@ -413,28 +434,56 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 		return outcome;
 	}
 
+	// 他のプラグインのツール（<提供者>.<名前>）は、提供者の記述から探す。本プラグインのツールは
+	// 名前に . を含まないので、両者は重ならない。
+	const Tool *tool = findTool(tools, name);
+	std::vector<ProviderListing> listings;
+	const ProviderTool *external = nullptr;
+	if (!tool && providers.catalog && name.find('.') != std::string::npos) {
+		listings = listProviders(*providers.catalog);
+		external = findProviderTool(listings, name);
+	}
+	std::optional<ToolKind> kind;
+	if (tool) {
+		kind = tool->kind;
+	} else if (external) {
+		kind = external->kind;
+	}
 	// 一覧に無いツールと種類 Read のツールは占有と照合しない（図面を変更しないため、占有している
 	// 呼び出し元の作業と混在しない）。
-	const Tool *tool = findTool(tools, name);
-	if (tool && tool->kind != ToolKind::Read) {
+	if (kind && *kind != ToolKind::Read) {
 		if (std::optional<Json> refusal = refuseOutsideSession(session_, *request)) {
 			return respond(*refusal);
 		}
 	}
 	// 一覧に無いツールは、終了の依頼の処理中も unknown_tool で応答する（SDK を呼び出さない。綴りの
 	// 誤りを、呼び出し直せば通過するかのような busy で返さない）。
-	if (!tool) {
+	if (!kind) {
 		return respond(failure(protocol::kCodeUnknownTool, "未知のツールです: " + name));
 	}
-	// 終了の依頼の処理中は、一覧のツールを全て拒否する（種類 Read と ping も）。終了の呼び出しの
-	// 途中で、ツールに SDK を呼び出させないため。SDK を呼び出さない 3 つのツール（上の @tools・
-	// @session_start・@session_end）は応答する。占有との照合が先。
+	// 終了の依頼の処理中は、一覧のツールを全て拒否する（種類 Read と ping も、他のプラグインの
+	// ツールも）。終了の呼び出しの途中で、ツールに SDK を呼び出させないため。SDK を呼び出さない
+	// 3 つのツール（上の @tools・@session_start・@session_end）は応答する。占有との照合が先。
 	if (activity == Activity::Quitting) {
 		return respond(failure(protocol::kCodeBusy,
 		                       "Vectorworks に終了を依頼している最中なので実行しませんでした"));
 	}
 
-	ToolReply reply = runTool(*tool, request->args, ToolContext{inSession(), startup});
+	ToolReply reply;
+	if (tool) {
+		const ToolContext context{inSession(), startup};
+		reply = runTool(tool->name, [&](ToolStatus &status) {
+			return tool->run(request->args, context, status);
+		});
+	} else if (providers.link) {
+		reply = runTool(name, [&](ToolStatus &status) {
+			return callProviderTool(*providers.link, *external, request->args, status);
+		});
+	} else {
+		reply.response = failure(protocol::kCodeInternal,
+		                         "他のプラグインのツールを呼び出す手段がありません: " + name,
+		                         Json::object({{"reason", Json::string("provider_unavailable")}}));
+	}
 	// ツールは既に実行したため、ここで例外が送出されると、実行した要求に internal で応答することに
 	// なる（回避できない。応答を書き出すための確保のみが残る）。
 	return respond(reply.response, reply.quit);

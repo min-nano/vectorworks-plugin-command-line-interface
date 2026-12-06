@@ -32,7 +32,7 @@ inline constexpr int kMaxNestingDepth = 64;
 inline constexpr std::size_t kMaxIdLength = 64;
 
 // 予約ツール（通信規則「予約ツール」）。通信規則そのものが担う 3 つは、ツールの名前の綴り
-// （[a-z0-9_]+(\.[a-z0-9_]+)*）では記述できない @ で始め、ツールの名前と重複しないようにする。
+// （[a-z0-9_-]+(\.[a-z0-9_-]+)*）では記述できない @ で始め、ツールの名前と重複しないようにする。
 // ping は本プラグインのツール（種類 read）としてツールの一覧に含まれる。
 inline constexpr std::string_view kToolTools = "@tools";
 inline constexpr std::string_view kToolPing = "ping";

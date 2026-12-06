@@ -149,6 +149,8 @@ type places struct {
 	old      string
 	oldDir   string
 	marker   string
+	// 動作中の差し替えで外したもの（<Work>/old/<name>.live/）
+	liveOld string
 }
 
 // foldersOf は、name のプラグインのフォルダの 2 つの場所（<Plug-Ins>/<name>・退避した <Work>/old/<name>）。
@@ -192,6 +194,7 @@ func (o *Options) places(name string) (places, error) {
 		old:      old,
 		oldDir:   oldDir,
 		marker:   filepath.Join(old, name+".uninstalling"),
+		liveOld:  filepath.Join(old, name+".live"),
 	}, nil
 }
 

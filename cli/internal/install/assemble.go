@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,6 +38,12 @@ type Record struct {
 	// 場合も残る）。前のタグ（previousTag）はこれで決定する（<Work>/old/<name>/ の残存の状態から
 	// 推測しない）。
 	HookPending bool `json:"hook_pending,omitempty"`
+	// 動作中に差し替えられる部分（マニフェストの live を複製する。宣言していなければ nil）。動作中の
+	// 差し替えの後は、paths を新しい版の順とする（次の差し替えで外す順の元になる）。
+	Live *registry.Live `json:"live,omitempty"`
+	// 動作中の差し替えの途中（差し替えるタグ）。パスの名前を変更する前に書き込み、完了したら除去する。
+	// これがある間は、同じタグでもインストールを完了していないものとして扱う。
+	LivePending string `json:"live_pending,omitempty"`
 }
 
 // trimBOM は先頭の UTF-8 の BOM を除去する（記録とフックの出力で許容する。同一の規則を 1 か所に
@@ -53,8 +60,6 @@ func writeRecord(dir string, record *Record) error {
 }
 
 // clearHookPending は、<Plug-Ins>/<name>/ の記録から hook_pending を除去する（無ければ何もしない）。
-// 読み取った JSON の項目をそのまま書き戻し、この CLI の知らない項目（新しい CLI が
-// 書き込んだもの）も欠落させない。
 // 一時ファイルは <Plug-Ins>/<name>/ ではなく <Work>/staging/<name>/ に書き込む。失敗した場合に
 // 削除するものと、書き込みの途中で停止した場合（電源断）の残存物が、いずれも install の削除して
 // よいもの（構築の場所。CLAUDE.md の遵守事項 9）に収まり、プラグインのフォルダに残らないように。
@@ -64,7 +69,35 @@ func writeRecord(dir string, record *Record) error {
 // 構築の場所と zip（もう不要）を削除する（削除できなくても、finishInstall の後処理と次の回が削除する。
 // この後の settleOld の discard も、構築の場所を削除してから使用する）。
 func clearHookPending(p places) error {
-	path := filepath.Join(p.dest, RecordFile)
+	return editRecord(p.dest, func(fields map[string]json.RawMessage) bool {
+		if _, ok := fields["hook_pending"]; !ok {
+			return false
+		}
+		delete(fields, "hook_pending")
+		return true
+	}, func(path string, data []byte) error {
+		// 前の回の残りがあれば先に削除を試みる（構築の場所にファイルが残っていると作成できない。discard の残した
+		// 前の版は、removeStaging が移動を Sync してから削除する）。削除できなくても（ウイルス対策が開いている
+		// など）、残りが無関係のファイルを含むフォルダであれば、一時ファイルはその中に書き込める（名前は回ごとに
+		// 異なる）ため、ここでは失敗としない（失敗とすると、残りを削除できるまで、フックの成功を記録できない）。
+		_ = removeStaging(p)
+		if err := mkdirAllSynced(p.stageDir, 0o700); err != nil {
+			return err
+		}
+		err := replaceFile(path, p.stageDir, data)
+		// この関数が作成した構築の場所を削除する（前の回の残りを削除できなかった場合は、それも削除を試みる。
+		// removeStaging の Sync の順序を保つため、removeAll を直接使用しない）。
+		_ = removeStaging(p)
+		return err
+	})
+}
+
+// editRecord は dest の記録の項目を edit で書き換え、write で置換する（edit が偽を返せば書き込まない）。
+// 読み取った JSON の項目をそのまま書き戻し、この CLI の知らない項目（新しい CLI が
+// 書き込んだもの）も欠落させない。write は一時ファイルの場所を決める（clearHookPending は構築の場所を作成して
+// 削除し、install --live は新しい版を置いている構築の場所をそのまま使用する）。
+func editRecord(dest string, edit func(fields map[string]json.RawMessage) bool, write func(path string, data []byte) error) error {
+	path := filepath.Join(dest, RecordFile)
 	// フックが記録を削除した・破損させた場合も、読み取れないという 1 つの誤りとする
 	// （通知するのみであり、インストールしたことは変わらない）。
 	var fields map[string]json.RawMessage
@@ -72,28 +105,24 @@ func clearHookPending(p places) error {
 	if err == nil {
 		err = json.Unmarshal(trimBOM(data), &fields)
 	}
+	if err == nil && fields == nil {
+		err = errors.New("not a record: null")
+	}
 	if err != nil {
 		return err
 	}
-	if _, ok := fields["hook_pending"]; !ok {
+	if !edit(fields) {
 		return nil
 	}
-	delete(fields, "hook_pending")
-	// 前の回の残りがあれば先に削除を試みる（構築の場所にファイルが残っていると作成できない。discard の残した
-	// 前の版は、removeStaging が移動を Sync してから削除する）。削除できなくても（ウイルス対策が開いている
-	// など）、残りが無関係のファイルを含むフォルダであれば、一時ファイルはその中に書き込める（名前は回ごとに
-	// 異なる）ため、ここでは失敗としない（失敗とすると、残りを削除できるまで、フックの成功を記録できない）。
-	_ = removeStaging(p)
-	if err := mkdirAllSynced(p.stageDir, 0o700); err != nil {
-		return err
-	}
-	// 読み取れた JSON の値のみであるため、失敗しない。
+	// 読み取れた JSON の値と、Marshal できる値のみであるため、失敗しない。
 	out, _ := json.MarshalIndent(fields, "", "\t")
-	err = replaceFile(path, p.stageDir, append(out, '\n'))
-	// この関数が作成した構築の場所を削除する（前の回の残りを削除できなかった場合は、それも削除を試みる。
-	// removeStaging の Sync の順序を保つため、removeAll を直接使用しない）。
-	_ = removeStaging(p)
-	return err
+	return write(path, append(out, '\n'))
+}
+
+// rawJSON は v を JSON の値にする（editRecord に渡す値。文字列と registry.Live のみであり、失敗しない）。
+func rawJSON(v any) json.RawMessage {
+	data, _ := json.Marshal(v)
+	return data
 }
 
 // replaceFile は path を data で置換する。tempDir に書き込んで Sync してから名前の変更で置換し、
@@ -149,6 +178,14 @@ func readRecord(dir string) (*Record, error) {
 	}
 	if err := raw.Hooks.Check(); err != nil {
 		return nil, err
+	}
+	if raw.Live != nil {
+		if err := raw.Live.CheckWith(raw.Hooks); err != nil {
+			return nil, err
+		}
+	}
+	if raw.LivePending != "" && !registry.ValidTag(raw.LivePending) {
+		return nil, fmt.Errorf("the record has an invalid live_pending %q", raw.LivePending)
 	}
 	record := raw.Record
 	record.RecordVersion = *raw.RecordVersion
@@ -212,6 +249,11 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 			}
 		}
 	}
+	if asset.Live != nil {
+		if err := checkLive(p.stageDir, module, asset.Live); err != nil {
+			return nil, fmt.Errorf("%s: %w", asset.URL, err)
+		}
+	}
 	// フックが通過するまでは hook_pending（差し替えの後フックが失敗して残置した・フックの途中で
 	// 停止した版を区別する）。
 	record := &Record{
@@ -223,6 +265,7 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 		Module:        module,
 		Hooks:         asset.Hooks,
 		HookPending:   true,
+		Live:          asset.Live,
 	}
 	if err := writeRecord(p.stageDir, record); err != nil {
 		return nil, err
@@ -230,6 +273,46 @@ func (o *Options) assemble(p places, name, source, tag string, asset registry.As
 	// 置換の前に、展開した項目を残す（最善の努力。電源断の後に、ファイルの欠けた版が <Plug-Ins> に現れにくいように）。
 	syncTree(p.stageDir)
 	return record, nil
+}
+
+// checkLive は、展開した dir で、live.paths の各パスが実在し（ファイルかフォルダ）、モジュールでも
+// モジュールの中でも記録でもなく、中にモジュール（*.vwlibrary・*.vlb）を含まないことを検証する。
+// モジュールは殻であり、mac ではバンドルの署名が、Windows では読み込み中であることが差し替えを妨げる。
+// 中のモジュールは、Vectorworks が起動時にプラグインとして読み込みうる。live を宣言した版は、
+// 動作中に差し替えるか否かによらず、これを満たさなければインストールしない。
+func checkLive(dir, module string, live *registry.Live) error {
+	for _, p := range live.Paths {
+		if registry.PathWithin(p, module) || registry.PathWithin(p, RecordFile) {
+			return fmt.Errorf("live.paths has %q, which is the module or the record", p)
+		}
+		root := filepath.Join(dir, filepath.FromSlash(p))
+		info, err := os.Lstat(root)
+		if err != nil {
+			return fmt.Errorf("live.paths has %q, which is not in the zip", p)
+		}
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			return fmt.Errorf("live.paths has %q, which is neither a file nor a folder", p)
+		}
+		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if isModuleName(entry.Name()) {
+				return fmt.Errorf("live.paths has %q, which holds a module %s (Vectorworks may load it)", p, entry.Name())
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isModuleName は、name がモジュールの拡張子（*.vwlibrary・*.vlb）を持つか（いずれの OS のものも）。
+func isModuleName(name string) bool {
+	ext := filepath.Ext(name)
+	return strings.EqualFold(ext, ".vwlibrary") || strings.EqualFold(ext, ".vlb")
 }
 
 // extract は zip を dir へ展開する（docs/registry.md「zip の構成」）。展開先の外へ出る項目・
