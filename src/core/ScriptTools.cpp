@@ -19,9 +19,12 @@ namespace {
 //   書き出す際に UnicodeEncodeError で包みが失敗しないように）。print は使用せず、差し替える前の
 //   stdout の write へ書き出す（利用者が builtins.print を置換しても結果を返せるように）。
 // - sys.stdin も空の StringIO にする（input() が入力を待機して停止せずに EOFError となるように）。
-// - compile の構文エラーのみを kind syntax とし（ValueError はソースの NUL）、実行の中で発生した
-//   SyntaxError（exec・import の先）は kind error
-//   とする（行番号が利用者のソースのものではないため）。
+// - compile の失敗のみを kind syntax とし（ValueError はソースの NUL、MemoryError・
+//   RecursionError は複雑すぎて解析できないソース）、実行の中で発生した SyntaxError
+//   （exec・import の先）は kind error とする（行番号が利用者のソースのものではないため）。
+// - SystemExit の値の int・str への変換と、例外の str() は、送出しても包みから抜けないように
+//   捕捉する（抜けると包みの無い SystemExit と同じく Vectorworks が停止しうる。
+//   Findings「Script Execution」）。int の派生型は int.__int__ で変換する。
 // - SystemExit は Python の終了コードの規則（None は 0・整数はその値・他は本文を表示して 1）で
 //   exit_code に変換する。
 // - traceback は利用者のソースの枠（<script>）から始め、linecache に登録してソースの行も表示する。
@@ -57,7 +60,11 @@ def _vw_run(encoded):
                 if status is None:
                     result = {'kind': 'exit', 'exit_code': 0, 'message': ''}
                 elif isinstance(status, int):
-                    result = {'kind': 'exit', 'exit_code': int(status), 'message': ''}
+                    try:
+                        code = int.__int__(status)
+                    except BaseException:
+                        code = 1
+                    result = {'kind': 'exit', 'exit_code': code, 'message': ''}
                 else:
                     try:
                         message = str(status)

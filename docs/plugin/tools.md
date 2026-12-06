@@ -741,6 +741,9 @@ Error Output（mac は `Error Output`、Windows は `ErrorOut.txt`。`IApplicati
   「長く掛かるツール」）。Vectorworks を強制終了する他無く、未保存の変更は失われます。
 - **スクリプト自身が表示するダイアログ（`vs.AlrtDialog` など）は、人が応答するまで戻りません。** プラグインは押しません
   （[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133)）。
+- **スクリプトが開始したスレッドが、実行の後に出力する・`vs.*` を呼び出す場合は扱いません。** SDK 呼び出しはメインスレッドからのみで
+  （CLAUDE.md の 4）、実行の後の出力がどこに届くかは SDK リファレンスで確認していないためです（[#185](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/185)）。
+  スレッドは実行が戻る前に `join` します。
 - **スクリプトが前面の図面を切り替える・閉じる・開く場合は扱いません。** undo の記録を閉じるのは実行の後の前面の図面で、
   前面を戻すのは実行の前の図面が残っている場合のみです。
 - 実行の所要時間は、mac で 20〜80 ms、Windows（仮想環境）で 74〜189 ms 程度です（包みを含む。1 MB のソースで 70 ms・366 ms。

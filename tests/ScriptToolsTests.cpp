@@ -461,6 +461,11 @@ TEST(RunScriptReportsASyntaxErrorWithoutAPosition) {
 		 R"("offset":null,)" +
 		     rest,
 		 "スクリプトに構文エラーがあります（ValueError: null bytes）"},
+	    // 複雑すぎて解析できないソース（compile の MemoryError）。
+	    {R"({"kind":"syntax","type":"MemoryError","message":"too complex","line":null,)"
+		 R"("offset":null,)" +
+		     rest,
+		 "スクリプトに構文エラーがあります（MemoryError: too complex）"},
 	    {R"({"kind":"syntax","type":"SyntaxError","message":"m","line":4,"offset":null,)" + rest,
 		 "スクリプトに構文エラーがあります（4 行目: SyntaxError: m）"}};
 	for (const Case &c : cases) {

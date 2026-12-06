@@ -52,12 +52,9 @@ public:
 			    "Python のエンジン（IPythonScriptEngine）を取得できませんでした");
 		}
 		// RunEx にも同じロガーを渡す（Findings の通り届かないが、届いた場合も失わないように）。
-		// ロガーはプラグインが読み込まれている間保持し、実行のたびに空にする。スクリプトが開始した
-		// スレッドが戻った後に出力すると、エンジンが保持しているロガーに届くため（関数の中の変数で
-		// あれば、破棄された後のものに書き込まれる）。その出力は次の実行で捨てる。
-		static Logger logger;
-		logger.out.clear();
-		logger.err.clear();
+		// スクリプトが開始したスレッドが実行の後に出力する場合は扱わない（docs/plugin/tools.md
+		// 「制約」。ロガーの寿命は SDK リファレンスで未確認）。
+		Logger logger;
 		core::EngineRun result;
 		result.begin =
 		    static_cast<std::uint32_t>(engine->ScriptContext_Begin(TXString(source), &logger));
