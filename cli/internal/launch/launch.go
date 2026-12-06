@@ -1,9 +1,10 @@
 // Package launch は Vectorworks を起動する。
 //
 // 起動は OS の標準の方法のみに依存する。macOS は `open -a`（既に動作していれば前面に表示
-// するのみで、2 つ目は起動しない）。Windows は既定のインストール先の実行ファイルを起動し、既に
-// 動作していれば起動しない（実行ファイルを直接起動すると 2 つ目が起動しうる）。いずれも
-// 既に動作していた場合を成功とし、OS によって結果を変更しない。
+// するのみで、2 つ目は起動しない）。Windows は既定のインストール先の実行ファイルを WMI
+// （Win32_Process.Create）で起動し、既に動作していれば起動しない（実行ファイルを起動すると 2 つ目が
+// 起動しうる）。いずれも既に動作していた場合を成功とし、OS によって結果を変更しない。Windows で
+// WMI を使用する理由は startWMI にある。
 // Windows の既定のインストール先は defaultWindowsExes の固定の候補のみを順に試行し、それ以外の場所は
 // 探索しない（他の場所は app で明示する）。
 // app で明示でき、.app で終わらなければ実行ファイルとしてそのまま起動する（テスト用の代替
@@ -51,10 +52,17 @@ func Command(app string) ([]string, error) {
 // 依存するので、Windows でのみ検証する）。
 func command(goos, app string) ([]string, error) {
 	if app != "" && !(goos == "darwin" && strings.HasSuffix(strings.TrimRight(app, "/"), ".app")) {
-		if info, err := os.Stat(app); err != nil || info.IsDir() {
+		// 絶対パスにして返す（出力する command が、作業フォルダに依存せずに起動したものを示すように。
+		// Windows の WMI は相対パスを呼び出し元の作業フォルダから解決しないため、Start もこれに依存する）。
+		abs, err := filepath.Abs(app)
+		var info os.FileInfo
+		if err == nil {
+			info, err = os.Stat(abs)
+		}
+		if err != nil || info.IsDir() {
 			return nil, fmt.Errorf("%s is not a file", app)
 		}
-		return []string{app}, nil
+		return []string{abs}, nil
 	}
 	switch goos {
 	case "darwin":
@@ -78,8 +86,12 @@ func command(goos, app string) ([]string, error) {
 }
 
 // Start は起動して切り離す（CLI が終了しても Vectorworks は残る。macOS の open は下記の通り終了を
-// 待機する）。Windows で同一の実行ファイルが既に動作していれば、2 つ目を起動せずに成功とする（macOS の
-// open -a が前面に表示するのみで成功するのと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
+// 待機する）。Windows は WMI で起動し（startWMI）、WMI が起動を受け付けたか否かのみを判定する（起動
+// された側の終了は待機しない）。WMI で起動できなければ失敗とし、他の方法では起動しない（呼び出し元の
+// 子孫として起動すると異常終了する環境があるうえ、方法を切り替えて再試行することは CLI に組み込まない
+// ため。docs/design.md「CLI のプリミティブ性の維持」）。Windows で同一の実行ファイルが既に動作していれば、
+// 2 つ目を起動せずに成功とする（macOS の open -a が前面に表示するのみで成功するのと統一し、呼び出し元が
+// OS ごとに区別しなくて済むように）。
 //
 // macOS の open -a は、起動を依頼した時点で終了する（-W を付けないため、Vectorworks の起動や終了は
 // 待機しない）。その終了を待機し、失敗すれば（アプリが見つからない・--app の誤りなど）open の
@@ -87,8 +99,11 @@ func command(goos, app string) ([]string, error) {
 // 待機してから、起動しなかったことを知るため）。待機に上限は設けない（open が依頼の途中で戻らない
 // 場面は確認されておらず、上限を超えて成功と応答すると、失敗を検出できなくなるため）。
 func Start(argv []string) error {
-	if runtime.GOOS == "windows" && windowsRunning(argv[0]) {
-		return nil
+	if argv[0] != macOpen && runtime.GOOS == "windows" {
+		if windowsRunning(argv[0]) {
+			return nil
+		}
+		return startWMI(argv)
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	detach(cmd)

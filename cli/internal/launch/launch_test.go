@@ -16,18 +16,19 @@ import (
 )
 
 // helperEnv が設定されていれば、テストの実行ファイルは Start に起動される側として振る舞い、
-// 指定されたファイルを書き込んで直ちに終了する（TestMain）。
+// 指定されたファイルに親のプロセス ID と作業フォルダを 1 行ずつ（いずれも改行で終える）書き込んで直ちに
+// 終了する（TestMain）。
 const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 
 // helperFailEnv が設定されていれば、起動される側は標識を書き込んだ後、その値を標準エラーに書き込んで
 // コード 1 で終了する（失敗する open の代替。空白のみならば、文言の無い失敗）。
 const helperFailEnv = edition.EnvPrefix + "LAUNCH_TEST_FAIL"
 
-// helperOrphanEnv が設定されていれば、起動される側は、その値の時間だけ待機する子のプロセスを、自身の標準エラーを
+// helperOrphanEnv が設定されていれば、起動される側は、その値の時間の間待機する子のプロセスを、自身の標準エラーを
 // 受け継がせて起動し、直ちに終了する（終了した後も、標準エラーを保持するプロセスが残る open の代替）。
 const helperOrphanEnv = edition.EnvPrefix + "LAUNCH_TEST_ORPHAN"
 
-// helperSleepEnv が設定されていれば、起動される側はその時間だけ待機してから終了する。
+// helperSleepEnv が設定されていれば、起動される側はその時間の間待機してから終了する。
 const helperSleepEnv = edition.EnvPrefix + "LAUNCH_TEST_SLEEP"
 
 func TestMain(m *testing.M) {
@@ -36,7 +37,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	if marker := os.Getenv(helperEnv); marker != "" {
-		_ = os.WriteFile(marker, []byte("started"), 0o600)
+		dir, _ := os.Getwd()
+		_ = os.WriteFile(marker, []byte(fmt.Sprintf("%d\n%s\n", os.Getppid(), dir)), 0o600)
 		if orphan := os.Getenv(helperOrphanEnv); orphan != "" {
 			child := exec.Command(os.Args[0])
 			child.Env = append(os.Environ(), helperSleepEnv+"="+orphan)
@@ -135,7 +137,7 @@ func TestCommandDefault(t *testing.T) {
 	}
 }
 
-// Start は切り離して起動する。切り離しの指定（Setsid・DETACHED_PROCESS）を誤ると
+// Start は切り離して起動する。切り離しの指定（Setsid）や WMI の呼び出し（Windows）を誤ると
 // 起動そのものが失敗するので、各 OS で実際に起動して検証する。
 func TestStartDetaches(t *testing.T) {
 	// テストの実行ファイルを別名で複製して起動する。Windows では同じ名前のプロセス

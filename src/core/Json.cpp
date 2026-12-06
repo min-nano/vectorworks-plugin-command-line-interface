@@ -230,7 +230,7 @@ public:
 		if (value) {
 			skipSpace();
 			if (at_ != text_.size()) {
-				fail("値のあとに余分な文字があります");
+				fail("値の後に余分な文字があります");
 				value.reset();
 			}
 		}
@@ -293,7 +293,7 @@ private:
 			}
 			skipSpace();
 			if (!consume(':')) {
-				return fail("キーのあとに : がありません");
+				return fail("キーの後に : がありません");
 			}
 			skipSpace();
 			std::optional<Json> value = parseValue(depth);
@@ -419,13 +419,13 @@ private:
 			break;
 		default:
 			at_ -= 2;
-			fail("知らないエスケープです");
+			fail("未知のエスケープです");
 			return false;
 		}
 		std::optional<char32_t> unit = hex4(at_);
 		if (!unit) {
 			at_ -= 2;
-			fail("\\u のあとに 16 進の 4 桁がありません");
+			fail("\\u の後に 16 進の 4 桁がありません");
 			return false;
 		}
 		at_ += 4;
@@ -471,11 +471,11 @@ private:
 		consume('-');
 		// 先頭の 0 の後には数字を続けられない。
 		if (!consume('0') && !skipDigits()) {
-			return fail(start == at_ ? "値として読めない文字です" : "- のあとに数字がありません");
+			return fail(start == at_ ? "値として解釈できない文字です" : "- の後に数字がありません");
 		}
 		if (consume('.')) {
 			if (!skipDigits()) {
-				return fail("小数点のあとに数字がありません");
+				return fail("小数点の後に数字がありません");
 			}
 		}
 		if (at_ < text_.size() && (text_[at_] == 'e' || text_[at_] == 'E')) {
@@ -494,7 +494,7 @@ private:
 
 	std::optional<Json> parseLiteral(std::string_view word, Json value) {
 		if (text_.substr(at_, word.size()) != word) {
-			return fail("値として読めない文字です");
+			return fail("値として解釈できない文字です");
 		}
 		at_ += word.size();
 		return value;

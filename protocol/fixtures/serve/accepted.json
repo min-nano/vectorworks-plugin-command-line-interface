@@ -1,7 +1,7 @@
 {
-	"description": "読める要求の既定と境目。args の省略・null は {}、session の null・空の文字列は省略と同じ、知らないキーは無視、キーは大文字と小文字を区別、同じキーは後のもの、文字列の不正な UTF-8 と対にならないサロゲートは U+FFFD、数は綴りのまま、深さ 64 と 1 MiB ちょうどは受け付ける",
+	"description": "解釈できる要求の既定値と境界。args の省略・null は {}、session の null・空の文字列は省略と同じ、未知のキーは無視、キーは大文字と小文字を区別、同一のキーは後のもの、文字列の不正な UTF-8 と対にならないサロゲートは U+FFFD、数は綴りのまま、深さ 64 と 1 MiB ちょうどは受け付ける",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {
 				"args-missing": "echo-no-args.json",

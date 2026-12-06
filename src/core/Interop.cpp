@@ -152,7 +152,7 @@ std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::s
 		}
 		for (const Json::Member &member : value.members()) {
 			if (member.first != "red" && member.first != "green" && member.first != "blue") {
-				why = "知らないキーがあります: " + member.first;
+				why = "未知のキーがあります: " + member.first;
 				return false;
 			}
 		}
@@ -192,7 +192,7 @@ std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::s
 		}
 		for (const Json::Member &member : value.members()) {
 			if (member.first != "x" && member.first != "y" && (!withZ || member.first != "z")) {
-				why = "知らないキーがあります: " + member.first;
+				why = "未知のキーがあります: " + member.first;
 				return false;
 			}
 		}
@@ -695,7 +695,7 @@ Json callProviderTool(ProviderLink &link, const ProviderTool &tool, const Json &
 			return param.name == member.first && param.type->direction != Out;
 		});
 		if (known == tool.params.end()) {
-			return invalidArgs("知らない引数です: " + member.first);
+			return invalidArgs("未知の引数です: " + member.first);
 		}
 	}
 	std::vector<ArgValue> values;

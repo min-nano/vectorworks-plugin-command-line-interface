@@ -1,12 +1,12 @@
 {
-	"description": "占有（通信規則「占有」の表）。$session は発行された印に置き換える",
+	"description": "占有（通信規則「占有」の表）。$session は発行されたセッション ID に置き換える",
 	"steps": [
 		{
-			"description": "ロックを取る（空のスプールなので何も消さない）",
+			"description": "ロックを取得する（空のスプールなので何も削除しない）",
 			"expect": {"files": ["bridge.lock"]}
 		},
 		{
-			"description": "誰も占有していない。@session_end と種類 write・app は no_session、印を載せた @session_start も no_session。種類 read は印を見ずに実行する",
+			"description": "占有されていない。@session_end と種類 write・app は no_session、セッション ID を付与した @session_start も no_session。種類 read はセッション ID を照合せずに実行する",
 			"requests": {
 				"1-quit": "quit.json",
 				"2-end": "session-end.json",
@@ -47,7 +47,7 @@
 			}
 		},
 		{
-			"description": "印を発行する",
+			"description": "セッション ID を発行する",
 			"requests": {"start": "session-start.json"},
 			"expect": {
 				"responses": {"start": {"ok": true, "result": {"session": "$session"}}},
@@ -55,7 +55,7 @@
 			}
 		},
 		{
-			"description": "占有されている。@session_start と、その印の無い @session_end・種類 write・app は occupied。種類 read と @tools は誰にでも答え、表に無い道具は占有に照らさずに unknown_tool",
+			"description": "占有されている。@session_start と、そのセッション ID の無い @session_end・種類 write・app は occupied。種類 read と @tools はいずれの呼び出し元にも応答し、一覧に無いツールは占有と照合せずに unknown_tool",
 			"requests": {
 				"a-start": "session-start.json",
 				"b-echo": "echo.json",
@@ -139,7 +139,7 @@
 			}
 		},
 		{
-			"description": "占有を終える",
+			"description": "占有を終了する",
 			"requests": {"end": "session-end-in-session.json"},
 			"expect": {
 				"responses": {"end": {"ok": true, "result": {"ended": true}}},
@@ -147,7 +147,7 @@
 			}
 		},
 		{
-			"description": "終えた印を載せた種類 write は no_session、種類 read は印を見ずに実行する。同じ回の中でも、発行した印はその後の要求に効く",
+			"description": "終了したセッション ID を付与した種類 write は no_session、種類 read はセッション ID を照合せずに実行する。同じ回の中でも、発行したセッション ID はその後の要求に適用される",
 			"requests": {
 				"a-echo": "echo-in-session.json",
 				"b-edit": "edit-in-session.json",
