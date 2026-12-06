@@ -16,7 +16,8 @@ import (
 )
 
 // helperEnv が設定されていれば、テストの実行ファイルは Start に起動される側として振る舞い、
-// 指定されたファイルに親のプロセス ID と作業フォルダを 1 行ずつ書き込んで直ちに終了する（TestMain）。
+// 指定されたファイルに親のプロセス ID と作業フォルダを 1 行ずつ（いずれも改行で終える）書き込んで直ちに
+// 終了する（TestMain）。
 const helperEnv = edition.EnvPrefix + "LAUNCH_TEST_MARKER"
 
 // helperFailEnv が設定されていれば、起動される側は標識を書き込んだ後、その値を標準エラーに書き込んで
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 	}
 	if marker := os.Getenv(helperEnv); marker != "" {
 		dir, _ := os.Getwd()
-		_ = os.WriteFile(marker, []byte(fmt.Sprintf("%d\n%s", os.Getppid(), dir)), 0o600)
+		_ = os.WriteFile(marker, []byte(fmt.Sprintf("%d\n%s\n", os.Getppid(), dir)), 0o600)
 		if orphan := os.Getenv(helperOrphanEnv); orphan != "" {
 			child := exec.Command(os.Args[0])
 			child.Env = append(os.Environ(), helperSleepEnv+"="+orphan)

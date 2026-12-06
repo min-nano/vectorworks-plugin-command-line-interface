@@ -27,14 +27,13 @@ func TestStartWMIStartsOutsideTheCaller(t *testing.T) {
 	if err := Start([]string{`.\` + filepath.Base(exe)}); err != nil {
 		t.Fatal(err)
 	}
-	// 標識は書き込みの途中で読み取りうるので、2 行が揃うまで待機する。
+	// 標識は書き込みの途中で読み取りうるので、最後の改行まで揃うまで待機する。
 	deadline := time.Now().Add(10 * time.Second)
 	var lines []string
 	for {
-		if data, err := os.ReadFile(marker); err == nil {
-			if lines = strings.SplitN(string(data), "\n", 2); len(lines) == 2 {
-				break
-			}
+		if data, err := os.ReadFile(marker); err == nil && strings.Count(string(data), "\n") == 2 {
+			lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the started process did not run")
@@ -70,7 +69,7 @@ func TestCommandLine(t *testing.T) {
 	if got := commandLine([]string{exe}); got != `"`+exe+`"` {
 		t.Errorf("got %s", got)
 	}
-	if got := encodeCommand("a"); got != "YQA=" {
-		t.Errorf("encodeCommand: got %s", got)
+	if dir, err := systemDirectory(); err != nil || !filepath.IsAbs(dir) {
+		t.Errorf("systemDirectory: got %q, %v", dir, err)
 	}
 }
