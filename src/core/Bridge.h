@@ -32,15 +32,21 @@ public:
 	explicit Bridge(std::string dir) : dir_(std::move(dir)) {}
 
 	bool locked() const { return lock_.held(); }
+	// lockRemoved は、保持しているロックのファイルが削除されたか（Lock::removed）。
+	bool lockRemoved() const { return lock_.removed(); }
+	// unlock はロックを手放す（次の lock で取得し直す）。
+	void unlock() { lock_.release(); }
 
-	// prepare はスプールが存在しなければ作成する（親も存在しなければ作成する。POSIX は 0700）。
-	// 所有者と権限は確認しない。
+	// prepare はスプールが存在しなければ作成する（POSIX は 0700）。所有者と権限は確認しない。
+	// 親（<Plug-Ins>/cli）は作成しない（モジュールがそこにあるので通常は存在する。
+	// cli ごと削除・移動された後に、空の cli/spool を作成して以後の install を妨げないように）。
 	bool prepare(std::string &error);
 
-	// lock は bridge.lock を取得する。取得できた場合は破棄するまで解放しない。
+	// lock は bridge.lock を取得する。取得できた場合は破棄するまで解放しない（unlock を除く）。
 	files::Lock::Result lock(std::string &error);
 
-	// sweep は前回の残存物を削除する。ロックを取得した直後に 1 度のみ呼ぶ。削除するのは要求・応答・
+	// sweep は前回の残存物を削除する。ロックを取得した直後に 1 度のみ呼ぶ（削除されたロックを
+	// 取得し直した場合は、その直後にも呼ぶ）。削除するのは要求・応答・
 	// 待機標識・書き込み途中のファイルの内、待機標識を取得できる・存在しない id のもの（id は
 	// ファイル名の最初の . より前）。
 	void sweep();

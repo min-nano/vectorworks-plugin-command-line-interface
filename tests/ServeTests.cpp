@@ -378,6 +378,7 @@ TEST(ServeAnswersInternalForABrokenInputSchema) {
 
 TEST(ServeCreatesTheSpool) {
 	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
 	Server server(dir.sub("cli/spool"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
@@ -409,6 +410,58 @@ TEST(ServeReportsAnErrorWhenTheLockCannotBeOpened) {
 	CHECK(std::filesystem::remove(dir.path() / "bridge.lock"));
 	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
 }
+
+#ifndef _WIN32
+// 受付処理の最中にスプールが削除されたら（POSIX は保持しているロックも削除できる）、次の回に
+// スプールを作成し直してロックを取得し直し、受付処理に戻る（Vectorworks を再起動しなくてよい）。
+TEST(ServeTakesTheLockAgainWhenTheSpoolIsRemoved) {
+	TempDir dir;
+	gCalls.clear();
+	Server server(dir.utf8Path());
+	Caller caller(dir);
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path());
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "bridge.lock"));
+	// 呼び出し元は、作成し直されたロックが取得されている（動作中である）と判定する。
+	files::Lock other;
+	std::string error;
+	CHECK(other.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Busy);
+	caller.put("1", R"({"tool":"first"})");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK_EQ(gCalls, (std::vector<std::string>{"first"}));
+	CHECK(caller.ok("1"));
+}
+
+// スプールが移動されたのみならば、移動された先のロックを保持し続け、元の場所にスプールを作成しない
+// （install・uninstall は、移動したロックで実行中の Vectorworks を検出する）。
+TEST(ServeKeepsTheLockWhenTheSpoolIsMoved) {
+	TempDir dir;
+	Server server(dir.sub("spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::rename(dir.path() / "spool", dir.path() / "moved");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(!std::filesystem::exists(dir.path() / "spool"));
+	std::string error;
+	files::Lock moved;
+	CHECK(moved.take(dir.sub("moved/bridge.lock"), error) == files::Lock::Result::Busy);
+}
+
+// スプールの親（<Plug-Ins>/cli）ごと削除されたら、ロックを手放し、親を作成し直さない（誤りを返して
+// 次の回に再試行する）。親が戻れば、スプールを作成して取得する。
+TEST(ServeDoesNotRecreateTheParentOfTheSpool) {
+	TempDir dir;
+	std::filesystem::create_directory(dir.path() / "cli");
+	Server server(dir.sub("cli/spool"));
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	std::filesystem::remove_all(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Error);
+	CHECK(!std::filesystem::exists(dir.path() / "cli"));
+	std::filesystem::create_directory(dir.path() / "cli");
+	CHECK(server.serve(kTools, kNow).phase == Phase::Serving);
+	CHECK(std::filesystem::exists(dir.path() / "cli" / "spool" / "bridge.lock"));
+}
+#endif
 
 // 読み取れない要求（名前にディレクトリがある）は通知せずに飛ばし（応答しない）、残りに応答する
 // （通信規則「プラグイン側の義務」）。
