@@ -218,6 +218,14 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 		refuseAll();
 		return result;
 	}
+	// 保持しているロックのファイルが削除されたら（rm でスプールを削除されたなど）、
+	// 呼び出し元からは停止中に見える。手放して、スプールを作成し直して取得する
+	// （Vectorworks を再起動しなくても受付処理に戻るように）。移動されたのみならば
+	// 保持し続ける（install・uninstall は、移動したロックで実行中の Vectorworks を
+	// 検出する。Finder でゴミ箱へ入れることも移動である）。
+	if (bridge_.locked() && bridge_.lockRemoved()) {
+		bridge_.unlock();
+	}
 	if (!bridge_.locked()) {
 		if (!bridge_.prepare(result.message)) {
 			result.phase = Phase::Error;
@@ -239,7 +247,22 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 	// 戻る際（例外で抜ける場合も）に解除する。
 	ScopedFlag serving(serving_);
 	for (const std::string &id : bridge_.poll()) {
-		std::optional<std::string> text = held(id);
+		// 要求ごとに例外を捕捉する（取り出した要求に応答せずに、
+		// 残りの要求を次の回へ残さないように）。held が要求を削除した後に
+		// 例外を送出したら（待機標識の確認・no_wait の応答の途中）、
+		// 実行していないことを internal で応答する（応答しなければ、
+		// 呼び出し元は「実行されたかもしれない」で終了する）。削除する前
+		// ならば、要求は残っているため、次の回に処理する。
+		bool taken = false;
+		std::optional<std::string> text;
+		try {
+			text = held(id, taken);
+		} catch (...) {
+			if (taken) {
+				replyQuietly(id, internalFailure_);
+			}
+			continue;
+		}
 		if (!text) {
 			continue;
 		}
@@ -247,7 +270,7 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 		// 「実行されたかもしれない」で終了する）。ツールの外（セッション ID の乱数・メモリの不足
 		// など）で送出された例外も internal で応答する。catch の中では確保しない（事前に書き出した
 		// 応答を指すのみ）。応答を書き込む reply はパスを構築するため確保する。そこでも
-		// 確保できなければ、例外は serve の外（Clock）へ送出され、この要求には応答しない。
+		// 確保できなければ、書き込めなかったものとし（replyQuietly）、この要求には応答しない。
 		Outcome outcome;
 		const std::string *body = nullptr;
 		try {
@@ -258,8 +281,10 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 			body = &internalFailure_;
 		}
 		// 占有のセッション ID と終了の依頼は、応答を書き込めた場合のみ反映する（Serve.h。通信規則
-		// 「占有」）。
-		if (!bridge_.reply(id, *body)) {
+		// 「占有」）。書き込みの途中で例外を送出した場合（パスを構築する際の
+		// メモリの不足など）も、書き込めなかったものとして扱い、残りの要求を
+		// 処理する。
+		if (!replyQuietly(id, *body)) {
 			continue;
 		}
 		if (outcome.session) {
@@ -273,11 +298,22 @@ ServeResult Server::serve(std::span<const Tool> tools, std::int64_t nowNanos, Ac
 	return result;
 }
 
-std::optional<std::string> Server::held(const std::string &id) {
+bool Server::replyQuietly(const std::string &id, const std::string &body) {
+	try {
+		fault("reply");
+		return bridge_.reply(id, body);
+	} catch (...) {
+		return false;
+	}
+}
+
+std::optional<std::string> Server::held(const std::string &id, bool &taken) {
 	std::optional<std::string> text = bridge_.take(id);
 	if (!text) {
 		return std::nullopt;
 	}
+	taken = true;
+	fault("held");
 	// 削除した直後、実行する前に、呼び出し元が待機しているかを確認する（通信規則「待機標識」）。
 	switch (bridge_.waitState(id)) {
 	case files::WaitState::Released:
@@ -305,7 +341,8 @@ void Server::refuseAll() {
 	// SDK と Vectorworks のフレームを越えて巻き戻るため、ここで捕捉する。
 	try {
 		for (const std::string &id : bridge_.poll()) {
-			if (held(id)) {
+			bool taken = false;
+			if (held(id, taken)) {
 				bridge_.reply(id, nestedRefusal_);
 			}
 		}

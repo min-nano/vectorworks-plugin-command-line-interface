@@ -358,12 +358,7 @@ func TestLiveInstallGoesOnFromPending(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(dest, "payload")); err != nil {
 		t.Fatal(err)
 	}
-	if err := editRecord(dest, func(fields map[string]json.RawMessage) bool {
-		fields["live_pending"] = rawJSON("t2")
-		return true
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.editDemoRecord(func(fields map[string]json.RawMessage) { fields["live_pending"] = rawJSON("t2") })
 	h.holdLock()
 	h.publish(h.liveRelease("t2", "s1", nil))
 	if result, err := Install(h.liveOptions(), "demo", "t2", false); err != nil || !result.Live {

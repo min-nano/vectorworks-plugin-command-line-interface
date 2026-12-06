@@ -29,30 +29,33 @@ func liveSetup(t *testing.T, paths []string) *harness {
 // editDemoRecord は、<Plug-Ins>/demo/ の記録を edit で書き換える（記録の状態を作るため）。
 func (h *harness) editDemoRecord(edit func(fields map[string]json.RawMessage)) {
 	h.t.Helper()
-	err := editRecord(filepath.Join(h.plugins, "demo"), func(fields map[string]json.RawMessage) bool {
+	dir := filepath.Join(h.plugins, "demo")
+	err := editRecord(dir, func(fields map[string]json.RawMessage) bool {
 		edit(fields)
 		return true
-	})
+	}, func(path string, data []byte) error { return replaceFile(path, dir, data) })
 	if err != nil {
 		h.t.Fatal(err)
 	}
 }
 
-// failRecordWriteFrom は、dir の記録の n 回目以降の書き換えを失敗させる（それより前の書き換えは通す）。
+// failRecordWriteFrom は、<Plug-Ins>/demo/ の記録の n 回目以降の書き換えを失敗させる（それより前の書き換えは
+// 通す）。一時ファイルは構築の場所に書き込まれ、構築の際の記録の書き込みと場所も名前も同じであるため、書き込む
+// 内容で区別する（構築の際は hook_pending を含み、書き換えは含まない。failRecordWrite と同じ）。
 // 返す関数で途中でも元に戻せる。
-func failRecordWriteFrom(t *testing.T, dir string, n int) (restore func()) {
+func failRecordWriteFrom(t *testing.T, h *harness, n int) (restore func()) {
 	t.Helper()
-	prefix := filepath.Join(dir, RecordFile) + ".new-"
+	prefix := filepath.Join(h.work, "staging", "demo", RecordFile) + ".new-"
 	count := 0
-	return writeFileWhen(t, func(path string) error {
-		if !strings.HasPrefix(path, prefix) {
-			return nil
+	original := writeFile
+	return swap(t, &writeFile, func(path string, data []byte, perm fs.FileMode) error {
+		if strings.HasPrefix(path, prefix) && !strings.Contains(string(data), "hook_pending") {
+			count++
+			if count >= n {
+				return errInjected
+			}
 		}
-		count++
-		if count >= n {
-			return errInjected
-		}
-		return nil
+		return original(path, data, perm)
 	})
 }
 
@@ -151,7 +154,7 @@ func TestLiveInstallFailsBeforeSwapping(t *testing.T) {
 			want:   "cannot check",
 		},
 		"the record cannot be written": {
-			inject: func(t *testing.T, h *harness) { failRecordWrite(t, filepath.Join(h.plugins, "demo")) },
+			inject: func(t *testing.T, h *harness) { failRecordWrite(t, h, "demo") },
 			want:   "nothing is changed",
 		},
 	} {
@@ -217,7 +220,7 @@ func failPlacingCatalog(t *testing.T) (restore func()) {
 func TestLiveInstallUndoCannotRestoreTheRecord(t *testing.T) {
 	h := liveSetup(t, nil)
 	restoreRename := failPlacingCatalog(t)
-	restoreWrite := failRecordWriteFrom(t, filepath.Join(h.plugins, "demo"), 2)
+	restoreWrite := failRecordWriteFrom(t, h, 2)
 	_, err := Install(h.liveOptions(), "demo", "t2", false)
 	if err == nil || !strings.Contains(err.Error(), "cannot be restored") || !strings.Contains(err.Error(), "--live") {
 		t.Fatal(err)
@@ -278,7 +281,7 @@ func TestLiveInstallCannotDeleteThePreviousParts(t *testing.T) {
 // 載せ直す。
 func TestLiveInstallCannotUpdateTheRecord(t *testing.T) {
 	h := liveSetup(t, nil)
-	restore := failRecordWriteFrom(t, filepath.Join(h.plugins, "demo"), 2)
+	restore := failRecordWriteFrom(t, h, 2)
 	_, err := Install(h.liveOptions(), "demo", "t2", false)
 	if err == nil || !strings.Contains(err.Error(), "are in place") || !strings.Contains(err.Error(), "--live") {
 		t.Fatal(err)
@@ -331,6 +334,9 @@ func TestEditRecordRefusesNull(t *testing.T) {
 	err := editRecord(dir, func(map[string]json.RawMessage) bool {
 		t.Error("edited a null record")
 		return true
+	}, func(string, []byte) error {
+		t.Error("wrote a null record")
+		return nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "null") {
 		t.Fatal(err)

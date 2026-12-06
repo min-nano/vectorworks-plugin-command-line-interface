@@ -86,17 +86,15 @@ func TestCallTimeoutWithdrawsRequest(t *testing.T) {
 	assertNoFiles(t, dir, WaitSuffix)
 }
 
-// 猶予の間に届いた no_wait は「実行しなかった」なので、ツールの失敗ではなく ErrNoWait。
-func TestCallNoWaitDuringGrace(t *testing.T) {
+// 待機を中止した後、最後の確認までに届いた no_wait は「実行しなかった」なので、ツールの失敗ではなく
+// ErrNoWait。
+func TestCallNoWaitAfterWithdrawal(t *testing.T) {
 	dir, _ := fakeplugin.NewHeldDir(t)
-	taken := takeRequest(t, dir)
-	go func() {
-		id := <-taken
-		// 期限（200 ms）を過ぎ、.wait が消失してから拒否する
-		time.Sleep(400 * time.Millisecond)
+	takeRequest(t, dir)
+	bridge := WithAfterWithdraw(Open(dir), func(id string) {
 		_ = WriteAtomically(filepath.Join(dir, id+ResponseSuffix), []byte(`{"ok":false,"code":"no_wait","error":"no wait file"}`))
-	}()
-	_, err := Open(dir).Call("ping", nil, "", 200*time.Millisecond)
+	})
+	_, err := bridge.Call("ping", nil, "", 200*time.Millisecond)
 	if !errors.Is(err, ErrNoWait) {
 		t.Fatalf("want ErrNoWait, got %v", err)
 	}
@@ -307,29 +305,31 @@ func answer(t *testing.T, dir, text string) {
 	}()
 }
 
-// 待機を中止した時点で要求が既に受け取られており、猶予の間にも応答が無ければ ErrNoResponse
-// （「実行されていない」と区別する）。
+// 待機を中止した時点で要求が既に受け取られており、応答が届いていなければ、待機を延長せずに
+// ErrNoResponse（「実行されていない」と区別する）。
 func TestCallTakenWithoutResponse(t *testing.T) {
-	SetTakenGrace(t, 200*time.Millisecond)
 	dir, _ := fakeplugin.NewHeldDir(t)
 	taken := takeRequest(t, dir)
+	start := time.Now()
 	_, err := Open(dir).Call("ping", nil, "", 200*time.Millisecond)
 	if !errors.Is(err, ErrNoResponse) || errors.Is(err, ErrTimeout) {
 		t.Fatalf("want ErrNoResponse, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+		t.Fatalf("waited beyond the deadline: %s", elapsed)
 	}
 	<-taken
 	assertNoFiles(t, dir, WaitSuffix)
 }
 
-// 受け取られた要求の応答が期限の後、猶予の内に届けば、その応答で終了する（ErrNoResponse では
-// ない）。届いた応答が破損していれば ErrMalformedResponse（応答は届いており、書き手の不具合
-// なので）。
+// 受け取られた要求の応答が、待機を中止した後、最後の確認までに届いていれば、その応答で終了する
+// （ErrNoResponse ではない）。届いた応答が破損していれば ErrMalformedResponse（応答は届いており、
+// 書き手の不具合なので）。
 //
-// 時間に依存しないよう、要求を受け取ってから、Call が待機を中止した（.wait を削除した）のを確認して
-// 応答する。こうすると必ず猶予の分岐を通過する。期限（1 秒）は受け取り（10 ms ごとの巡回）に十分な
-// 長さにする。受け取りが期限に間に合わなければ、Call は要求を削除して ErrTimeout で終了し、テストは
-// 失敗する（いずれの分岐を通過したかが判明する）。
-func TestCallTakenThenAnsweredInGrace(t *testing.T) {
+// 時間に依存しないよう、最後の確認の直前（WithAfterWithdraw）に応答を書き込む。期限（1 秒）は
+// 受け取り（10 ms ごとの巡回）に十分な長さにする。受け取りが期限に間に合わなければ、Call は要求を
+// 削除して ErrTimeout で終了し、テストは失敗する（いずれの分岐を通過したかが判明する）。
+func TestCallTakenThenAnsweredBeforeTheLastCheck(t *testing.T) {
 	for _, c := range []struct {
 		name, response string
 		check          func(*Response, error) bool
@@ -340,33 +340,21 @@ func TestCallTakenThenAnsweredInGrace(t *testing.T) {
 		{"malformed", `{"ok":tr`, func(_ *Response, err error) bool {
 			return errors.Is(err, ErrMalformedResponse)
 		}},
-		// null は JSON として読み取れるが、応答のオブジェクトではない（届かなかったとみなして
-		// 待機し続けない）。
+		// null は JSON として読み取れるが、応答のオブジェクトではない（届かなかったとみなさない）。
 		{"null", `null`, func(_ *Response, err error) bool {
 			return errors.Is(err, ErrMalformedResponse)
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			SetTakenGrace(t, 5*time.Second)
 			dir, _ := fakeplugin.NewHeldDir(t)
-			taken := takeRequest(t, dir)
-			go func() {
-				var id string
-				select {
-				case id = <-taken:
-				case <-t.Context().Done():
-					return
-				}
-				for exists(filepath.Join(dir, id+WaitSuffix)) {
-					select {
-					case <-t.Context().Done():
-						return
-					case <-time.After(10 * time.Millisecond):
-					}
+			takeRequest(t, dir)
+			bridge := WithAfterWithdraw(Open(dir), func(id string) {
+				if exists(filepath.Join(dir, id+WaitSuffix)) {
+					t.Error("the wait file remains before the last check")
 				}
 				_ = WriteAtomically(filepath.Join(dir, id+ResponseSuffix), []byte(c.response))
-			}()
-			response, err := Open(dir).Call("ping", nil, "", time.Second)
+			})
+			response, err := bridge.Call("ping", nil, "", time.Second)
 			if !c.check(response, err) {
 				t.Fatalf("%+v %v", response, err)
 			}
@@ -537,7 +525,7 @@ func TestIsObject(t *testing.T) {
 
 // 届いた応答の読み取り方と検証（docs/protocol.md「応答」「互換性」）。ファイルを使用せずに、
 // pollResponse と同じ decodeResponse で読み取り、checkResponse で検証する（Call がこの 2 つを通す
-// ことは TestCallPassesDetail・TestCallStopsOnMalformedResponse・TestCallTakenThenAnsweredInGrace
+// ことは TestCallPassesDetail・TestCallStopsOnMalformedResponse・TestCallTakenThenAnsweredBeforeTheLastCheck
 // が検証する）。
 func TestCheckResponse(t *testing.T) {
 	const malformed = "malformed"

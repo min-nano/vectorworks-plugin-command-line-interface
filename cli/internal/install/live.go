@@ -164,10 +164,12 @@ func livePlaces(p places, installed *Record) error {
 // へ）・載せる（新しい版の paths の順に構築の場所から）を名前の変更で行い、記録を新しいタグにする。古い版と
 // 新しい版が同時に並ぶ瞬間を作らない。途中で失敗したら逆の順に戻す。
 func (o *Options) swapLive(p places, name, tag string, oldPaths []string, live *registry.Live, again string) error {
+	// 一時ファイルは構築の場所（新しい版を置いている。clearHookPending と同じ理由）に書き込む。
+	write := func(path string, data []byte) error { return replaceFile(path, p.stageDir, data) }
 	err := editRecord(p.dest, func(fields map[string]json.RawMessage) bool {
 		fields["live_pending"] = rawJSON(tag)
 		return true
-	})
+	}, write)
 	if err != nil {
 		_ = removeStaging(p)
 		return fmt.Errorf("cannot write the record in %s (%v); nothing is changed, run %s again", p.dest, err, again)
@@ -187,12 +189,13 @@ func (o *Options) swapLive(p places, name, tag string, oldPaths []string, live *
 			}
 		}
 		syncMoves(p.dest, p.old, p.staging)
-		_ = removeStaging(p)
-		_ = removeAll(p.liveOld)
+		// 記録を戻してから構築の場所を削除する（一時ファイルを構築の場所に書き込むため）。
 		err := editRecord(p.dest, func(fields map[string]json.RawMessage) bool {
 			delete(fields, "live_pending")
 			return true
-		})
+		}, write)
+		_ = removeStaging(p)
+		_ = removeAll(p.liveOld)
 		if err != nil {
 			return fmt.Errorf("%w; the previous parts are put back, but the record cannot be restored (%v): "+
 				"run %s again", cause, err, again)
@@ -232,7 +235,7 @@ func (o *Options) swapLive(p places, name, tag string, oldPaths []string, live *
 		fields["live"] = rawJSON(live)
 		delete(fields, "live_pending")
 		return true
-	})
+	}, write)
 	// 外した前の版は、記録を更新できなくても削除する（新しい版は載っており、記録の live_pending が残れば、
 	// 次の install --live が続きとして載せ直す）。
 	_ = removeStaging(p)

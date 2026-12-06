@@ -203,9 +203,27 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 			return nil, false, fmt.Errorf("%w; nothing is removed", checkError(p.marker, err, uninstallCommand(name)))
 		}
 		record, ok := checkedRecord(p.oldDir, name)
-		if !markerThere || !ok {
-			return nil, false, fmt.Errorf("%s was left by an install or uninstall that stopped halfway, and %s is not there; "+
-				"it may be the only copy of %s. Move it back to %s or delete it", p.oldDir, p.dest, name, p.dest)
+		// 記録を読み取れなければ（権限・ウイルス対策が開いているなど。存在しないことを除く）、記録が誤って
+		// いるとは判断せず、何も変更せずに再実行を案内する（下の案内は削除を示すため、正しい記録の版を
+		// 手作業で削除させ、uninstall のフックを実行させないことになる）。
+		recordPath := filepath.Join(p.oldDir, RecordFile)
+		if _, err := os.ReadFile(recordPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, false, fmt.Errorf("%w; nothing is removed", checkError(recordPath, err, uninstallCommand(name)))
+		}
+		if !ok {
+			// 記録が無い・一致しない・module が無いものは、戻しても uninstall の安全弁が拒否するため、
+			// 削除することのみを案内する（vw2026 は削除しない。遵守事項 9）。
+			return nil, false, fmt.Errorf("%s, and it has no record that "+edition.Command+" installed %s there "+
+				"(or its module is missing), so uninstall does not remove it; copy out anything you need from it "+
+				"and delete it", leftHalfway(p), name)
+		}
+		if !markerThere {
+			// uninstall は戻すことを案内する（削除のみとする install と異なる）。手作業で削除すると、
+			// uninstall のフックが実行されず、フックが外部で変更したもの（cli なら PATH）が残るため。
+			// 戻したものが CLI を欠いていても（install の sidestep）、uninstall は記録と module のみを
+			// 確認し、フックを実行してから削除する。
+			return nil, false, fmt.Errorf("%s; move it back to %s, then run %s again (it runs the uninstall "+
+				"hook and removes it)", leftHalfway(p), p.dest, uninstallCommand(name))
 		}
 		return record, true, nil
 	}

@@ -104,7 +104,7 @@ func TestReplaceFileSyncsBeforeRename(t *testing.T) {
 		}
 		return nil
 	})
-	if err := replaceFile(path, []byte("new")); err != nil {
+	if err := replaceFile(path, dir, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	if !renamed || !log.dir(dir) {
@@ -126,7 +126,7 @@ func TestReplaceFileIgnoresTheFolderSync(t *testing.T) {
 		}
 		return nil
 	})
-	if err := replaceFile(path, []byte("new")); err != nil {
+	if err := replaceFile(path, dir, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "new" {

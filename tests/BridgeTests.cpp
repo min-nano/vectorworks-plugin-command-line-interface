@@ -11,6 +11,8 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #else
@@ -102,19 +104,23 @@ TEST(FilesJoinAddsOneSeparator) {
 #endif
 }
 
-TEST(BridgePrepareCreatesMissingParents) {
+// prepare はスプールのみを作成し、親は作成しない（cli ごと削除・移動された後に空の cli/spool を
+// 作成しないように）。
+TEST(BridgePrepareCreatesOnlyTheSpool) {
 	TempDir dir;
-	Bridge bridge(dir.sub("a/b/spool"));
+	Bridge bridge(dir.sub("a/spool"));
 	std::string error;
+	CHECK(!bridge.prepare(error));
+	CHECK(!error.empty());
+	CHECK(!std::filesystem::exists(dir.path() / "a"));
+	std::filesystem::create_directory(dir.path() / "a");
 	CHECK(bridge.prepare(error));
-	CHECK(std::filesystem::is_directory(dir.path() / "a" / "b" / "spool"));
+	CHECK(std::filesystem::is_directory(dir.path() / "a" / "spool"));
 	// 既にあれば何もしない。
 	CHECK(bridge.prepare(error));
 #ifndef _WIN32
 	struct stat info{};
-	CHECK(::stat(dir.sub("a/b/spool").c_str(), &info) == 0);
-	CHECK_EQ(info.st_mode & 0777u, 0700u);
-	CHECK(::stat(dir.sub("a").c_str(), &info) == 0);
+	CHECK(::stat(dir.sub("a/spool").c_str(), &info) == 0);
 	CHECK_EQ(info.st_mode & 0777u, 0700u);
 #endif
 }
@@ -144,6 +150,33 @@ TEST(BridgeLockIsExclusiveAndReleasedOnDestruction) {
 	// bridge.lock は消さない。
 	CHECK(exists(dir, "bridge.lock"));
 }
+
+// removed は、保持しているロックのファイルが削除されたかを返す。保持していなければ偽。
+TEST(LockIsNotRemovedWhileItsFileRemains) {
+	TempDir dir;
+	files::Lock lock;
+	std::string error;
+	CHECK(!lock.removed());
+	CHECK(lock.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Taken);
+	CHECK(!lock.removed());
+	lock.release();
+	CHECK(!lock.removed());
+}
+
+#ifndef _WIN32
+// POSIX は保持しているファイルも削除・移動できる。削除されれば真、移動されたのみならば偽（install・
+// uninstall は移動したロックで実行中の Vectorworks を検出する）。
+TEST(LockIsRemovedOnlyWhenItsFileIsDeleted) {
+	TempDir dir;
+	files::Lock lock;
+	std::string error;
+	CHECK(lock.take(dir.sub("bridge.lock"), error) == files::Lock::Result::Taken);
+	std::filesystem::rename(dir.path() / "bridge.lock", dir.path() / "moved");
+	CHECK(!lock.removed());
+	CHECK(std::filesystem::remove(dir.path() / "moved"));
+	CHECK(lock.removed());
+}
+#endif
 
 TEST(BridgeLockFailsWhenTheSpoolIsMissing) {
 	TempDir dir;
@@ -269,6 +302,23 @@ TEST(BridgeReplyFailsWithoutLeavingTempWhenItCannotRename) {
 }
 
 #ifndef _WIN32
+// 書き込めなければ（ファイルの大きさの上限を超える）、書き込みは失敗とする
+// （途中まで書き込めた後に write が失敗する経路）。上限を超える書き込みは
+// SIGXFSZ を送出するため、その間は無視して EFBIG を受け取る。
+TEST(FilesWriteFailsWhenTheFileCannotGrow) {
+	TempDir dir;
+	struct rlimit old{};
+	REQUIRE(::getrlimit(RLIMIT_FSIZE, &old) == 0);
+	void (*previous)(int) = std::signal(SIGXFSZ, SIG_IGN);
+	struct rlimit small = old;
+	small.rlim_cur = 16;
+	REQUIRE(::setrlimit(RLIMIT_FSIZE, &small) == 0);
+	bool written = files::write(dir.sub("big.txt"), std::string(64, 'x'));
+	(void)::setrlimit(RLIMIT_FSIZE, &old);
+	(void)std::signal(SIGXFSZ, previous);
+	CHECK(!written);
+}
+
 // FIFO などの通常のファイルでないものを配置されても、開いて待機しない（待機するとメインスレッドが
 // 停止する）。待機すればこのテストが終了しない。
 TEST(BridgeDoesNotWaitOnFifos) {
@@ -443,12 +493,11 @@ TEST(BridgeRejectsReparsePointsThatAreNotLinks) {
 	cleanUp();
 }
 
-// UNC のパス（\\server\share\…）は \\?\UNC\ を付けて開き、
-// share の後ろから区切りごとに作成する。管理用の共有 \\localhost\C$ など
+// UNC のパス（\\server\share\…）は \\?\UNC\ を付けて開く。管理用の共有 \\localhost\C$ など
 // （一時ディレクトリのドライブ）を経由して、一時ディレクトリの下に作成する。
 // 共有を使用できなければ飛ばしたことを出力に残し、CI（runner は使用できる）では
 // 失敗とする。
-TEST(FilesMakeDirectoriesOnUncPathOnWindows) {
+TEST(FilesMakeDirectoryOnUncPathOnWindows) {
 	TempDir dir;
 	std::wstring local = dir.path().wstring();
 	REQUIRE(local.size() > 3 && local[1] == L':' && local[2] == L'\\');
@@ -457,15 +506,15 @@ TEST(FilesMakeDirectoriesOnUncPathOnWindows) {
 	std::error_code ec;
 	if (!std::filesystem::is_directory(unc, ec)) {
 		REQUIRE(!inCi());
-		std::fprintf(stderr, "skip FilesMakeDirectoriesOnUncPathOnWindows: %s\n",
+		std::fprintf(stderr, "skip FilesMakeDirectoryOnUncPathOnWindows: %s\n",
 		             VwCli::test::utf8(unc).c_str());
 		return;
 	}
 	std::string error;
-	CHECK(files::makeDirectories(VwCli::test::utf8(unc / "a" / "b"), error));
-	CHECK(std::filesystem::is_directory(dir.path() / "a" / "b"));
+	CHECK(files::makeDirectory(VwCli::test::utf8(unc / "a"), error));
+	CHECK(std::filesystem::is_directory(dir.path() / "a"));
 	// 既にあれば何もしない。
-	CHECK(files::makeDirectories(VwCli::test::utf8(unc / "a" / "b"), error));
+	CHECK(files::makeDirectory(VwCli::test::utf8(unc / "a"), error));
 }
 
 // 絶対パスでないパスは開かない（\\?\ を付けられず、予約された名前がデバイスを指すため）。
@@ -474,7 +523,7 @@ TEST(FilesRejectRelativePathsOnWindows) {
 	CHECK(!files::read("\\\\.\\NUL", 1024));
 	CHECK(files::probe("NUL") == files::WaitState::Missing);
 	std::string error;
-	CHECK(!files::makeDirectories("relative-spool", error));
+	CHECK(!files::makeDirectory("relative-spool", error));
 }
 #endif
 

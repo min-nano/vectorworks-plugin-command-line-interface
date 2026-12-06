@@ -130,7 +130,7 @@ func PluginsDirOf(executable string) (dir string, ok bool) {
 	if !same(filepath.Base(bin), "bin") || !same(filepath.Base(cli), cliName) {
 		return "", false
 	}
-	for _, mark := range []string{RecordFile, cliName + ".vwlibrary", cliName + ".vlb", spool.SpoolDirName} {
+	for _, mark := range []string{RecordFile, cliName + macModuleExt, cliName + windowsModuleExt, spool.SpoolDirName} {
 		if _, err := os.Lstat(filepath.Join(cli, mark)); err == nil {
 			return filepath.Dir(cli), true
 		}
@@ -151,6 +151,12 @@ type places struct {
 	marker   string
 	// 動作中の差し替えで外したもの（<Work>/old/<name>.live/）
 	liveOld string
+}
+
+// foldersOf は、name のプラグインのフォルダの 2 つの場所（<Plug-Ins>/<name>・退避した <Work>/old/<name>）。
+// places と、cli のロックを確認する lockState が、同じ組み立てを使用する。
+func (p places) foldersOf(name string) (dest, oldDir string) {
+	return filepath.Join(p.plugins, name), filepath.Join(p.old, name)
 }
 
 func (o *Options) places(name string) (places, error) {
@@ -176,15 +182,17 @@ func (o *Options) places(name string) (places, error) {
 	}
 	staging := filepath.Join(work, "staging")
 	old := filepath.Join(work, "old")
+	p := places{plugins: plugins, old: old}
+	dest, oldDir := p.foldersOf(name)
 	return places{
 		plugins:  plugins,
-		dest:     filepath.Join(plugins, name),
+		dest:     dest,
 		work:     work,
 		staging:  staging,
 		stageDir: filepath.Join(staging, name),
 		stageZip: filepath.Join(staging, name+".zip"),
 		old:      old,
-		oldDir:   filepath.Join(old, name),
+		oldDir:   oldDir,
 		marker:   filepath.Join(old, name+".uninstalling"),
 		liveOld:  filepath.Join(old, name+".live"),
 	}, nil

@@ -4,7 +4,8 @@
 // するのみで、2 つ目は起動しない）。Windows は既定のインストール先の実行ファイルを起動し、既に
 // 動作していれば起動しない（実行ファイルを直接起動すると 2 つ目が起動しうる）。いずれも
 // 既に動作していた場合を成功とし、OS によって結果を変更しない。
-// 既定の場所を探索しない（他の場所は app で明示する）。
+// Windows の既定のインストール先は defaultWindowsExes の固定の候補のみを順に試行し、それ以外の場所は
+// 探索しない（他の場所は app で明示する）。
 // app で明示でき、.app で終わらなければ実行ファイルとしてそのまま起動する（テスト用の代替
 // プログラムもこの経路）。app をいずれの指定（フラグ・環境変数）で受け取るかは呼び出し元が決定し、
 // エラーの案内も呼び出し元が付ける。
@@ -27,9 +28,18 @@ import (
 // 読み込まれない）。
 const DefaultMacApp = edition.Product
 
-// defaultWindowsExe は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下の
-// Vectorworks 2026\Vectorworks2026.exe。2025 の CLI は 2025）。
-const defaultWindowsExe = edition.Product + `\Vectorworks` + edition.Year + `.exe`
+// defaultWindowsExes は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下。
+// 2025 の CLI は 2025）を、試行する順に並べたもの。日本語版のインストーラーの既定のフォルダは
+// VW2026 であることを確認した。他の地域の版のインストーラーの既定は確認していないが、製品の名前
+// （Vectorworks 2026）のフォルダと見込まれるので、こちらも試行する（docs/plugin/editions.md）。
+var defaultWindowsExes = []string{
+	`VW` + edition.Year + `\Vectorworks` + edition.Year + `.exe`,
+	edition.Product + `\Vectorworks` + edition.Year + `.exe`,
+}
+
+// macOpen は macOS で起動に使用するコマンド。テストが、終了の仕方を指定できる代替のプログラムに
+// 差し替える。
+var macOpen = "/usr/bin/open"
 
 // Command は起動するコマンド（argv）を返す。
 func Command(app string) ([]string, error) {
@@ -51,31 +61,71 @@ func command(goos, app string) ([]string, error) {
 		if app == "" {
 			app = DefaultMacApp
 		}
-		return []string{"/usr/bin/open", "-a", app}, nil
+		return []string{macOpen, "-a", app}, nil
 	case "windows":
-		exe := filepath.Join(os.Getenv("ProgramFiles"), defaultWindowsExe)
-		if info, err := os.Stat(exe); err == nil && !info.IsDir() {
-			return []string{exe}, nil
+		tried := make([]string, 0, len(defaultWindowsExes))
+		for _, rel := range defaultWindowsExes {
+			exe := filepath.Join(os.Getenv("ProgramFiles"), rel)
+			if info, err := os.Stat(exe); err == nil && !info.IsDir() {
+				return []string{exe}, nil
+			}
+			tried = append(tried, exe)
 		}
-		return nil, fmt.Errorf("%s was not found at %s", edition.Product, exe)
+		return nil, fmt.Errorf("%s was not found at %s", edition.Product, strings.Join(tried, " or "))
 	default:
 		return nil, errors.New("launching Vectorworks is not supported on this OS")
 	}
 }
 
-// Start は起動して切り離す（CLI が終了しても Vectorworks は残る）。Windows で同一の実行ファイルが
-// 既に動作していれば、2 つ目を起動せずに成功とする（macOS の open -a が前面に表示するのみで成功する
-// のと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
+// Start は起動して切り離す（CLI が終了しても Vectorworks は残る。macOS の open は下記の通り終了を
+// 待機する）。Windows で同一の実行ファイルが既に動作していれば、2 つ目を起動せずに成功とする（macOS の
+// open -a が前面に表示するのみで成功するのと統一し、呼び出し元が OS ごとに区別しなくて済むように）。
+//
+// macOS の open -a は、起動を依頼した時点で終了する（-W を付けないため、Vectorworks の起動や終了は
+// 待機しない）。その終了を待機し、失敗すれば（アプリが見つからない・--app の誤りなど）open の
+// 標準エラーの文言を付けて誤りを返す（成功と応答すると、呼び出し元は status の待機の上限まで
+// 待機してから、起動しなかったことを知るため）。待機に上限は設けない（open が依頼の途中で戻らない
+// 場面は確認されておらず、上限を超えて成功と応答すると、失敗を検出できなくなるため）。
 func Start(argv []string) error {
 	if runtime.GOOS == "windows" && windowsRunning(argv[0]) {
 		return nil
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	detach(cmd)
+	if argv[0] == macOpen {
+		return runOpen(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// runOpen は open を実行して終了を待機し、失敗すればその標準エラーの文言を付けた誤りを返す。コマンドは
+// 引数ごとに引用符で囲んで示す（既定のアプリの名前は空白を含むため）。
+//
+// 標準エラーは一時ファイルで受け取る（パイプで受け取ると、open が終了しても、その標準エラーを受け継いだ
+// 子のプロセスが残っている間は待機が終わらないため。ファイルならば open の終了のみを待機する）。一時ファイルを
+// 作成できなければ、標準エラーを受け取らずに実行する（文言を示せないのみで、起動は妨げない）。
+func runOpen(cmd *exec.Cmd) error {
+	var output []byte
+	if stderr, err := os.CreateTemp("", edition.Command+"-open-*"); err == nil {
+		defer func() {
+			_ = stderr.Close()
+			_ = os.Remove(stderr.Name())
+		}()
+		cmd.Stderr = stderr
+	}
+	if err := cmd.Run(); err != nil {
+		if stderr, ok := cmd.Stderr.(*os.File); ok {
+			output, _ = os.ReadFile(stderr.Name())
+		}
+		if message := strings.TrimSpace(string(output)); message != "" {
+			return fmt.Errorf("%q: %w: %s", cmd.Args, err, message)
+		}
+		return fmt.Errorf("%q: %w", cmd.Args, err)
+	}
+	return nil
 }
 
 // windowsRunning は Windows で同一の実行ファイルが動作しているか（判明しなければ false）。

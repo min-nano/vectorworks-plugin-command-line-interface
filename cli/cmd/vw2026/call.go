@@ -67,10 +67,22 @@ of the plug-in (see "${cmd} --help") can be told from a stopped Vectorworks.
 
 When --timeout runs out, call stops waiting, withdraws the request, and
 exits with 3: the tool did not run. If the plug-in had already taken the
-request, call waits a few more seconds for the response, and exits with 4 if
-none comes: the tool may have run. A no_wait response also means that the
-tool did not run, so call exits with 3 for it, not with 21 or 22. A call that
-is killed while waiting leaves a request that will not run either.
+request, call checks once whether its response has come, and exits with 4 at
+once if it has not: the tool may have run. A no_wait response also means
+that the tool did not run, so call exits with 3 for it, not with 21 or 22.
+
+An interrupt while waiting (Ctrl-C, SIGINT, or SIGTERM) withdraws the request
+in the same way: call exits with 3 if the tool did not run, and with 4 if the
+plug-in had taken the request and its response had not come. A second
+interrupt ends call at once. A call that is killed while waiting leaves a
+request that will not run either, but cannot tell whether the tool had run.
+
+While waiting, call also checks the lock of the bridge once a second. If it
+finds the lock released twice in a row (Vectorworks quit or crashed), it
+withdraws the request in the same way without waiting for --timeout: it exits
+with 5 if the tool did not run, and with 4 if the plug-in had taken the
+request: the tool may have run. A single release is not taken as a stop, so
+that another Vectorworks can take over the spool.
 
 A tool that changes the drawing or Vectorworks (kind write or app, such as
 quit; see "${cmd} tools") runs only in a session (see "${cmd} help session").
@@ -145,7 +157,16 @@ func (c *callCmd) run(e *env) int {
 	if !bridge.Running {
 		return failed(e, bridge, spool.ErrNotRunning)
 	}
-	response, err := bridge.Call(c.Tool, payload, c.Session, c.Timeout.duration())
+	// 中断（SIGINT・SIGTERM）は、期限と同じ手順で要求を取り下げる（実行されたかもしれないか否かを終了コードで
+	// 示すため）。取り下げは待機しないが、スプールの操作（削除・ロックの調査・応答の読み取り）が停止した場合にも
+	// 利用者が打ち切れるように、最初の中断で通知を解除し、2 回目の中断は既定の扱い（直ちに終了する）とする。
+	ctx, stop := e.interrupts()
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	response, err := bridge.CallContext(ctx, c.Tool, payload, c.Session, c.Timeout.duration())
 	if err != nil {
 		return failed(e, bridge, err)
 	}
@@ -202,7 +223,7 @@ func codeFor(err error) int {
 	switch {
 	case errors.Is(err, spool.ErrNotRunning):
 		return exitDown
-	case errors.Is(err, spool.ErrTimeout), errors.Is(err, spool.ErrNoWait):
+	case errors.Is(err, spool.ErrTimeout), errors.Is(err, spool.ErrNoWait), errors.Is(err, spool.ErrInterrupted):
 		return exitTimeout
 	case errors.Is(err, spool.ErrNoResponse):
 		return exitNoResponse
