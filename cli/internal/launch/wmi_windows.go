@@ -80,10 +80,11 @@ const createNoWindow = 0x08000000
 // startWMI は argv を WMI（Win32_Process.Create）で起動する。起動されたプロセスは WMI のプロバイダー
 // （WmiPrvSE）の子となり、launch を実行したプロセスの子孫とならず、いずれのジョブオブジェクトにも属さない
 // （WmiPrvSE のジョブにも属さないことを実機で確認した）。呼び出し元の環境によっては、その子孫として起動した
-// Vectorworks 2026 が起動の途中で終了するため（docs/plugin/windows-measurements.md）。環境変数と作業
-// フォルダは launch のものを引き継がせる（直接起動していた場合と同じ環境で起動するように。作業フォルダを
-// 取得できなければ実行ファイルのフォルダ）。実行ファイルは絶対パスにして渡す（WMI は相対パスを WmiPrvSE の
-// 作業フォルダから解決するため）。
+// Vectorworks 2026 が起動の途中で終了するため（docs/plugin/windows-measurements.md）。環境変数は launch
+// のものを引き継がせる（直接起動していた場合と同じ環境で起動するように）。作業フォルダは実行ファイルの
+// フォルダとする（呼び出し元の作業フォルダは、WMI からは到達できない場合があるため。Vectorworks は作業
+// フォルダに依存せず、macOS の open -a も呼び出し元のものを引き継がない）。実行ファイルは絶対パスにして渡す
+// （WMI は相対パスを WmiPrvSE の作業フォルダから解決するため）。
 //
 // WMI は Windows PowerShell（OS に含まれる。初回スクリプトとフックも使用している）の Invoke-CimMethod で
 // 呼び出す。PowerShell は PATH からも環境変数からも探さずに、OS のシステムフォルダのものを実行する。
@@ -97,11 +98,7 @@ func startWMI(argv []string) error {
 		return err
 	}
 	argv = append([]string{exe}, argv[1:]...)
-	dir, err := os.Getwd()
-	if err != nil {
-		dir = filepath.Dir(exe)
-	}
-	fields := []string{commandLine(argv), dir}
+	fields := []string{commandLine(argv), filepath.Dir(exe)}
 	for _, kv := range os.Environ() {
 		// =C:=C:\... はドライブごとの作業フォルダで、環境変数ではないので渡さない。
 		if !strings.HasPrefix(kv, "=") {
@@ -129,8 +126,7 @@ func startWMI(argv []string) error {
 		return wmiResult(exe, string(out))
 	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("%w: Windows PowerShell did not finish in %s; %s may have started",
-			errWMITimeout, wmiTimeout, exe)
+		return fmt.Errorf("WMI did not answer in %s; %s may still start", wmiTimeout, exe)
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {

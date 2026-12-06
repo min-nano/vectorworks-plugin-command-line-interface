@@ -85,10 +85,9 @@ func command(goos, app string) ([]string, error) {
 
 // Start は起動して切り離す（CLI が終了しても Vectorworks は残る。macOS の open は下記の通り終了を
 // 待機する）。Windows は WMI で起動し（startWMI）、WMI が起動を受け付けたか否かのみを判定する（起動
-// された側の終了は待機しない）。WMI で起動できなければ（WMI か PowerShell がポリシーで制限されている・
-// 作業フォルダに WMI から到達できないなど）、直接起動する（WMI を使用する前と同じく、その環境でも起動
-// できるように）。但し WMI の応答を待機する上限を超えた場合は、WMI が起動を受け付けた可能性があるので、
-// 直接は起動しない（2 つ目を起動しないように）。Windows で同一の実行ファイルが既に動作していれば、
+// された側の終了は待機しない）。WMI で起動できなければ失敗とし、他の方法では起動しない（呼び出し元の
+// 子孫として起動すると異常終了する環境があるうえ、方法を切り替えて再試行することは CLI に組み込まない
+// ため。docs/design.md「CLI のプリミティブ性の維持」）。Windows で同一の実行ファイルが既に動作していれば、
 // 2 つ目を起動せずに成功とする（macOS の open -a が前面に表示するのみで成功するのと統一し、呼び出し元が
 // OS ごとに区別しなくて済むように）。
 //
@@ -102,34 +101,13 @@ func Start(argv []string) error {
 		if windowsRunning(argv[0]) {
 			return nil
 		}
-		err := wmiStart(argv)
-		if err == nil || errors.Is(err, errWMITimeout) {
-			return err
-		}
-		if direct := startDirect(argv); direct != nil {
-			return fmt.Errorf("%w; starting it directly also failed: %v", err, direct)
-		}
-		return nil
-	}
-	if argv[0] != macOpen {
-		return startDirect(argv)
+		return startWMI(argv)
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	detach(cmd)
-	return runOpen(cmd)
-}
-
-// errWMITimeout は、WMI の応答を待機する上限を超えたことを示す（startWMI）。
-var errWMITimeout = errors.New("WMI did not answer in time")
-
-// wmiStart は Windows で起動に使用する関数。テストが、WMI で起動できない場合と応答しない場合の代替に
-// 差し替える。
-var wmiStart = startWMI
-
-// startDirect は argv を呼び出し元の子として起動し、切り離す。
-func startDirect(argv []string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	detach(cmd)
+	if argv[0] == macOpen {
+		return runOpen(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}

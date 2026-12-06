@@ -36,14 +36,13 @@ end in .app is started as an executable.
 On Windows, launch asks WMI to start the executable (Win32_Process.Create,
 called through Windows PowerShell), so Vectorworks is not a child of the
 process that ran launch and stays out of its job objects. It gets the
-environment variables and working folder of launch. Launch does not wait for
-Vectorworks. If WMI cannot start it (for example, a security policy blocks
-process creation through WMI, or Windows PowerShell is blocked or restricted
-to a constrained language mode), launch starts the executable directly as a
-child of its own process instead. If that fails too, launch writes both
-reasons to the standard error and exits with 1. If WMI does not answer within
-a minute, launch exits with 1 without starting it directly, as Vectorworks
-may already be starting.
+environment variables of launch, and the folder of the executable as its
+working folder. Launch does not wait for Vectorworks. If WMI cannot start it
+(for example, the executable is missing, a security policy blocks process
+creation through WMI, or Windows PowerShell is blocked or restricted to a
+constrained language mode), launch writes the reason to the standard error
+and exits with 1; it does not try another way to start it. If WMI does not
+answer within a minute, launch exits with 1, and Vectorworks may still start.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).
