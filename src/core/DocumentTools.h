@@ -38,8 +38,8 @@ inline constexpr ToolSpec kSaveSpec{
 inline constexpr ToolSpec kCloseSpec{
     "close",
     "指定した図面を、保存の確認を表示せずに閉じる（保存せず、未保存の変更は破棄する）。最後の"
-    "図面を閉じたら、Vectorworks の中に残存した閉じた図面も削除する（変更は破棄する）。削除"
-    "しきれなければ、成功のまま結果に closed_documents_remain:true を含める",
+    "図面を閉じたら、Vectorworks の中に残存した閉じた図面も破棄する（変更も破棄する。ファイルは"
+    "削除しない）。破棄しきれなければ、成功のまま結果に closed_documents_remain:true を含める",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"}},)"
     R"("required":["document"],"additionalProperties":false})",
