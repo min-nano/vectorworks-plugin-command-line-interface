@@ -1,7 +1,7 @@
 {
-	"description": "読めない要求（JSON として壊れている・大きさか入れ子の深さが上限を超える・tool が無い・tool・args・session の型が違う）には invalid_request で応え、実行しない",
+	"description": "解釈できない要求（JSON として破損している・大きさか入れ子の深さが上限を超える・tool が存在しない・tool・args・session の型が異なる）には invalid_request で応答し、実行しない",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {
 				"empty": "empty.json",

@@ -1,7 +1,7 @@
 {
 	"description": "要求を削除した直後に待機標識を確認する。取得できなければ（待機している）実行し、取得できれば（解放された・呼び出し元が終了した）待機標識を削除して実行も応答もせず、存在しなければ実行せずに no_wait で応答する",
 	"steps": [
-		{"description": "ロックを取る（空のスプールなので何も消さない）", "expect": {"files": ["bridge.lock"]}},
+		{"description": "ロックを取得する（空のスプールなので何も削除しない）", "expect": {"files": ["bridge.lock"]}},
 		{
 			"requests": {"held": "echo.json", "released": "echo.json", "missing": "echo.json"},
 			"waits": {"released": "released", "missing": "missing"},

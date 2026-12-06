@@ -223,7 +223,7 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
 	}
 	if (!saved) {
 		args::fail(status, ErrorCode::Internal,
-		           "保存しましたが、保存したあとの前面の図面を一覧から読めませんでした");
+		           "保存しましたが、保存した後の前面の図面を一覧から読み取れませんでした");
 		return Json();
 	}
 	return Json::object({{"document", Json::string(document)}, {"path", Json::string(path)}});

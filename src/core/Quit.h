@@ -19,9 +19,9 @@ namespace VwCli::core {
 // なしで終了を依頼できる）。
 inline constexpr ToolSpec kQuitSpec{
     "quit",
-    "Vectorworks を終了させる（図面が 1 枚も開いていないときだけ。開いていれば一覧を detail に"
-    "載せて断る。起動を終えるまでと、閉じた図面が中に残って片付けられないときも断る）。"
-    "保存の確認は出さず、終了を見届けるのは呼ぶ側",
+    "Vectorworks を終了させる（図面が 1 枚も開いていない場合のみ。開いていれば一覧を detail に"
+    "含めて拒否する。起動を終えるまでの間と、閉じた図面が残存して削除できない場合も拒否する）。"
+    "保存の確認は表示せず、終了したことの確認は呼び出し元が行う",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::App};
 
 // 失敗の detail の reason（docs/plugin/tools.md「quit」）。

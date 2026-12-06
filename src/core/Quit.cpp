@@ -61,7 +61,7 @@ Json quit(const Json &args, const ToolContext &context, Documents &docs, ToolSta
 	// ここでも後処理を行う。残存した図面が無ければ GetActiveDocument を 1 回呼び出すのみ。
 	if (!clearClosedDocuments(docs)) {
 		args::failWithReason(status, kClosedDocumentsRemain,
-		                     "閉じた図面が Vectorworks の中に残っていて片付けられなかったので"
+		                     "閉じた図面が Vectorworks の中に残存し、削除できなかったので"
 		                     "終了しませんでした");
 		return Json();
 	}
