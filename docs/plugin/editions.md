@@ -36,7 +36,7 @@
 | PATH（mac） | `~/.local/bin/vw2026` | `~/.local/bin/vw2025` |
 | PATH（Windows） | 利用者の `Path` に `<Plug-Ins>\cli\bin` | 同一（`<Plug-Ins>` が 2025 のもの） |
 | `launch` の既定（mac） | `open -a "Vectorworks 2026"` | `open -a "Vectorworks 2025"` |
-| `launch` の既定（Windows。インストーラーの既定のインストール先） | `%ProgramFiles%\VW2026\Vectorworks2026.exe` | `%ProgramFiles%\VW2025\Vectorworks2025.exe` |
+| `launch` の既定（Windows。存在する方を、この順に試行する） | `%ProgramFiles%\VW2026\Vectorworks2026.exe`・`%ProgramFiles%\Vectorworks 2026\Vectorworks2026.exe` | `%ProgramFiles%\VW2025\Vectorworks2025.exe`・`%ProgramFiles%\Vectorworks 2025\Vectorworks2025.exe` |
 | 既定のレジストリ | `cli/internal/registry/default-vw2026.json`（`cli` → `vw2026.json`） | `cli/internal/registry/default-vw2025.json`（`cli` → `vw2025.json`） |
 | マニフェスト | `vw2026.json` | `vw2025.json` |
 | zip | `cli-macos-arm64.zip`・`cli-windows-x64.zip` | `cli-vw2025-macos-arm64.zip`・`cli-vw2025-windows-x64.zip` |
@@ -48,8 +48,9 @@ mac の 2025 の `<Plug-Ins>` は、確認した計算機では `Plug-ins`（`i`
 
 Windows のインストール先は、日本語版のインストーラーを既定の設定で実行した計算機で、2026（Update 6）・2025
 のいずれも `%ProgramFiles%\VW<版>\` でした（アンインストールの情報の `InstallLocation` も同一）。製品の名前
-（`Vectorworks 2026`）のフォルダではありません。他の地域の版のインストーラーの既定は確認していないので、異なる場合は
-`--app` で指定します。
+（`Vectorworks 2026`）のフォルダではありません。他の地域の版のインストーラーの既定は確認していませんが、製品の名前の
+フォルダと見込まれる（英語版の Viewer は `%ProgramFiles%\Vectorworks 2025 Viewer\` にインストールされる）ので、
+`launch` はこちらも試行します。いずれでもない場合は `--app` で指定します。
 
 プラグインの名前（`cli`）・モジュール・リソース・バンドル ID・スプール（`<Plug-Ins>/cli/spool/`）・通信規則は、
 版に依らず同一です。`<Plug-Ins>` が版ごとに異なるので、スプールも混在しません。

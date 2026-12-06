@@ -17,9 +17,8 @@ Windows の Vectorworks の起動・終了と、プラグインの有無によ�
 | 描画 | Direct3D 11 を WARP（`d3d10warp.dll`。ソフトウェアによる描画）で動作させている |
 | プラグイン | `0683df0` と `296a797`（いずれもタイマーの前にモジュールを留める版） |
 
-- 計測の時点の `vw2026 launch` は既定で `C:\Program Files\Vectorworks 2026\Vectorworks2026.exe` を探索したため、
-  `VW2026_APP` に実際の場所を指定しました。`C:\Program Files\VW2026\` はインストーラーの既定のインストール先であり、
-  後に `launch` の既定をこの場所に改めました（[版](editions.md)）。
+- `C:\Program Files\VW2026\` はインストーラーの既定のインストール先です（[版](editions.md)）。計測に使用した
+  `vw2026` はこの場所を既定としていなかったので、`VW2026_APP` に指定しました。
 - Claude Code（デスクトップアプリ）のコマンドの実行環境から 2026 を起動すると（`vw2026 launch`・`Start-Process`
   のいずれも）、プラグインの読み込みの途中（起動から約 6 秒）で終了コード `0x40000015`（`abort`）で終了しました。
   標準出力には VCS（Vectorworks Cloud Services）のクライアントの ZeroMQ の `Bad file descriptor (epoll.cpp:73)` が

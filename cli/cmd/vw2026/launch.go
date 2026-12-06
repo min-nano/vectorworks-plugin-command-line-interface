@@ -24,9 +24,14 @@ It prints one of
 	{"running":true,"spool":"...","launched":false}
 
 The default application is "${product}" on macOS, started with
-"open -a", and %ProgramFiles%\VW${year}\Vectorworks${year}.exe (where the
-installer puts it by default) on Windows. Launch does not search other places; name them with --app. A value
-that does not end in .app is started as an executable.
+"open -a". On Windows it is the first of these that exists:
+
+	%ProgramFiles%\VW${year}\Vectorworks${year}.exe
+	%ProgramFiles%\${product}\Vectorworks${year}.exe
+
+(the first is where the Japanese installer puts it by default). Launch does
+not search other places; name them with --app. A value that does not end in
+.app is started as an executable.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).

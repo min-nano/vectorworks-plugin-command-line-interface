@@ -27,10 +27,14 @@ import (
 // 読み込まれない）。
 const DefaultMacApp = edition.Product
 
-// defaultWindowsExe は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下の
-// VW2026\Vectorworks2026.exe。2025 の CLI は 2025）。インストーラーの既定のフォルダの名前は
-// 製品の名前（Vectorworks 2026）ではなく VW2026 である（docs/plugin/editions.md）。
-const defaultWindowsExe = `VW` + edition.Year + `\Vectorworks` + edition.Year + `.exe`
+// defaultWindowsExes は Windows の既定のインストール先の実行ファイル（%ProgramFiles% の下。
+// 2025 の CLI は 2025）を、試行する順に並べたもの。日本語版のインストーラーの既定のフォルダは
+// VW2026 であることを確認した。他の地域の版のインストーラーの既定は確認していないが、製品の名前
+// （Vectorworks 2026）のフォルダと見込まれるので、こちらも試行する（docs/plugin/editions.md）。
+var defaultWindowsExes = []string{
+	`VW` + edition.Year + `\Vectorworks` + edition.Year + `.exe`,
+	edition.Product + `\Vectorworks` + edition.Year + `.exe`,
+}
 
 // macOpen は macOS で起動に使用するコマンド。テストが、終了の仕方を指定できる代替のプログラムに
 // 差し替える。
@@ -58,11 +62,15 @@ func command(goos, app string) ([]string, error) {
 		}
 		return []string{macOpen, "-a", app}, nil
 	case "windows":
-		exe := filepath.Join(os.Getenv("ProgramFiles"), defaultWindowsExe)
-		if info, err := os.Stat(exe); err == nil && !info.IsDir() {
-			return []string{exe}, nil
+		tried := make([]string, 0, len(defaultWindowsExes))
+		for _, rel := range defaultWindowsExes {
+			exe := filepath.Join(os.Getenv("ProgramFiles"), rel)
+			if info, err := os.Stat(exe); err == nil && !info.IsDir() {
+				return []string{exe}, nil
+			}
+			tried = append(tried, exe)
 		}
-		return nil, fmt.Errorf("%s was not found at %s", edition.Product, exe)
+		return nil, fmt.Errorf("%s was not found at %s", edition.Product, strings.Join(tried, " or "))
 	default:
 		return nil, errors.New("launching Vectorworks is not supported on this OS")
 	}
