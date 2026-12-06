@@ -108,6 +108,8 @@
 	[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 	$temp = Join-Path ([IO.Path]::GetTempPath()) ($name + '-' + [Guid]::NewGuid().ToString('N'))
 	[void] (New-Item -ItemType Directory -Path $temp)
+	# Set here, so that the cleanup below does not see a $process of the caller's session.
+	$process = $null
 	try {
 		$zip = Join-Path $temp 'cli.zip'
 		[Console]::Error.WriteLine("${name}: downloading $url")
@@ -181,14 +183,22 @@
 		}
 	}
 	finally {
-		# Windows refuses to delete the executable of the CLI for a short while (about 0.1 seconds
-		# measured) after its process has exited, so the removal is tried again for up to 5 seconds.
-		# A failure to remove the temporary folder does not hide the outcome of the CLI.
-		for ($attempt = 0; $attempt -lt 50 -and (Test-Path -LiteralPath $temp); $attempt++) {
+		# Windows refuses to delete the executable of the CLI for a short while after its process
+		# has exited, so once the CLI has run the removal is tried again for up to 5 seconds. A
+		# failure to remove the temporary folder does not hide the outcome of the CLI; it is only
+		# reported.
+		$attempts = 1
+		if ($process) {
+			$attempts = 50
+		}
+		for ($attempt = 0; $attempt -lt $attempts -and (Test-Path -LiteralPath $temp); $attempt++) {
 			if ($attempt -gt 0) {
 				Start-Sleep -Milliseconds 100
 			}
 			Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+		}
+		if (Test-Path -LiteralPath $temp) {
+			[Console]::Error.WriteLine("${name}: could not remove $temp")
 		}
 	}
 } @($args | ForEach-Object { [string] $_ })
