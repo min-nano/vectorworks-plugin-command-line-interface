@@ -52,13 +52,15 @@ func Command(app string) ([]string, error) {
 // 依存するので、Windows でのみ検証する）。
 func command(goos, app string) ([]string, error) {
 	if app != "" && !(goos == "darwin" && strings.HasSuffix(strings.TrimRight(app, "/"), ".app")) {
-		if info, err := os.Stat(app); err != nil || info.IsDir() {
-			return nil, fmt.Errorf("%s is not a file", app)
-		}
-		// 絶対パスにして返す（出力する command が、作業フォルダに依存せずに起動したものを示すように）。
+		// 絶対パスにして返す（出力する command が、作業フォルダに依存せずに起動したものを示すように。
+		// Windows の WMI は相対パスを呼び出し元の作業フォルダから解決しないため、Start もこれに依存する）。
 		abs, err := filepath.Abs(app)
-		if err != nil {
-			return nil, err
+		var info os.FileInfo
+		if err == nil {
+			info, err = os.Stat(abs)
+		}
+		if err != nil || info.IsDir() {
+			return nil, fmt.Errorf("%s is not a file", app)
 		}
 		return []string{abs}, nil
 	}

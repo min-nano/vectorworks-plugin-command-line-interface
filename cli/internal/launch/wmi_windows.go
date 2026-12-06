@@ -83,21 +83,17 @@ const createNoWindow = 0x08000000
 // Vectorworks 2026 が起動の途中で終了するため（docs/plugin/windows-measurements.md）。環境変数は launch
 // のものを引き継がせる（直接起動していた場合と同じ環境で起動するように）。作業フォルダは実行ファイルの
 // フォルダとする（呼び出し元の作業フォルダは、WMI からは到達できない場合があるため。Vectorworks は作業
-// フォルダに依存せず、macOS の open -a も呼び出し元のものを引き継がない）。実行ファイルは絶対パスにして渡す
-// （WMI は相対パスを WmiPrvSE の作業フォルダから解決するため）。
+// フォルダに依存せず、macOS の open -a も呼び出し元のものを引き継がない）。argv[0] は絶対パスとする（Command が
+// 返すもの。WMI は相対パスを WmiPrvSE の作業フォルダから解決するため）。
 //
 // WMI は Windows PowerShell（OS に含まれる。初回スクリプトとフックも使用している）の Invoke-CimMethod で
 // 呼び出す。PowerShell は PATH からも環境変数からも探さずに、OS のシステムフォルダのものを実行する。
 func startWMI(argv []string) error {
-	system, err := systemDirectory()
+	system, err := systemFolder()
 	if err != nil {
 		return fmt.Errorf("cannot find Windows PowerShell: %w", err)
 	}
-	exe, err := filepath.Abs(argv[0])
-	if err != nil {
-		return err
-	}
-	argv = append([]string{exe}, argv[1:]...)
+	exe := argv[0]
 	fields := []string{commandLine(argv), filepath.Dir(exe)}
 	for _, kv := range os.Environ() {
 		// =C:=C:\... はドライブごとの作業フォルダで、環境変数ではないので渡さない。
@@ -124,15 +120,15 @@ func startWMI(argv []string) error {
 	// 打ち切った後、PowerShell の標準出力・標準エラーを受け継いだプロセスが残っていても待機しない。
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
-	if err == nil {
-		return wmiResult(exe, string(out))
-	}
-	return wmiError(exe, err, stderr.String(), ctx.Err() != nil)
+	return wmiOutcome(exe, string(out), err, stderr.String(), ctx.Err() != nil)
 }
 
-// wmiError は、PowerShell が失敗した場合（err）の誤りを、その標準エラー（stderr）と、上限を超えて打ち切ったか
-// （timedOut）から組み立てる。
-func wmiError(exe string, err error, stderr string, timedOut bool) error {
+// wmiOutcome は PowerShell の結果を判定する。成功すれば（err が nil）その出力（out）を判定し、失敗すれば、その
+// 標準エラー（stderr）と、上限を超えて打ち切ったか（timedOut）から誤りを組み立てる。
+func wmiOutcome(exe, out string, err error, stderr string, timedOut bool) error {
+	if err == nil {
+		return wmiResult(exe, out)
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {
 		return fmt.Errorf("WMI could not start %s: Windows PowerShell runs in a constrained "+
@@ -150,17 +146,18 @@ func wmiError(exe string, err error, stderr string, timedOut bool) error {
 	return fmt.Errorf("WMI could not start %s: %w", exe, err)
 }
 
-// systemDirectory は Windows のシステムフォルダ（通常は C:\Windows\System32）を OS から取得する
-// （環境変数は呼び出し元が変更しうるため）。
-func systemDirectory() (string, error) {
+// systemFolder はシステムフォルダを取得する関数。テストが、取得できない場合の代替に差し替える。
+var systemFolder = func() (string, error) { return systemDirectory(syscall.MAX_PATH) }
+
+// systemDirectory は Windows のシステムフォルダ（通常は C:\Windows\System32）を、size 文字の領域で OS から
+// 取得する（環境変数は呼び出し元が変更しうるため）。失敗するか、領域が足りなければ（戻り値が size 以上）
+// 誤りとする。
+func systemDirectory(size int) (string, error) {
 	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
-	buf := make([]uint16, syscall.MAX_PATH)
+	buf := make([]uint16, size)
 	n, _, err := proc.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if n == 0 {
-		return "", fmt.Errorf("GetSystemDirectory: %w", err)
-	}
-	if n >= uintptr(len(buf)) {
-		return "", errors.New("GetSystemDirectory: the system folder is longer than MAX_PATH")
+	if n == 0 || n >= uintptr(size) {
+		return "", fmt.Errorf("GetSystemDirectory returned %d for %d characters: %v", n, size, err)
 	}
 	return syscall.UTF16ToString(buf[:n]), nil
 }
