@@ -757,7 +757,7 @@ async def review() -> bool:
 	write_identity_token(token_file)
 	# OIDC トークンを取得するための値を、このプロセスの環境から除去する（Claude が別のトークンを
 	# 取得できないように）。Python の SDK は ClaudeAgentOptions.env を、このプロセスの環境に重ねて
-	# CLI に渡すため、env から除くだけでは除去されない。ANTHROPIC_IDENTITY_TOKEN は、ファイルより
+	# CLI に渡すため、env から除くのみでは除去されない。ANTHROPIC_IDENTITY_TOKEN は、ファイルより
 	# 優先されうるため除去する。
 	for name in (
 		"ACTIONS_ID_TOKEN_REQUEST_URL",

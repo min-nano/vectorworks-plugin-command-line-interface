@@ -1,4 +1,17 @@
 {
 	"registry_version": 1,
-	"plugins": {}
+	"plugins": {
+		"sdk-probes": {
+			"manifests": [
+				{
+					"match": "latest",
+					"path": "https://github.com/min-nano/vectorworks-developer-sdk-reference/releases/download/probes/vw2026.json"
+				},
+				{
+					"match": "probes-*",
+					"path": "https://github.com/min-nano/vectorworks-developer-sdk-reference/releases/download/{tag}/vw2026.json"
+				}
+			]
+		}
+	}
 }
