@@ -57,6 +57,8 @@ type Options struct {
 	Stderr io.Writer
 	// Stderr が端末か。端末ならば、取得の進捗を同じ行に書き直す（端末でなければ 1 行ずつ追加する）
 	Terminal bool
+	// --live。Vectorworks が動作していれば、live.paths のみを差し替える（live.go）
+	Live bool
 	// フックの 1 つ目（sh・powershell）を実行する argv の先頭。nil ならば OS ごとに定められたもの。
 	// テストが差し替える（sh の無い Windows でも同じフックを実行するため）。
 	Interpreters map[string][]string
@@ -72,6 +74,10 @@ type InstallResult struct {
 	Registry   string          `json:"registry,omitempty"`
 	PluginsDir string          `json:"plugins_dir,omitempty"`
 	Hook       json.RawMessage `json:"hook,omitempty"`
+	// install: Vectorworks の動作中に live.paths のみを差し替えた。--check: そうできる見込みである
+	Live bool `json:"live,omitempty"`
+	// --live で vectorworks_running の場合の理由（動作中には差し替えられない理由）
+	Message string `json:"message,omitempty"`
 }
 
 // stderr は、通知の出力先（無ければ破棄する）。
@@ -114,6 +120,10 @@ func Install(o Options, name, requested string, check bool) (*InstallResult, err
 	switch {
 	case errors.Is(err, ErrRunning) && result != nil:
 		result.Outcome = outcomeRunning
+		// --live ならば、動作中に差し替えなかった理由を出力にも記載する（呼び出し元が終了させるかを決める）。
+		if o.Live {
+			result.Message = err.Error()
+		}
 		return result, err
 	case err != nil:
 		return nil, err
@@ -156,8 +166,13 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	// cli の記録と、Vectorworks が動作しているかを、レジストリ・マニフェストを取得する前に応答する
 	// （ネットワークの誤りや記録の誤りより先に。同じタグでも動作していればフックを実行しない）。
 	// --check は動作していても差し支えない。差し替えの直前にも再度確認する（replace）。
+	// --live ならば、動作していても続け、live.paths のみを差し替える（installLive）。
+	running := false
 	if err := precheck(p, name, !check); errors.Is(err, ErrRunning) {
-		return result, err
+		if !o.Live {
+			return result, err
+		}
+		running = true
 	} else if err != nil {
 		return nil, err
 	}
@@ -173,9 +188,10 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 	if err != nil {
 		return nil, err
 	}
+	// 動作中の差し替えの途中（live_pending）の版は、同じタグでもインストールを完了していない。
 	same := func(tag string) bool {
 		return installed != nil && installed.Tag == tag && installed.Target == o.Target &&
-			installed.moduleExists(p.dest)
+			installed.LivePending == "" && installed.moduleExists(p.dest)
 	}
 
 	result.Registry = source
@@ -198,7 +214,12 @@ func install(o Options, name, requested string, check bool) (*InstallResult, err
 		if upToDate && !installed.HookPending {
 			result.Outcome = outcomeUpToDate
 		}
+		// install --live が Vectorworks の動作中に差し替えられる見込みか（記録とマニフェストのみで決定する）。
+		result.Live = result.Outcome == outcomeAvailable && liveReason(p.dest, installed, asset, o.Target) == ""
 		return result, nil
+	}
+	if running {
+		return o.installLive(p, name, result, installed, asset, upToDate)
 	}
 	// インストールされている版のフックがまだ通過しておらず（hook_pending）、前の版が old に
 	// 残存していれば、差し替えない。差し替えの前の整理が old（フックの通過した最後の版）を削除し、

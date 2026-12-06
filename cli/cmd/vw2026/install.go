@@ -14,6 +14,7 @@ import (
 type installCmd struct {
 	Plugin string `arg:"" placeholder:"NAME@TAG" help:"Plug-in to install and its tag, such as cli@latest."`
 	Check  bool   `env:"${prefix}INSTALL_CHECK" negatable:"" help:"Only tell whether a new build is available; change nothing."`
+	Live   bool   `env:"${prefix}INSTALL_LIVE" negatable:"" help:"While Vectorworks runs, replace only the parts the plug-in declares replaceable (live.paths), if its shell is the same."`
 	// sep:"none" で、URL をコンマで分割しない（kong は既定で、引数と環境変数の値をコンマで
 	// 分割する）。空白で分割するのは run の中（URL は空白を含まない）。
 	Registry []string `env:"${prefix}REGISTRY" sep:"none" placeholder:"URL" help:"Registry (an https:// or a file:// URL) to look the name up in after the default one (repeatable; spaces separate several; an empty value is wrong usage)."`
@@ -32,6 +33,7 @@ tag are required; there is no default tag.
 	${cmd} install cli@latest
 	${cmd} install cli@dev-feature-x-61-a1b2c3d
 	${cmd} install cli@latest --check
+	${cmd} install my-plugin@latest --live --registry https://example.com/plugins.json
 	${cmd} install my-plugin@2026.3.1 --registry https://example.com/plugins.json
 	${cmd} install my-plugin@2026.3.1 --registry file:///Users/me/plugins.json
 
@@ -63,11 +65,28 @@ install fetches the manifest to learn the tag.
 
 Install changes nothing while Vectorworks is running with the bridge (it holds
 the lock in <Plug-Ins>/cli/spool/): it prints {"outcome":"vectorworks_running"}
-and exits with 6, even for the same tag. It does not quit Vectorworks and does
+and exits with 6, even for the same tag (--live, below, is the exception). It does not quit Vectorworks and does
 not wait; quit Vectorworks first (see "${cmd} --help" for the sequence). --check
 works while Vectorworks runs. When it cannot read that lock (other than because
 it is not there), it cannot tell whether Vectorworks runs, so it changes
 nothing and exits with 1.
+
+--live updates a plug-in split into a shell (the module Vectorworks loads) and
+parts the shell loads itself, without quitting Vectorworks. Its manifest
+declares, for each target, "live": {"shell": "<id>", "paths": [...]}: the id
+of the shell and the files or folders that can be replaced while Vectorworks
+runs. With --live, while Vectorworks runs, install replaces only those paths
+when the installed version and the new one declare the same shell and the same
+set of paths: it moves the installed ones out in the reverse of their order,
+then puts the new ones in in the order of the new manifest, by renaming. It
+changes nothing else in the folder and runs no hook; the shell loads the new
+parts when it next loads them. It prints "live":true. When it cannot (another
+shell, other paths, not installed, or what an earlier install left), it changes
+nothing, prints {"outcome":"vectorworks_running",...,"message":"..."} with the
+reason, and exits with 6: quit Vectorworks and install as usual. For the
+installed tag it prints up_to_date without running the hook. While Vectorworks
+does not run, --live installs as usual (replacing the whole folder). --check
+prints "live":true when an available build can be installed with --live.
 
 It prints one line of JSON with one of these outcomes:
 
@@ -147,6 +166,7 @@ func (c *installCmd) run(e *env) int {
 	}
 	options.Registries = registries
 	options.Target = install.Target()
+	options.Live = c.Live
 	result, err := install.Install(options, name, tag, c.Check)
 	if err != nil {
 		if errors.Is(err, install.ErrRunning) {

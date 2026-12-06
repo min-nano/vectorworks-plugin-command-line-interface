@@ -235,6 +235,8 @@ func (o *Options) takeOut(p places, name string) (*Record, bool, error) {
 // 空の <Work> を削除する。
 func finishUninstall(p places, name, outcome string, hook json.RawMessage) *UninstallResult {
 	_ = removeFile(p.marker)
+	// 動作中の差し替えが外した前の版の残存物（<Plug-Ins>/<name>/ が無いため不要。遵守事項 9）。
+	_ = removeAll(p.liveOld)
 	left := cleanOldCLIs(p.old)
 	removeEmptyWork(p)
 	return &UninstallResult{Outcome: outcome, Name: name, Hook: hook, Remaining: installedIn(p.plugins), Left: left}

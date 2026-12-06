@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | 初回 | `get-vw2026.sh` / `.ps1`（curl などで取得してパイプで実行） | 一時フォルダに、スクリプトを取得したリリースの CLI を展開し、`vw2026 install cli@<そのリリースのタグ>` を実行する |
 | インストール・更新 | `vw2026 install <name>@<tag>` | `<Plug-Ins>/<name>/` を置換し、フックを実行する。インストール済みのものと同一のタグなら、zip を取得せず置換もせずに、フックのみを実行する。`cli` の更新も同様 |
+| 動作中の更新 | `vw2026 install <name>@<tag> --live` | 殻と本体に分割されたプラグインで、殻が同一なら、Vectorworks の動作中に `live.paths` のみを差し替える（[動作中の差し替え](#動作中の差し替え--live)） |
 | アンインストール | `vw2026 uninstall <name>` | フックを実行し、`<Plug-Ins>/<name>/` を除去する |
 | `cli` のアンインストール | インストール済みのタグのリリースの初回スクリプトに `uninstall` を渡す | そのタグの CLI を一時フォルダに展開し、`vw2026 uninstall cli` を実行する（インストール済みの CLI の `uninstall cli` は拒否し、このコマンドを提示する） |
 
@@ -69,7 +70,8 @@ irm …/releases/download/<tag>/get-vw2026.ps1 | iex
 
 **`install` / `uninstall` の作業領域（`<Work>`）は、利用者ごとの一時フォルダの下の `vectorworks2026-cli-<鍵>/` です
 （`<Plug-Ins>` ごとに 1 つ）。**
-配置するのは、構築（`staging/`）・退避（`old/<name>/` と `uninstall` の途中の標識）・退避した CLI（`old/` の直下の
+配置するのは、構築（`staging/`）・退避（`old/<name>/` と `uninstall` の途中の標識）・動作中の差し替えで外した部分
+（`old/<name>.live/`。[動作中の差し替え](#動作中の差し替え--live)）・退避した CLI（`old/` の直下の
 `vw2026.old-*` / `vw2026.exe.old-*`）・削除せずに別の場所へ移動した前の版（`old/<name>.kept-<時刻>/`。[`<Work>/old/<name>/` の整理](#workoldname-の整理)）のみで、
 別の場所へ移動した前の版の他は、いずれも `install` / `uninstall` の中でのみ必要なものです。
 `vw2026` の永続領域（設定・フックが使用する場所など）は有しません。
@@ -552,6 +554,91 @@ vw2026 install <name>@<tag>
   `uninstall` を渡してから再インストールします（一時フォルダの CLI はフォルダの外で実行されるので、退避が不要になる）。
 - 初回スクリプトから実行した場合は、実行中の CLI は一時フォルダにあるので、退避しません。
 
+## 動作中の差し替え（`--live`）
+
+**殻と本体に分割されたプラグインは、本体のみが変わった版を、Vectorworks を終了せずに差し替えられます。**
+コンパイル済みプラグイン（殻）は起動時にしか読み込まれませんが、殻が自ら読み込む本体は、再起動せずに
+入れ替えられるためです（[Findings「Plug-in Modules」の「本体を外部モジュールへ出せば、再起動なしで入れ替えられる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#本体を外部モジュールへ出せば再起動なしで入れ替えられる)）。
+差し替えられる部分と殻の ID は、提供側がマニフェストの `live` で宣言します（[レジストリ「動作中の差し替え（live）」](../registry.md#動作中の差し替えlive)）。
+
+```sh
+# 再起動せずに差し替えられるかを確認する（live が true なら差し替えられる見込み）
+vw2026 install my-plugin@latest --check
+# {"outcome":"available","name":"my-plugin",…,"tag":"2026.3.2",…,"live":true}
+# Vectorworks を動作させたまま、live.paths のみを差し替える
+vw2026 install my-plugin@latest --live
+# {"outcome":"installed","name":"my-plugin",…,"tag":"2026.3.2",…,"live":true}
+# 殻が変わった版は差し替えない（終了コード 6。Vectorworks を終了してから --live を付けずに install する）
+vw2026 install my-plugin@2026.4.0 --live
+# {"outcome":"vectorworks_running",…,"message":"… its shell differs (s-7c1e, then s-a90b)"}
+```
+
+- **`--live`（`VW2026_INSTALL_LIVE`）を付けた場合のみ**、Vectorworks の動作中に差し替えます。付けなければ現在の通り、
+  動作中は何もせずに `vectorworks_running` で終了します（同一のコマンドの結果が、Vectorworks の状態で暗黙に変わらない
+  ように）。ロックが取得されていなければ、`--live` を付けても通常の置換（フォルダ全体とフック）を行います（フォルダ
+  全体がそのタグの zip と一致するので、状態が単純になる）。
+- **差し替えるのは `live.paths` のみです。** 殻（モジュール）・フック・他のファイルは変更せず、**フックも実行しません**
+  （フックはロックを取得する Vectorworks が存在しないときのみ実行する。[レジストリ「フック」](../registry.md#フック)）。
+  そのため、`live.paths` の外が変わった版では、提供側が殻の ID を変更します。
+- **新しい本体をいつ読み込むかは殻が決定します。** `vw2026` は殻へ通知しません（ツールごとの解釈を CLI に持たない）。
+- **`cli` は対象外です。** `cli` のマニフェストは `live` を持たないので、`cli` の更新は常に Vectorworks の終了後に行います。
+- **占有とは結び付けません。** `install` と、殻による本体の読み込みを同時に行わないのは、`install` どうしを同時に
+  実行しないのと同様に、呼び出し元の責任です。
+- 殻が読み込んでいる本体を名前の変更で差し替えれば、殻は再起動せずに新しい本体を読み込めます（Windows の VW 2025。
+  [Findings「Plug-in Modules」の「Windows でも、本体のファイルの名前の変更だけで再起動なしに入れ替わる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#windows-でも本体のファイルの名前の変更だけで再起動なしに入れ替わるvw-2025342)）。
+  mac では、ビルドでアドホック署名した本体を、展開した後に署名し直さずに読み込めます（VW 2026。
+  [同「署名し直さずに展開した本体を mac で読み込む」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#署名し直さずに展開した本体を-mac-で読み込むvw-2026342)）。Windows の VW 2026 は SDK リファレンスで未調査です
+  （[SDK の調査 9](../sdk-research.md#9-殻と本体の入れ替えmac-の-vw-2026windows-の-vw-2025-は判明windows-の-vw-2026-は未調査)）。
+  `vw2026` の手順は名前の変更のみで、これらに依存しません。
+
+### 差し替えの条件
+
+次を全て満たす場合に差し替えます。満たさなければ、何も変更せずに理由を `message` に載せて `vectorworks_running`
+（終了コード 6）で終了します（Vectorworks を終了すれば、通常の置換でインストールできるため）。
+
+- インストールされている（記録が正しく、`registry` が一致する。[インストール先のフォルダ](#インストール先のフォルダ)）。
+- 記録の `target` が現在のターゲットと同一で、記録の `module` が存在し、`hook_pending` が無い。
+- 記録の `live` とマニフェストの `live` が共に存在し、`shell` が一致し、`paths` が集合として一致する（順は問わない。
+  文字列が完全に一致するもの）。集合が異なる版は、追加したパスが殻の側のファイルと衝突し、除いたパスが殻の側に古いまま
+  残るので、殻の変更とみなします。
+- `<Work>/old/<name>/` が無い（停止した `install` / `uninstall` の続きは、Vectorworks の停止中に行う）。
+- 構築したモジュールの名前が記録の `module` と同一である。
+- インストールされているフォルダで、各パスが構築したものと同一の種類（ファイルかフォルダ）であり、途中の段がリンクでない
+  通常のフォルダである。パスが無い場合は、記録に `live_pending` があるときのみ許容する（途中で停止した差し替えの続き）。
+
+インストール済みのものと同一のタグ（`live_pending` が無い）なら、何も変更せず、フックも実行せずに `up_to_date` で終了します。
+
+### 手順
+
+1. **前回の残りの確認**: `<Work>/old/<name>.live/` があれば、記録に `live_pending` が無いなら（完了した差し替えの後処理のみが
+   失敗した）削除し、`live_pending` があるなら（途中で停止した差し替えの、前の版の唯一の写しかもしれない）差し替えずに、
+   Vectorworks を終了して通常の置換を行うよう示して終了する。
+2. **構築**: 通常の置換と同一の手順で、zip を取得・照合して `<Work>/staging/<name>/` に展開し、`live.paths` を検証する
+   （[レジストリ「動作中の差し替え（live）」](../registry.md#動作中の差し替えlive)）。
+3. **標識**: 記録に `live_pending`（差し替えるタグ）を書き込む（構築の場所に一時ファイルを書き込んでから名前の変更で置換する。`hook_pending` の除去と同じ理由。記録の書き換えは 6 と、戻す場合も同様）。
+4. **外す**: 記録の `live.paths` の**逆の順**に、`<Plug-Ins>/<name>/<path>` → `<Work>/old/<name>.live/<path>`。
+5. **載せる**: マニフェストの `live.paths` の**順**に、`<Work>/staging/<name>/<path>` → `<Plug-Ins>/<name>/<path>`。
+6. **記録**: `tag` を新しいタグにし、`live.paths` をマニフェストの順に書き換え、`live_pending` を除去する（`shell`・`module`・
+   `hooks` はそのまま）。
+7. **後処理**: `<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`・`<Work>/old/<name>.live/` を削除する。
+
+- **全てを外してから載せるので、古い版と新しい版が同時に並ぶ瞬間がありません。** 殻から見えるのは、揃っているか、
+  欠けているかのいずれかです。外す順を記録の順の逆にするのは、載せる順（例: 本体 → 索引）を逆にたどり、索引のみが
+  残る状態を経由しないためです。
+- **途中で失敗したら逆の順に戻します**（載せたものを構築の場所へ、外したものを `<Plug-Ins>/<name>/` へ。続けて
+  記録の `live_pending` を差し替えの前の状態に戻す。前の回が途中で停止した差し替えの続きであれば、その `live_pending` を残す）。Windows では、殻が開いているファイルの名前を変更できないので、外す段で失敗して何も変更されません
+  （殻は本体を複製してから読み込むこと。[レジストリ「提供側への要件」](../registry.md#提供側への要件)）。
+- **戻す途中でも失敗したら**、`live_pending` を残し、Vectorworks を終了して通常の置換を行うよう示します。通常の置換は
+  フォルダ全体を新しい版にし、後処理で `<Work>/old/<name>.live/` も削除します。
+- **6 で記録を書き換えられなければ**、新しい版は載っているので戻さずに、`<Work>/old/<name>.live/` を削除して、再度 `--live` で
+  実行するよう示します（記録の `live_pending` が残るので、次の回は欠けたパスを許容して載せ直す）。
+- **`live_pending` がある版**は、同一のタグでもインストールを完了していないものとして扱います（`--check` は `available`。
+  同一のタグでも通常の置換になる）。
+- この手順は、Vectorworks が動作しているか否かに依存しません（殻を変更しないので、途中で起動・終了しても破損しない）。
+  そのため、通常の置換と異なり、ロックを再度確認しません。
+- `--check` は、記録とマニフェストのみで差し替えの条件（作業領域とフォルダの中の確認を除く）を判定し、新しいビルドがあり
+  差し替えられる見込みであれば `live` を `true` で出力します。
+
 ## CLI とスプールの配置場所
 
 **`cli` の CLI とスプールは、`cli` のフォルダ（`<Plug-Ins>/cli/`）の中に配置します。** CLI は zip の
@@ -815,8 +902,8 @@ PR を閉じると削除されるので、標準エラーには `latest` の初�
 
 | 削除するコード | 削除してよいもの |
 | --- | --- |
-| `install`（構築・後処理・フックの失敗時の巻き戻し） | `<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ。前方一致では削除しない）・`<Work>/old/<name>/`（退避した版と前回の残存物は、記録の `name` が一致し、記録の `module` が存在し、`<Plug-Ins>/<name>/` も存在する場合のみ。`<Work>/staging/<name>/` へ移動してから削除する。条件に合致しないものは削除せずに `<Work>/old/<name>.kept-<時刻>/` へ移動する）・フックが失敗した場合の新しい `<Plug-Ins>/<name>/`（自身が配置したもの）・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ。退避した CLI と前回までの残存物）・中断した `uninstall` の標識 `<Work>/old/<name>.uninstalling`（差し替えに成功した後と、`<Plug-Ins>/<name>/` が存在する場合。いずれも以前の回の残存物） |
-| `uninstall` | 記録の `name` が一致し、記録の `module` が存在する `<Plug-Ins>/<name>/`（`<Work>/old/<name>/` へ移動し、フックの後で `<Work>/staging/<name>/` へ移動してから削除する）・`<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ）・自身が書き込んだ標識 `<Work>/old/<name>.uninstalling`・`<Plug-Ins>/<name>/` も `<Work>/old/<name>/` も存在しない場合の以前の回の標識 `<Work>/old/<name>.uninstalling`・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ）・空の `<Work>/staging`・`<Work>/old`・`<Work>`（内容のあるものは削除しない） |
+| `install`（構築・後処理・フックの失敗時の巻き戻し） | `<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ。前方一致では削除しない）・`<Work>/old/<name>/`（退避した版と前回の残存物は、記録の `name` が一致し、記録の `module` が存在し、`<Plug-Ins>/<name>/` も存在する場合のみ。`<Work>/staging/<name>/` へ移動してから削除する。条件に合致しないものは削除せずに `<Work>/old/<name>.kept-<時刻>/` へ移動する）・フックが失敗した場合の新しい `<Plug-Ins>/<name>/`（自身が配置したもの）・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ。退避した CLI と前回までの残存物）・中断した `uninstall` の標識 `<Work>/old/<name>.uninstalling`（差し替えに成功した後と、`<Plug-Ins>/<name>/` が存在する場合。いずれも以前の回の残存物）・`<Work>/old/<name>.live/`（動作中の差し替えで外した前の版。差し替えに成功した後・差し替えを戻した後・記録を書き換えられなかった場合と、記録に `live_pending` の無い版がある場合の以前の回の残存物） |
+| `uninstall` | 記録の `name` が一致し、記録の `module` が存在する `<Plug-Ins>/<name>/`（`<Work>/old/<name>/` へ移動し、フックの後で `<Work>/staging/<name>/` へ移動してから削除する）・`<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ）・自身が書き込んだ標識 `<Work>/old/<name>.uninstalling`・`<Plug-Ins>/<name>/` も `<Work>/old/<name>/` も存在しない場合の以前の回の標識 `<Work>/old/<name>.uninstalling`・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ）・`<Plug-Ins>/<name>/` を除去した後と、インストールされていない場合の `<Work>/old/<name>.live/`・空の `<Work>/staging`・`<Work>/old`・`<Work>`（内容のあるものは削除しない） |
 | `cli` の `install` のフック | なし |
 | `cli` の `uninstall` のフック | `<Plug-Ins>/cli/bin/vw2026` を指す `~/.local/bin/vw2026`・`Path` の `<Plug-Ins>\cli\bin` と一致する項目（いずれも `VW2026_HOOK_INSTALL_DIR` から決定し、同一の場所か否かはディレクトリの同一性で判定する） |
 

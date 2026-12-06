@@ -22,6 +22,9 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
    （`docs/design.md「決定事項」`）。プラグインのフォルダの外に配置するもの（PATH）は `cli` のフック
    （`scripts/hooks/`）のみが配置し、`install` の Go のコード（`cli/internal/install`）は `cli` を特別に扱わない
    （`cli` の名前を使用するのは、ロックの配置場所と、他のプラグインを `cli` のある `<Plug-Ins>` にのみインストールする検証と、インストールされた CLI が自身のインストール先の `<Plug-Ins>` を導出することのみ）。
+   例外は、殻と本体に分割された他のプラグインの `install --live` のみで、提供側がマニフェストの `live` で宣言し、殻が同一の場合に
+   限り、Vectorworks の動作中に `live.paths` のみを差し替える（フックは実行しない。`cli` は `live` を持たない。
+   `docs/plugin/install-and-update.md「動作中の差し替え」`）。
 4. **SDK 呼び出しはメインスレッドからのみ。** 受付処理用のスレッドや、受付処理の中で非同期の
    処理の完了を待機するループを記述しない（`docs/protocol.md「予約ツール」`）。
 5. **本番環境で常駐する前提（`docs/design.md「本番環境で常駐させる前提」`）を崩さない。** 自律的に
@@ -48,8 +51,8 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
 
    | 削除するコード | 削除してよいもの |
    | --- | --- |
-   | `install`（構築・後処理・フックの失敗時の巻き戻し） | `<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ。前方一致では削除しない）・`<Work>/old/<name>/`（退避した版と前回の残存物は、記録の `name` が一致し、記録の `module` が存在し、`<Plug-Ins>/<name>/` も存在する場合のみ。`<Work>/staging/<name>/` へ移動してから削除する。条件に合致しないものは削除せずに `<Work>/old/<name>.kept-<時刻>/` へ移動する）・フックが失敗した場合の新しい `<Plug-Ins>/<name>/`（自身が配置したもの）・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ。退避した CLI と前回までの残存物）・中断した `uninstall` の標識 `<Work>/old/<name>.uninstalling`（差し替えに成功した後と、`<Plug-Ins>/<name>/` が存在する場合。いずれも以前の回の残存物） |
-   | `uninstall` | 記録の `name` が一致し、記録の `module` が存在する `<Plug-Ins>/<name>/`（`<Work>/old/<name>/` へ移動し、フックの後で `<Work>/staging/<name>/` へ移動してから削除する）・`<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ）・自身が書き込んだ標識 `<Work>/old/<name>.uninstalling`・`<Plug-Ins>/<name>/` も `<Work>/old/<name>/` も存在しない場合の以前の回の標識 `<Work>/old/<name>.uninstalling`・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ）・空の `<Work>/staging`・`<Work>/old`・`<Work>`（内容のあるものは削除しない） |
+   | `install`（構築・後処理・フックの失敗時の巻き戻し） | `<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ。前方一致では削除しない）・`<Work>/old/<name>/`（退避した版と前回の残存物は、記録の `name` が一致し、記録の `module` が存在し、`<Plug-Ins>/<name>/` も存在する場合のみ。`<Work>/staging/<name>/` へ移動してから削除する。条件に合致しないものは削除せずに `<Work>/old/<name>.kept-<時刻>/` へ移動する）・フックが失敗した場合の新しい `<Plug-Ins>/<name>/`（自身が配置したもの）・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ。退避した CLI と前回までの残存物）・中断した `uninstall` の標識 `<Work>/old/<name>.uninstalling`（差し替えに成功した後と、`<Plug-Ins>/<name>/` が存在する場合。いずれも以前の回の残存物）・`<Work>/old/<name>.live/`（動作中の差し替えで外した前の版。差し替えに成功した後・差し替えを戻した後・記録を書き換えられなかった場合と、記録に `live_pending` の無い版がある場合の以前の回の残存物） |
+   | `uninstall` | 記録の `name` が一致し、記録の `module` が存在する `<Plug-Ins>/<name>/`（`<Work>/old/<name>/` へ移動し、フックの後で `<Work>/staging/<name>/` へ移動してから削除する）・`<Work>/staging/<name>/`・`<Work>/staging/<name>.zip`（いずれも名前をそのまま用いて構築したパスのみ）・自身が書き込んだ標識 `<Work>/old/<name>.uninstalling`・`<Plug-Ins>/<name>/` も `<Work>/old/<name>/` も存在しない場合の以前の回の標識 `<Work>/old/<name>.uninstalling`・`<Work>/old/` の直下の `vw2026.old-*` / `vw2026.exe.old-*`（ファイルのみ）・`<Plug-Ins>/<name>/` を除去した後と、インストールされていない場合の `<Work>/old/<name>.live/`・空の `<Work>/staging`・`<Work>/old`・`<Work>`（内容のあるものは削除しない） |
    | `cli` の `install` のフック | なし |
    | `cli` の `uninstall` のフック | `<Plug-Ins>/cli/bin/vw2026` を指す `~/.local/bin/vw2026`・`Path` の `<Plug-Ins>\cli\bin` と一致する項目（いずれも `VW2026_HOOK_INSTALL_DIR` から決定し、同一の場所か否かはディレクトリの同一性で判定する） |
 
