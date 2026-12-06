@@ -41,7 +41,10 @@ irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releas
    案内に従って PATH に追加します。
 2. **Vectorworks を起動します。** 起動の途中で「開発元不明のプラグイン」のダイアログが表示され、`cli` が「無効」と
    示された場合は、`cli` を選択して「有効化」し、Vectorworks を再起動します。
-3. 新しい端末で次の結果が返されれば、使用可能です。
+3. **Vectorworks の推奨設定を適用します。** 人が応答するまで処理が停止するダイアログを、環境設定と事前の準備（使用する図面を
+   一度 GUI で開いてフォントの対応を記憶させるなど）で抑止します（[docs/recommended-settings.md](docs/recommended-settings.md)。
+   効き方は mac でのみ確認済みで、Windows は確認を待機しています。同ページの「確認の状況」に記載されています）。
+4. 新しい端末で次の結果が返されれば、使用可能です。
 
    ```bash
    vw2026 status
@@ -214,6 +217,7 @@ Vectorworks 2025 では、`VW2026_REGISTRY` を `VW2025_REGISTRY`、URL の `vw2
 | ファイル | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 目的・決定事項・構成・安全性の前提 |
+| [docs/recommended-settings.md](docs/recommended-settings.md) | Vectorworks の推奨設定（設定で抑止できるダイアログと、抑止できないダイアログの扱い） |
 | [docs/plugin/](docs/plugin/README.md) | プラグインの設計（構成・ブリッジ・ツール・識別子・ビルド・配布・実機での検証方法・根拠） |
 | [docs/protocol.md](docs/protocol.md) | 通信規則（プラグインと呼び出し元の取り決め。真実は本文書） |
 | [docs/fixtures.md](docs/fixtures.md) | 通信規則のフィクスチャ（`protocol/fixtures`。C++ と Go のテストが同一のものを読み込む） |
