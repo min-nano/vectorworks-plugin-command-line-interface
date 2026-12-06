@@ -431,6 +431,27 @@ TEST(RunScriptReturnsTheErrorOutputOnlyWhenItChanged) {
 	}
 }
 
+TEST(RunScriptMarksTheErrorOutputTruncatedEvenWhenCrlfShortensIt) {
+	// CRLF を LF にした後の長さで判定するため、読み取りが上限の 1 バイト先で止まると、
+	// 正規化した後に上限を下回り、切り詰めたことを示さない。
+	TempDir dir;
+	std::string path = dir.sub("Error Output");
+	std::string text;
+	for (std::size_t i = 0; i < VwCli::core::kMaxOutputBytes / 2 + 10; ++i) {
+		text += "a\r\n";
+	}
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.errorPath = path;
+	engine.output.out = resultOut(R"({"kind":"ok","stdout":"","stderr":""})");
+	engine.duringRun = [&] { writeText(path, text); };
+	ToolStatus status;
+	Json result = VwCli::core::runScript(args("/Users/me/plan.vwx", ""), docs, engine, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result.find("error_output")->asString().size(), VwCli::core::kMaxOutputBytes);
+	CHECK_EQ(*result.find("error_output_truncated"), Json::boolean(true));
+}
+
 TEST(ReadStampedReturnsTheDataAndTheModifiedTime) {
 	TempDir dir;
 	std::string path = dir.sub("stamped.txt");

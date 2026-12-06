@@ -150,8 +150,10 @@ ErrorOutput readErrorOutput(const std::string &path) {
 	if (path.empty()) {
 		return {};
 	}
-	// 切り詰めたことを判定するため、上限より 1 バイト多く読み取る。
-	std::optional<files::Stamped> stamped = files::readStamped(path, kMaxOutputBytes + 1);
+	// 切り詰めたことを判定するため、CRLF を LF にして長さが最大で半分になっても上限を超えるだけ
+	// 読み取る（読み残しがあれば、正規化した後も上限より長くなり、putOutput が切り詰めて
+	// _truncated を設定する）。
+	std::optional<files::Stamped> stamped = files::readStamped(path, 2 * kMaxOutputBytes + 2);
 	if (!stamped) {
 		return {};
 	}

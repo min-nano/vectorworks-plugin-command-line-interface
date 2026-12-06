@@ -747,5 +747,4 @@ Error Output（mac は `Error Output`、Windows は `ErrorOut.txt`。`IApplicati
   スレッドは実行が戻る前に `join` します。
 - **スクリプトが前面の図面を切り替える・閉じる・開く場合は扱いません。** undo の記録を閉じるのは実行の後の前面の図面で、
   前面を戻すのは実行の前の図面が残っている場合のみです。
-- 実行の所要時間は、mac で 20〜80 ms、Windows（仮想環境）で 74〜189 ms 程度です（包みを含む。1 MB のソースで 70 ms・366 ms。
-  [Findings「Windows」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#windows)）。
+- 実行の所要時間は、[Findings「Windows」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#windows)を参照してください。
