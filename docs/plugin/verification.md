@@ -95,6 +95,17 @@ mac でも Windows でも、起動の途中に「開発元不明のプラグイ�
   `session end` の後は `no_session`、占有されている間は `occupied`）。
 - Vectorworks の再起動後の古いセッション ID も `no_session` で拒否される。
 
+### 他のプラグインのツール（mac と Windows）
+
+[他のプラグインのツール](interop.md)の提供者（`cli-tools.json` を同梱し、`kVLIBScopeUniversal` でルーチンを登録した
+プラグイン）を `vw2026 install` でインストールして確認します。
+
+- `vw2026 tools` に `<提供者>.<名前>` が掲載され、`providers` の `state` が `listed` になる。
+- 占有の中で呼ぶと、入力・入出力の値が提供者に届き、出力・入出力・戻り値が記述の通りに返る（提供者の持つ型の全てで。
+  文字列は日本語を含める）。成否の出力で失敗を返すツールは、その `code`・`error`・`detail` で失敗する。
+- `cli-tools.json` の型を 1 つ書き換えると `internal`（`provider_mismatch`）で失敗し、提供者のルーチンは呼ばれない。
+- 提供者をアンインストールすると、ツールが掲載されなくなる。
+
 ### `documents`・`save`・`close`（mac と Windows）
 
 - `documents` が開いている図面の一覧と一致する。

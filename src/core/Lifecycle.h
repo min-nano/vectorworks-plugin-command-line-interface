@@ -84,11 +84,12 @@ private:
 // src/Clock.cpp は戻り値を参照しない）。
 template <typename Request>
 ServeResult tick(Server &server, std::span<const Tool> tools, std::int64_t nowNanos,
-                 Lifecycle &lifecycle, Request &&request) {
+                 Lifecycle &lifecycle, Request &&request, Providers providers = {}) {
 	if (lifecycle.registering()) {
 		return ServeResult{};
 	}
-	ServeResult result = server.serve(tools, nowNanos, lifecycle.activity(), lifecycle.startup());
+	ServeResult result =
+	    server.serve(tools, nowNanos, lifecycle.activity(), lifecycle.startup(), providers);
 	if (result.quit) {
 		(void)lifecycle.quit(std::forward<Request>(request));
 	}

@@ -135,6 +135,87 @@ constexpr std::int64_t kExponentLimit = 2147483648;
 // kMaxIntegerArg の桁の位置（2147483647 は 10 桁であるため、最上位は 10^9 の位）。
 constexpr std::int64_t kMaxIntegerPlace = 9;
 
+// readInteger は数の綴り text の値を、記述された 10 進の通りに正確に読み取る（Json::integerValue と
+// Json::signedIntegerValue の共通部）。絶対値が maxMagnitude（10 桁以下）を超えれば OutOfRange。
+// allowNegative が偽なら負の値も OutOfRange。
+IntegerValue readInteger(std::string_view text, bool allowNegative, std::int64_t maxMagnitude) {
+	std::size_t at = 0;
+	bool negative = text.starts_with('-');
+	if (negative) {
+		++at;
+	}
+	std::size_t integerStart = at;
+	while (at < text.size() && isDigit(text[at])) {
+		++at;
+	}
+	std::string_view integerPart = text.substr(integerStart, at - integerStart);
+	std::string_view fractionPart;
+	if (at < text.size() && text[at] == '.') {
+		std::size_t fractionStart = ++at;
+		while (at < text.size() && isDigit(text[at])) {
+			++at;
+		}
+		fractionPart = text.substr(fractionStart, at - fractionStart);
+	}
+	std::int64_t exponent = 0;
+	if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+		++at;
+		bool negativeExponent = false;
+		if (at < text.size() && (text[at] == '+' || text[at] == '-')) {
+			negativeExponent = text[at] == '-';
+			++at;
+		}
+		// 先頭の 0 は値を変えないため、そのまま数えてよい（0 の間は 0 のまま）。
+		for (; at < text.size(); ++at) {
+			exponent = std::min(exponent * 10 + (text[at] - '0'), kExponentLimit);
+		}
+		if (negativeExponent) {
+			exponent = -exponent;
+		}
+	}
+
+	// 仮数の数字を整数部と小数部を連結した列として扱う。i 番目の数字の位は
+	// （整数部の桁数 - 1 - i）+ 指数。
+	const auto integerDigits = static_cast<std::int64_t>(integerPart.size());
+	const std::size_t count = integerPart.size() + fractionPart.size();
+	auto digitAt = [&](std::size_t i) {
+		return i < integerPart.size() ? integerPart[i] : fractionPart[i - integerPart.size()];
+	};
+	auto placeOf = [&](std::size_t i) {
+		return integerDigits - 1 - static_cast<std::int64_t>(i) + exponent;
+	};
+	std::size_t first = 0;
+	while (first < count && digitAt(first) == '0') {
+		++first;
+	}
+	if (first == count) {
+		// 値は 0（-0・0e99999999 も）。
+		return {IntegerCheck::Integer, 0};
+	}
+	std::size_t last = count - 1;
+	while (digitAt(last) == '0') {
+		--last;
+	}
+	if (placeOf(last) < 0) {
+		return {IntegerCheck::Fraction, 0};
+	}
+	if ((negative && !allowNegative) || placeOf(first) > kMaxIntegerPlace) {
+		return {IntegerCheck::OutOfRange, 0};
+	}
+	// ここでは数字は高々 10 桁で、最下位の位も 9 以下であるため、int64 に収まる。
+	std::int64_t value = 0;
+	for (std::size_t i = first; i <= last; ++i) {
+		value = value * 10 + (digitAt(i) - '0');
+	}
+	for (std::int64_t place = placeOf(last); place > 0; --place) {
+		value *= 10;
+	}
+	if (value > maxMagnitude) {
+		return {IntegerCheck::OutOfRange, 0};
+	}
+	return {IntegerCheck::Integer, negative ? -value : value};
+}
+
 }
 
 // JsonParser は再帰下降で読み取る。深さは入れ子に入る前に数え、上限を超えたら降りずに失敗する。
@@ -592,83 +673,10 @@ std::optional<std::int64_t> Json::asInt64() const {
 	return value;
 }
 
-IntegerValue Json::integerValue() const {
-	std::string_view text = numberText();
-	std::size_t at = 0;
-	bool negative = text.starts_with('-');
-	if (negative) {
-		++at;
-	}
-	std::size_t integerStart = at;
-	while (at < text.size() && isDigit(text[at])) {
-		++at;
-	}
-	std::string_view integerPart = text.substr(integerStart, at - integerStart);
-	std::string_view fractionPart;
-	if (at < text.size() && text[at] == '.') {
-		std::size_t fractionStart = ++at;
-		while (at < text.size() && isDigit(text[at])) {
-			++at;
-		}
-		fractionPart = text.substr(fractionStart, at - fractionStart);
-	}
-	std::int64_t exponent = 0;
-	if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
-		++at;
-		bool negativeExponent = false;
-		if (at < text.size() && (text[at] == '+' || text[at] == '-')) {
-			negativeExponent = text[at] == '-';
-			++at;
-		}
-		// 先頭の 0 は値を変えないため、そのまま数えてよい（0 の間は 0 のまま）。
-		for (; at < text.size(); ++at) {
-			exponent = std::min(exponent * 10 + (text[at] - '0'), kExponentLimit);
-		}
-		if (negativeExponent) {
-			exponent = -exponent;
-		}
-	}
+IntegerValue Json::integerValue() const { return readInteger(numberText(), false, kMaxIntegerArg); }
 
-	// 仮数の数字を整数部と小数部を連結した列として扱う。i 番目の数字の位は
-	// （整数部の桁数 - 1 - i）+ 指数。
-	const auto integerDigits = static_cast<std::int64_t>(integerPart.size());
-	const std::size_t count = integerPart.size() + fractionPart.size();
-	auto digitAt = [&](std::size_t i) {
-		return i < integerPart.size() ? integerPart[i] : fractionPart[i - integerPart.size()];
-	};
-	auto placeOf = [&](std::size_t i) {
-		return integerDigits - 1 - static_cast<std::int64_t>(i) + exponent;
-	};
-	std::size_t first = 0;
-	while (first < count && digitAt(first) == '0') {
-		++first;
-	}
-	if (first == count) {
-		// 値は 0（-0・0e99999999 も）。
-		return {IntegerCheck::Integer, 0};
-	}
-	std::size_t last = count - 1;
-	while (digitAt(last) == '0') {
-		--last;
-	}
-	if (placeOf(last) < 0) {
-		return {IntegerCheck::Fraction, 0};
-	}
-	if (negative || placeOf(first) > kMaxIntegerPlace) {
-		return {IntegerCheck::OutOfRange, 0};
-	}
-	// ここでは数字は高々 10 桁で、最下位の位も 9 以下であるため、int64 に収まる。
-	std::int64_t value = 0;
-	for (std::size_t i = first; i <= last; ++i) {
-		value = value * 10 + (digitAt(i) - '0');
-	}
-	for (std::int64_t place = placeOf(last); place > 0; --place) {
-		value *= 10;
-	}
-	if (value > kMaxIntegerArg) {
-		return {IntegerCheck::OutOfRange, 0};
-	}
-	return {IntegerCheck::Integer, value};
+IntegerValue Json::signedIntegerValue() const {
+	return readInteger(numberText(), true, kMaxIntegerArg + 1);
 }
 
 const Json::Array &Json::items() const { return std::get<Array>(value_); }

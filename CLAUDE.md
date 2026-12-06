@@ -36,7 +36,8 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
    まま実装に着手しない。[SDK リファレンス](https://github.com/min-nano/vectorworks-developer-sdk-reference)で
    issue を作成し、`Findings/` に反映されてから実装する。反映を待機しているものは、本リポジトリの issue で追跡する。
    利用者の判断で調査しないと決定した事項（ネットワーク上の場所でサーバーに到達できない場合に停止すること、保存の途中で接続が切断された場合に
-   ダイアログが表示されるか、`RegisterNotificationProcedure` の途中にイベントを処理するか）は例外とし、
+   ダイアログが表示されるか、`RegisterNotificationProcedure` の途中にイベントを処理するか、Windows の 2026 で
+   `CallPluginLibrary` の振る舞いが他の環境と同じか）は例外とし、
    `docs/sdk-research.md` に記述する。
    6 と 7 が対象とするのは SDK（Vectorworks）の振る舞いであり、OS の呼び出しの振る舞い（返すエラーの番号・名前の長さの
    上限など）は対象外とする。OS の振る舞いに依存する箇所は、mac と Windows の `VwCliTests` が実際の呼び出しで検証し、CI の環境で再現できない場面

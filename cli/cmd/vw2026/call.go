@@ -27,7 +27,13 @@ func (callCmd) Help() string {
 	return edition.Expand(`
 Call calls one tool of the bridge and prints its result. "${cmd} tools"
 lists the tools; docs/plugin/tools.md describes them. Call passes the name to
-the plug-in as it is and reserves no names of its own.
+the plug-in as it is and reserves no names of its own. A name of the form
+<provider>.<name> calls a tool of another plug-in (a provider) that "${cmd}
+install" installed in the folder <provider> and that describes its tools in
+cli-tools.json, in the same way (docs/plugin/interop.md). Such a tool returns
+{"return":...,"out":{...}}:
+
+	${cmd} call --session ID my-plugin.import_ifc '{"ifc":"/Users/me/house.ifc"}'
 
 The arguments are a JSON object. "-" reads them from the standard input.
 Without them, the tool is called with no arguments. Call does not check the
