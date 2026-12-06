@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,7 +26,11 @@ import (
 // BOM は除く（書き込む側が付けた場合に、コマンドラインの一部とならないように）。PowerShell の
 // ストリームへは何も書き込まない（標準エラーが切り替えられていると、進捗と例外が CLIXML で書き込まれるため）。
 // 環境変数を指定すると、起動されたプロセスの環境変数は指定したもののみとなる。
-const wmiScript = `$ProgressPreference = 'SilentlyContinue'
+//
+// 制約付き言語モード（アプリケーションの制御のポリシーによる）では .NET の型を使用できず、文言を書き込めないので、
+// wmiRestricted のコードで終了する。
+const wmiScript = `if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit 3 }
+$ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
 $code = 0
 try {
@@ -54,15 +59,19 @@ $stream.Flush()
 exit $code
 `
 
+// wmiRestricted は、PowerShell が制約付き言語モードで動作している場合の wmiScript の終了コード。
+const wmiRestricted = 3
+
 // createNoWindow は、PowerShell にコンソールのウィンドウを作成させない（launch をコンソールの無い
 // プロセスから実行した場合に、ウィンドウが一瞬表示されないように）。
 const createNoWindow = 0x08000000
 
-// startWMI は argv を WMI（Win32_Process.Create）で起動する。起動されたプロセスは WMI のサービスの
-// 子となり、launch を実行したプロセスの子孫にも、そのジョブオブジェクトにも属さない（呼び出し元の
-// 環境によっては、その子孫として起動した Vectorworks 2026 が起動の途中で終了するため。
-// docs/plugin/windows-measurements.md）。環境変数と作業フォルダは launch のものを引き継がせる
-// （直接起動していた場合と同じ環境で起動するように）。
+// startWMI は argv を WMI（Win32_Process.Create）で起動する。起動されたプロセスは WMI のプロバイダー
+// （WmiPrvSE）の子となり、launch を実行したプロセスの子孫とならず、いずれのジョブオブジェクトにも属さない
+// （WmiPrvSE のジョブにも属さないことを実機で確認した）。呼び出し元の環境によっては、その子孫として起動した
+// Vectorworks 2026 が起動の途中で終了するため（docs/plugin/windows-measurements.md）。環境変数と作業
+// フォルダは launch のものを引き継がせる（直接起動していた場合と同じ環境で起動するように）。実行ファイルは
+// 絶対パスにして渡す（WMI は相対パスを WmiPrvSE の作業フォルダから解決するため）。
 //
 // WMI は Windows PowerShell（OS に含まれる。初回スクリプトとフックも使用している）の Invoke-CimMethod で
 // 呼び出す。PowerShell は PATH から探さずに、OS のフォルダのものを実行する。
@@ -71,6 +80,15 @@ func startWMI(argv []string) error {
 	if err != nil {
 		return err
 	}
+	systemRoot := os.Getenv("SystemRoot")
+	if !filepath.IsAbs(systemRoot) {
+		return fmt.Errorf("cannot find Windows PowerShell: SystemRoot is %q", systemRoot)
+	}
+	exe, err := filepath.Abs(argv[0])
+	if err != nil {
+		return err
+	}
+	argv = append([]string{exe}, argv[1:]...)
 	fields := []string{commandLine(argv), dir}
 	for _, kv := range os.Environ() {
 		// =C:=C:\... はドライブごとの作業フォルダで、環境変数ではないので渡さない。
@@ -78,13 +96,26 @@ func startWMI(argv []string) error {
 			fields = append(fields, kv)
 		}
 	}
-	powershell := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	powershell := filepath.Join(systemRoot, `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.Command(powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encodeCommand(wmiScript))
+	// PowerShell 7 が設定した PSModulePath を Windows PowerShell に渡さない（PowerShell 7 のモジュールを
+	// 読み込み、Invoke-CimMethod を使用できなくなるため）。無ければ Windows PowerShell が既定のものを設定する。
+	// 起動する Vectorworks には、標準入力で全ての環境変数を渡す。
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	cmd.Stdin = strings.NewReader(strings.Join(fields, "\x00"))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == wmiRestricted {
+		return fmt.Errorf("WMI could not start %s: Windows PowerShell runs in a constrained "+
+			"language mode (for example, an application control policy restricts it)", argv[0])
+	}
 	if err != nil {
 		if message := strings.TrimSpace(stderr.String()); message != "" {
 			return fmt.Errorf("WMI could not start %s: %w: %s", argv[0], err, message)

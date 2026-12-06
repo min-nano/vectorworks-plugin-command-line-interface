@@ -12,7 +12,8 @@ import (
 )
 
 // Windows では WMI で起動する。起動された側は Start を呼び出したプロセスの子とならず、その環境変数
-// （ASCII 以外を含む値も）と作業フォルダを引き継ぐ。
+// （ASCII 以外を含む値も）と作業フォルダを引き継ぐ。実行ファイルの相対パスは、Start を呼び出した
+// プロセスの作業フォルダから解決する。
 func TestStartWMIStartsOutsideTheCaller(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "起動 する")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -23,7 +24,7 @@ func TestStartWMIStartsOutsideTheCaller(t *testing.T) {
 	marker := filepath.Join(dir, "標識")
 	t.Setenv(helperEnv, marker)
 	t.Chdir(dir)
-	if err := Start([]string{exe}); err != nil {
+	if err := Start([]string{`.\` + filepath.Base(exe)}); err != nil {
 		t.Fatal(err)
 	}
 	// 標識は書き込みの途中で読み取りうるので、2 行が揃うまで待機する。

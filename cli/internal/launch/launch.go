@@ -90,16 +90,16 @@ func command(goos, app string) ([]string, error) {
 // 待機してから、起動しなかったことを知るため）。待機に上限は設けない（open が依頼の途中で戻らない
 // 場面は確認されておらず、上限を超えて成功と応答すると、失敗を検出できなくなるため）。
 func Start(argv []string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	detach(cmd)
-	if argv[0] == macOpen {
-		return runOpen(cmd)
-	}
-	if runtime.GOOS == "windows" {
+	if argv[0] != macOpen && runtime.GOOS == "windows" {
 		if windowsRunning(argv[0]) {
 			return nil
 		}
 		return startWMI(argv)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	detach(cmd)
+	if argv[0] == macOpen {
+		return runOpen(cmd)
 	}
 	if err := cmd.Start(); err != nil {
 		return err

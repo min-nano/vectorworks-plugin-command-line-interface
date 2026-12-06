@@ -38,8 +38,9 @@ called through Windows PowerShell), so Vectorworks is not a child of the
 process that ran launch and stays out of its job objects. It gets the
 environment variables and working folder of launch. Launch does not wait for
 Vectorworks. If WMI refuses (for example, the executable is missing, or a
-security policy blocks process creation through WMI), launch writes the
-reason to the standard error and exits with 1.
+security policy blocks process creation through WMI), or Windows PowerShell
+is restricted to a constrained language mode, launch writes the reason to
+the standard error and exits with 1.
 
 On macOS, launch waits for "open -a" to finish (it returns once it has asked
 the system to start the application; launch does not wait for Vectorworks).
