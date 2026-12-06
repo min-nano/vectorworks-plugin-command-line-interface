@@ -53,7 +53,7 @@ std::optional<std::string> defaultSpoolDir() {
 	return spoolDirOf(files::modulePathOf(&anchor).value_or(""));
 }
 
-bool Bridge::prepare(std::string &error) { return files::makeDirectories(dir_, error); }
+bool Bridge::prepare(std::string &error) { return files::makeDirectory(dir_, error); }
 
 files::Lock::Result Bridge::lock(std::string &error) {
 	return lock_.take(path(std::string(protocol::kLockFile)), error);

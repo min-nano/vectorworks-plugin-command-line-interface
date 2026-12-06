@@ -20,8 +20,6 @@ namespace {
 constexpr std::size_t kReadChunk = 65536;
 
 using windows_path::extended;
-using windows_path::kExtendedPrefix;
-using windows_path::kExtendedUncPrefix;
 using windows_path::narrow;
 
 std::string describe(const char *what, const std::string &path, DWORD error) {
@@ -121,31 +119,12 @@ std::optional<std::string> modulePathOf(const void *address) {
 	return narrow(path);
 }
 
-bool makeDirectories(const std::string &path, std::string &error) {
-	// 既に存在すれば何もしない。存在しなければ、ルート（\\?\C:\ か \\?\UNC\server\share\）の
-	// 後から、区切りごとに作成し、ルートは作成しない。prepare は受付処理の度に呼ばれうるので、
-	// 毎回失敗する呼び出しをメインスレッドで実行しないため（UNC ではネットワークに接続すること
-	// もある）。途中で既に存在するものは失敗するが、差し支えない。最後に path がディレクトリか
-	// 否かで成否を判定する。区切りは extended が \ に統一してある。
+bool makeDirectory(const std::string &path, std::string &error) {
+	// 既に存在すれば何もしない（prepare は受付処理の度に呼ばれうるので、毎回失敗する呼び出しを
+	// メインスレッドで実行しない。UNC ではネットワークに接続することもある）。
 	std::wstring wide = extended(path);
 	if (isDirectory(wide)) {
 		return true;
-	}
-	// root はルートの末尾の \ の位置。UNC で share の後方に \ が無ければ npos で、
-	// 途中のフォルダは作成しない（path そのものは下の CreateDirectoryW が作成を試みる）。
-	std::size_t root = 0;
-	if (wide.starts_with(kExtendedUncPrefix)) {
-		// \\?\UNC\server\share\ の share の後方の \。
-		std::size_t server = wide.find(L'\\', kExtendedUncPrefix.size());
-		root = server == std::wstring::npos ? server : wide.find(L'\\', server + 1);
-	} else if (std::size_t drive = kExtendedPrefix.size();
-	           wide.size() > drive + 2 && wide[drive + 1] == L':') {
-		// \\?\C:\ の : の後方の \。
-		root = drive + 2;
-	}
-	for (std::size_t at = root == std::wstring::npos ? root : wide.find(L'\\', root + 1);
-	     at != std::wstring::npos; at = wide.find(L'\\', at + 1)) {
-		(void)::CreateDirectoryW(wide.substr(0, at).c_str(), nullptr);
 	}
 	if (::CreateDirectoryW(wide.c_str(), nullptr)) {
 		return true;
@@ -311,6 +290,15 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	}
 	handle_ = reinterpret_cast<std::intptr_t>(opened.handle);
 	return Result::Taken;
+}
+
+bool Lock::removed() const {
+	// 共有なしで保持しているので、通常は削除できない。削除が予約された・名前が全て削除された場合のみ真。
+	FILE_STANDARD_INFO held{};
+	return handle_ != kNone &&
+	       ::GetFileInformationByHandleEx(reinterpret_cast<HANDLE>(handle_), FileStandardInfo,
+	                                      &held, sizeof held) != 0 &&
+	       (held.DeletePending || held.NumberOfLinks == 0);
 }
 
 void Lock::release() {
