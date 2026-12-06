@@ -27,8 +27,8 @@ inline constexpr ToolSpec kDocumentsSpec{
 
 inline constexpr ToolSpec kSaveSpec{
     "save",
-    "名指した図面を to の新しいパスへ保存する（上書き保存はしない。"
-    "既にあるファイル・開いている図面のパスは断る）。"
+    "指定した図面を to の新しいパスへ保存する（上書き保存はしない。"
+    "既存のファイル・開いている図面のパスは拒否する）。"
     "保存すると図面のパスは to へ移り、前面の図面は保存の前に戻す",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
@@ -38,9 +38,9 @@ inline constexpr ToolSpec kSaveSpec{
 
 inline constexpr ToolSpec kCloseSpec{
     "close",
-    "名指した図面を、保存の確認を出さずに閉じる（保存せず、未保存の変更は捨てる）。最後の図面を"
-    "閉じたら、Vectorworks の中に残った閉じた図面も片付ける（変更は捨てる）。片付けきれなければ、"
-    "成功のまま結果に closed_documents_remain:true を載せる",
+    "指定した図面を、保存の確認を表示せずに閉じる（保存せず、未保存の変更は破棄する）。最後の"
+    "図面を閉じたら、Vectorworks の中に残存した閉じた図面も破棄する（変更も破棄する。ファイルは"
+    "削除しない）。破棄しきれなければ、成功のまま結果に closed_documents_remain:true を含める",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"}},)"
     R"("required":["document"],"additionalProperties":false})",

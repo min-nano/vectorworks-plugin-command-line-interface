@@ -61,7 +61,7 @@ public:
 		// プラグインはパスを書き換えずに渡す（形式は core が事前に検証している）。
 		VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
 		if (!file || file->Set(TXString(path)) != kVCOMError_NoError) {
-			throw std::runtime_error("保存先の IFileIdentifier を作れませんでした");
+			throw std::runtime_error("保存先の IFileIdentifier を作成できませんでした");
 		}
 		return static_cast<std::uint32_t>(gSDK->SaveActiveDocumentPath(file));
 	}

@@ -273,13 +273,13 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 		if (opened.refused == Refusal::NotRegular) {
 			error = "CreateFile " + path +
 			        ": 通常のファイルではありません（スプールを同期・WOF の圧縮・重複除去の対象から"
-			        "外し、Vectorworks を起動し直してください）";
+			        "外し、Vectorworks を再起動してください）";
 			return Result::Failed;
 		}
 		if (opened.refused == Refusal::NotLocal) {
 			error = "CreateFile " + path +
-			        ": 中身がローカルにありません（スプールをオフラインファイル・HSM の対象から"
-			        "外し、Vectorworks を起動し直してください）";
+			        ": 内容がローカルに存在しません（スプールをオフラインファイル・HSM の対象から"
+			        "外し、Vectorworks を再起動してください）";
 			return Result::Failed;
 		}
 		if (opened.error == ERROR_SHARING_VIOLATION) {

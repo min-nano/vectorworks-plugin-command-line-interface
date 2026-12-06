@@ -89,7 +89,7 @@ const (
 	CodeInvalidArgs = "invalid_args"
 	// その他（ツールの中の例外など）
 	CodeInternal = "internal"
-	// 待機標識（<id>.wait）が無いので実行しなかった
+	// 待機標識（<id>.wait）が存在しないので実行しなかった
 	CodeNoWait = "no_wait"
 	// Vectorworks かプラグインが処理中（終了の依頼の最中・ツールの中のダイアログで受付処理が
 	// 入れ子になった）なので実行しなかった。処理中でも周期処理が来ない間は busy も返らない
@@ -114,7 +114,7 @@ var ErrNotRunning = errors.New("bridge is not running")
 // 無かった。Vectorworks が周期処理を配信しない（重い処理・一部のダイアログの最中）ことが多い。
 var ErrTimeout = errors.New("timed out waiting for the response")
 
-// ErrNoWait は、プラグインが no_wait で拒否した（待機標識が無いので実行しなかった）。ErrTimeout と
+// ErrNoWait は、プラグインが no_wait で拒否した（待機標識が存在しないので実行しなかった）。ErrTimeout と
 // 同様に実行されていないが、期限まで待機したとは限らない（掃除が待機標識を削除した場合などは、
 // 期限の前に届く）ので、待機しきれなかったとは示さない。
 var ErrNoWait = errors.New("the bridge did not run the request, as its wait file was missing")
@@ -239,7 +239,7 @@ func NewID(now time.Time) string {
 //     ErrNotRunning / ErrTimeout に区別する（呼び出し元が再起動すべきか、待機すればよいかを判定
 //     できるように）。
 //   - 削除できない（存在しない・Windows でプラグインが開いている）: プラグインが受け取った。
-//     中止する前に受け取っていれば実行される。応答が既に届いているかを 1 度だけ確認し、届いていなければ
+//     中止する前に受け取っていれば実行される。応答が既に届いているかを 1 度のみ確認し、届いていなければ
 //     待機せずに ErrNoResponse（実行されたかは判明しない）とする（期限まで応答しなかったツールが
 //     直後に応答することは稀であり、待機を延長しても得るものが少ないため）。
 //
@@ -257,7 +257,7 @@ func (b *Bridge) Call(tool string, args json.RawMessage, session string, timeout
 
 // CallContext は Call と同じく呼び出し、ctx が終了すれば（呼び出し元が SIGINT・SIGTERM を受けた場合など）
 // 期限の前でも待機を中止する。中止の手順は期限の場合と同じであり（要求を削除できれば実行されない、
-// 削除できなければ応答を 1 度だけ確認する）、要求を取り下げた場合は ErrInterrupted を返す。
+// 削除できなければ応答を 1 度のみ確認する）、要求を取り下げた場合は ErrInterrupted を返す。
 // 呼び出し元は、強制終了された場合と異なり、要求が実行されたかもしれないか否かを判別できる。
 func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMessage, session string,
 	timeout time.Duration) (*Response, error) {
@@ -284,7 +284,7 @@ func (b *Bridge) CallContext(ctx context.Context, tool string, args json.RawMess
 	}
 	stopWaiting := sync.OnceFunc(func() {
 		unlock()
-		// 削除できなくても（Windows でプラグインがちょうど開いている）、解放してあるので
+		// 削除できなくても（Windows でプラグインが開いている最中である）、解放してあるので
 		// 実行されない。残った .wait はプラグインかロックを取得したときの掃除が削除する。
 		_ = os.Remove(waitPath)
 	})

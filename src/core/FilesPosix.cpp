@@ -230,8 +230,8 @@ Lock::Result Lock::take(const std::string &path, std::string &error) {
 	}
 	if (opened.fd < 0) {
 		error = opened.notRegular ? "open " + path +
-		                                ": 通常のファイルではありません（消して、Vectorworks を"
-		                                "起動し直してください）"
+		                                ": 通常のファイルではありません（削除して、Vectorworks を"
+		                                "再起動してください）"
 		                          : describe("open", path, opened.error);
 		return Result::Failed;
 	}

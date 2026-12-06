@@ -343,7 +343,7 @@
 
 ```json
 {"ok":true,"result":{…}}
-{"ok":false,"code":"unknown_tool","error":"知らない道具です: nope"}
+{"ok":false,"code":"unknown_tool","error":"未知のツールです: nope"}
 ```
 
 - **成功の応答は必ず `result` を有し、`result` は JSON のオブジェクトです。** 返す値の無いツールは
