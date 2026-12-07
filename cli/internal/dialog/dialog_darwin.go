@@ -29,6 +29,9 @@ const (
 	axAPIDisabled      = -25211
 	axNoValue          = -25212
 	axAttrUnsupported  = -25205
+	// axNotImplemented は AX を実装しないプロセス（窓を持たない CLI など）が返す。Vectorworks は返さない
+	// ため種類に対応させず、テストが自身のプロセスを読むときにのみ判定する。
+	axNotImplemented = -25208
 
 	cfStringEncodingUTF8 = 0x08000100
 	// messagingTimeout は 1 回の問い合わせの上限（秒）。既定は約 1.5〜3 秒。

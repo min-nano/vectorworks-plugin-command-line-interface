@@ -2,7 +2,9 @@ package dialog
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -14,10 +16,13 @@ func TestDarwinFindsNoVectorworks(t *testing.T) {
 	}
 }
 
-// 許可が無ければ（CI の計算機）ErrNotPermitted、あれば自身の窓を読める（モーダルのダイアログは無い）。
+// 許可が無ければ ErrNotPermitted、あれば自身を読む。テストのプロセスは窓を持たず AX を実装しないため、
+// 許可のある計算機（GitHub の mac のランナー）では notImplemented の失敗となる。窓を読めた場合は、
+// モーダルのダイアログは無い。
 func TestDarwinReadsOrReportsThePermission(t *testing.T) {
 	_, dialogs, err := (darwinSystem{}).Dialogs(os.Getpid())
-	if err != nil && !errors.Is(err, ErrNotPermitted) {
+	notImplemented := err != nil && strings.Contains(err.Error(), fmt.Sprintf("AX error %d", axNotImplemented))
+	if err != nil && !errors.Is(err, ErrNotPermitted) && !notImplemented {
 		t.Fatal(err)
 	}
 	if err == nil && len(dialogs) != 0 {
