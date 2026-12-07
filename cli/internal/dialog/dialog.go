@@ -14,8 +14,10 @@
 //     ダイアログでは Vectorworks の終了にあたる）。
 //   - 待機・再試行はしない（押した後に閉じるまでの確認のみ。CLI のプリミティブ性）。
 //
-// OS の呼び出しは System（dialog_darwin.go・dialog_windows.go）にあり、手順（選ぶ・押す・確認する）は
-// ここにあるため、擬似の System でテストできる。
+// OS ごとの System は ax.go（mac）・win32.go（Windows）にあり、手順（選ぶ・押す・確認する）はここにある
+// ため、擬似の System でテストできる。OS の関数の呼び出しは dialog_darwin.go・dialog_windows.go にのみ置き、
+// 分岐を持たせない（判断は全て擬似の呼び出しで全ての OS のテストが検証し、関数の呼び出しは mac と
+// Windows のテストが実際のダイアログで検証する）。
 package dialog
 
 import (

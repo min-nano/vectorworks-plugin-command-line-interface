@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,7 @@ func TestDialogFailures(t *testing.T) {
 		{"bad selector", warning(), []string{"dialog", "press", "OK"}, exitUsage},
 		{"empty title", warning(), []string{"dialog", "press", "title="}, exitUsage},
 		{"bad id", warning(), []string{"dialog", "press", "id=x"}, exitUsage},
+		{"other failure", &fakeDialogs{readErr: errors.New("read AXWindows: AX error -25200")}, []string{"dialog", "list"}, exitFailure},
 	} {
 		r := invoke(t, opts{dialogs: c.dialogs}, c.args...)
 		if r.code != c.code || r.stdout != "" || r.stderr == "" {
@@ -117,5 +119,19 @@ func TestDialogFailures(t *testing.T) {
 		if f, ok := c.dialogs.(*fakeDialogs); ok && len(f.pressed) != 0 {
 			t.Errorf("%s: pressed %v", c.name, f.pressed)
 		}
+	}
+}
+
+// 擬似の System と時刻を渡さなければ、OS の System と実際の時刻を使用する。
+func TestDialogDefaults(t *testing.T) {
+	e := &env{}
+	if dialogSystem(e) == nil {
+		t.Fatal("no system")
+	}
+	clock := e.clock()
+	before := time.Now()
+	clock.Sleep(time.Millisecond)
+	if clock.Now().Before(before) {
+		t.Fatal("the clock does not run")
 	}
 }

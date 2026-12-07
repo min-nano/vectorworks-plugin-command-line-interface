@@ -154,3 +154,17 @@ func TestSelectorValid(t *testing.T) {
 		t.Fatal()
 	}
 }
+
+// 押下の失敗は返す。押した後の確認が応答の無いこと以外で失敗すれば、閉じたかは不明として返す。
+func TestPressReportsTheFailuresAfterSelecting(t *testing.T) {
+	f := &fake{dialogs: []Dialog{alert()}, pressErr: ErrNotPermitted}
+	got, err := Press(f, Selector{Default: true}, time.Second, stepClock())
+	if !errors.Is(err, ErrNotPermitted) || got.Closed || got.Button.Title != "保存" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	f = &fake{dialogs: []Dialog{alert()}, goneErr: errors.New("read AXRole")}
+	got, err = Press(f, Selector{Default: true}, time.Second, stepClock())
+	if err != nil || got.Closed || f.checks != 1 {
+		t.Fatalf("%+v %v %d", got, err, f.checks)
+	}
+}

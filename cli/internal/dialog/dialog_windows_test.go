@@ -2,6 +2,7 @@ package dialog
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 // self は自身のプロセスのダイアログを扱う System（Vectorworks の代わりに、テストが MessageBox で表示した
 // ダイアログを読み、押す）。
-type self struct{ windowsSystem }
+type self struct{ *winSystem }
 
 func (self) Find() (int, error) { return os.Getpid(), nil }
 
@@ -28,11 +29,12 @@ func TestWindowsReadsAndPressesAMessageBox(t *testing.T) {
 		r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), mbOKCancel)
 		returned <- r
 	}()
+	sys := self{newWindows(winLib{})}
 
 	var list List
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		var err error
-		list, err = Read(self{})
+		list, err = Read(sys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +63,7 @@ func TestWindowsReadsAndPressesAMessageBox(t *testing.T) {
 		t.Fatalf("%+v", d.Buttons)
 	}
 
-	pressed, err := Press(self{}, Selector{Cancel: true}, 10*time.Second, Clock{Now: time.Now, Sleep: time.Sleep})
+	pressed, err := Press(sys, Selector{Cancel: true}, 10*time.Second, Clock{Now: time.Now, Sleep: time.Sleep})
 	if err != nil || !pressed.Closed || pressed.Button.Title != cancel.Title {
 		t.Fatalf("%+v %v", pressed, err)
 	}
@@ -73,21 +75,34 @@ func TestWindowsReadsAndPressesAMessageBox(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the message box did not return")
 	}
-	if list, err := Read(self{}); err != nil || len(list.Dialogs) != 0 {
+	if list, err := Read(sys); err != nil || len(list.Dialogs) != 0 {
 		t.Fatalf("%+v %v", list, err)
 	}
 }
 
 // 同じ整合性レベルのプロセス（自身）のダイアログは押せる。
 func TestWindowsCanPressItsOwnProcess(t *testing.T) {
-	if err := (windowsSystem{}).CanPress(os.Getpid()); err != nil {
+	if err := New().CanPress(os.Getpid()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // Vectorworks が動いていなければ ErrNotRunning（CI の計算機には Vectorworks が無い）。
 func TestWindowsFindsNoVectorworks(t *testing.T) {
-	if _, err := (windowsSystem{}).Find(); err != ErrNotRunning {
+	if _, err := New().Find(); err != ErrNotRunning {
 		t.Fatal(err)
+	}
+}
+
+// 実行ファイルの名前でプロセスを探索する（自身のテストの実行ファイルを Vectorworks の代わりとする）。
+func TestWindowsFindsTheProcessByName(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWindows(winLib{})
+	w.exe = filepath.Base(executable)
+	if pid, err := w.Find(); err != nil || pid != os.Getpid() {
+		t.Fatalf("%d %v", pid, err)
 	}
 }
