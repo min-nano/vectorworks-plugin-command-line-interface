@@ -1239,6 +1239,22 @@ TEST(OpenOpensTheFileAndReportsTheNewDocument) {
 	CHECK(!docs.open.front().active);
 }
 
+// 開いた図面が前面にならなければ（一覧に前面の項目が無ければ）、新しい項目を active
+// を偽として返す。
+TEST(OpenReportsANewDocumentThatIsNotActive) {
+	FakeDocuments docs = sample();
+	docs.opens = OpenDocument{"/Users/me/new.vwx", false, false, 44};
+	Fs fs;
+	fs.files = {"/Users/me/new.vwx"};
+	ToolStatus status;
+	Json result =
+	    VwCli::core::openDocument(openArgs("/Users/me/new.vwx"), docs, openEnvironment(fs), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(
+	    result,
+	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"active":false})"));
+}
+
 // path を省略すると、図面が 1
 // 枚も無くても空の無題の図面を開く（ファイルシステムに問い合わせない）。
 TEST(OpenWithoutPathOpensANewDocument) {
@@ -1374,6 +1390,14 @@ TEST(OpenReportsADocumentThatDidNotOpen) {
 		expected.set("open_returned", Json::boolean(returns));
 		CHECK_EQ(status.detail, expected);
 	}
+	// path を省略した場合も同様で、文言はパスの代わりに新しい図面と記述する。
+	FakeDocuments docs = sample();
+	Fs fs;
+	ToolStatus status;
+	VwCli::core::openDocument(Json::object(), docs, openEnvironment(fs), status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK(status.message.starts_with("新しい図面を開けませんでした"));
+	CHECK_EQ(status.detail, must(R"({"reason":"not_opened","open_returned":true})"));
 }
 
 // activate は指定した図面を前面にし、前面を戻さない。前面ならば切り替えない。
