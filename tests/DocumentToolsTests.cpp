@@ -1320,6 +1320,14 @@ TEST(OpenChecksTheFormOfPath) {
 		         std::string(
 		             "open の引数が誤っています: path の拡張子が .vwx でも .sta でもありません"));
 	}
+	{
+		// to を名指さない文言はそのまま返す。
+		FakeDocuments docs;
+		Fs fs;
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me//a.vwx"), docs, openEnvironment(fs), status);
+		CHECK(status.message.find("空の段があります") != std::string::npos);
+	}
 	for (const char *args : {R"({"path":1})", R"({"path":null})", R"({"file":"/a.vwx"})"}) {
 		FakeDocuments docs;
 		Fs fs;
@@ -1385,7 +1393,9 @@ TEST(OpenRefusesAnOpenDocumentByIdentity) {
 		CHECK(docs.actions().empty());
 	}
 	{
+		// パスの無い図面（パスを読み取れなかったもの）とは比較しない。
 		FakeDocuments docs = sample();
+		docs.open.push_back({"", false, false, 55});
 		docs.opens = OpenDocument{"/tmp/other.vwx", false, true, 44};
 		Fs fs;
 		fs.files = {"/tmp/other.vwx", "/Users/me/old/plan.vwx"};
