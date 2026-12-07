@@ -238,23 +238,58 @@ func assertNoFiles(t *testing.T, dir, suffix string) {
 // 読み取れない（未だ存在しない・開けない）応答は「未だ存在しない」とみなして読み直す
 // （docs/protocol.md「ファイル」）。応答の名前に開けないもの（ディレクトリ）がある間も破損した
 // 応答とせず、後から公開された応答を返す。
+//
+// Windows では、Call が読み取りのためにディレクトリを開いている瞬間に削除すると共有違反で失敗し、
+// 続く付け替えも拒否される（#127。CI で 300 回中 4 回）。そのため削除と書き込みは成功するまで
+// 短い間隔で繰り返し、期限までに成功しなければ「応答が来ない」と区別できるように t.Error で示す。
+// 本番のプラグインは存在しない名前へ付け替えるのみで、CLI が開いているものを削除しないため、
+// この競合はこのテストの模倣に固有である。
 func TestCallRereadsUnreadableResponse(t *testing.T) {
 	dir, _ := fakeplugin.NewHeldDir(t)
 	taken := takeRequest(t, dir)
+	// t.Errorf をテストの終了後に呼び出さないように、Call の後でこの goroutine の終了を待つ。
+	done := make(chan struct{})
 	go func() {
-		id := <-taken
+		defer close(done)
+		var id string
+		select {
+		case id = <-taken:
+		case <-time.After(5 * time.Second):
+			return
+		}
 		response := filepath.Join(dir, id+ResponseSuffix)
 		_ = os.Mkdir(response, 0o700)
 		time.Sleep(300 * time.Millisecond)
-		_ = os.Remove(response)
-		_ = WriteAtomically(response, []byte(`{"ok":true,"result":{"done":1}}`))
+		if err := retryFor(2*time.Second, func() error { return os.Remove(response) }); err != nil {
+			t.Errorf("remove the directory: %v", err)
+			return
+		}
+		write := func() error {
+			return WriteAtomically(response, []byte(`{"ok":true,"result":{"done":1}}`))
+		}
+		if err := retryFor(2*time.Second, write); err != nil {
+			t.Errorf("write the response: %v", err)
+		}
 	}()
 	response, err := Open(dir).Call("ping", nil, "", 5*time.Second)
+	<-done
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !response.OK || string(response.Result) != `{"done":1}` {
 		t.Fatalf("unexpected response: %+v", response)
+	}
+}
+
+// retryFor は step が成功するまで 10ms ごとに繰り返し、limit を過ぎたら最後の誤りを返す。
+func retryFor(limit time.Duration, step func() error) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := step()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

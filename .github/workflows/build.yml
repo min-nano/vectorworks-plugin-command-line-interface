@@ -159,7 +159,9 @@ jobs:
           lipo -create -output "stage/bin/vw$YEAR" "$RUNNER_TEMP/vw$YEAR-arm64" "$RUNNER_TEMP/vw$YEAR-amd64"
           lipo -info "stage/bin/vw$YEAR"
           "stage/bin/vw$YEAR" version
-          "stage/bin/vw$YEAR" --help | head -1 | grep -q "^Usage: vw$YEAR "
+          # head -1 は 1 行目を読むと閉じ、残りを書き込む CLI が SIGPIPE（141）で失敗するため、
+          # 全てを読む sed で 1 行目を取り出す（#193）。
+          "stage/bin/vw$YEAR" --help | sed -n 1p | grep -q "^Usage: vw$YEAR "
       # フックは PATH のみを配置する（docs/plugin/install-and-update.md「cli のフック」）。mac は
       # sh のもののみ。
       # いずれの版の zip にも同じフックを格納する（フックは渡された VW<版>_HOOK_* で版を決定する）。
@@ -236,7 +238,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go -C cli build -trimpath -tags "$GO_TAGS" \
             -ldflags "-s -w -X main.version=$VERSION" -o "../stage/bin/vw$YEAR.exe" ./cmd/vw2026
           "stage/bin/vw$YEAR.exe" version
-          "stage/bin/vw$YEAR.exe" --help | head -1 | grep -q "^Usage: vw$YEAR "
+          # head -1 は 1 行目を読むと閉じ、残りを書き込む CLI が SIGPIPE（141）で失敗するため、
+          # 全てを読む sed で 1 行目を取り出す（#193）。
+          "stage/bin/vw$YEAR.exe" --help | sed -n 1p | grep -q "^Usage: vw$YEAR "
       # フックは PATH のみを配置する（docs/plugin/install-and-update.md「cli のフック」）。
       # Windows は PowerShell のもののみ。いずれの版の zip にも同じフックを格納する。
       - name: hooks
