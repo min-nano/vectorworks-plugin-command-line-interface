@@ -93,7 +93,7 @@ vw2026 call layer_objects '{"layer":"1F","limit":10}'
 
 ### 図面の保存・終了と Vectorworks の終了
 
-Vectorworks に指示する操作（`save`・`close`・`export_pdf`・`quit`）は、他のプログラムの操作と混在しないように、
+Vectorworks に指示する操作（`save`・`close`・`export_pdf`・`quit`・[`run_script`](docs/plugin/tools.md#スクリプトの実行run_script)）は、他のプログラムの操作と混在しないように、
 **セッションによって占有した状態でのみ**実行できます（占有していない場合・他が占有している場合は、標準出力に何も返さず、終了コード 23 で拒否されます。理由は標準エラーに出力されます）。
 
 ```bash
@@ -126,30 +126,6 @@ vw2026 session end
 - `export_pdf` も既存のファイルへは書き出しません。書き直す場合は、先にファイルを削除するか、新しい `to` を渡します。
 - `quit`（`vw2026 call quit`）は、図面を全て閉じてから呼び出します。図面が開いている場合は終了せず、開いている
   図面の一覧を返します。Vectorworks が終了すると、セッションも終了します。
-
-### Python スクリプトの実行
-
-`run_script` は、指定した図面で任意の Python を実行します（図面を変更するので、セッションによる占有が必要です）。
-実行した変更は、取り消し 1 回で全て戻ります（図面を変更しなかった場合は、取り消しの段を積みません）。
-
-```bash
-# documents が返した path の図面で実行する（vs.* が作用するのはその図面）
-vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))"}'
-# {"document":"/Users/me/plan.vwx","stdout":"1\n","stderr":""}
-
-# ファイルのスクリプトは、引数の JSON を標準入力から渡す（"-"）
-jq -n --arg document /Users/me/plan.vwx --rawfile source script.py '{document: $document, source: $source}' | vw2026 call run_script -
-# {"document":"/Users/me/plan.vwx","stdout":"…","stderr":""}
-
-# スクリプトが失敗すると、終了コード 21 で、種類・行番号・理由を返す
-vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\nprint(x)"}'
-# {"reason":"script_error","kind":"error","type":"NameError","message":"name 'x' is not defined","line":2,"traceback":"…","stdout":"","stderr":""}
-```
-
-- 受け付けるのは Python のみです（VectorScript は受け付けません）。
-- `vs.*` の失敗は Python の例外にならず、Vectorworks の Error Output にのみ記録されます。実行の間に Error Output が更新されると、
-  その内容を `error_output` で返します。
-- 無限ループと、スクリプトが表示するダイアログ（`vs.AlrtDialog` など）は中断できません。
 
 コマンドの指定・出力・終了コードは `vw2026 --help` と `vw2026 help <コマンド>` に、ツールごとの引数と結果は
 [docs/plugin/tools.md](docs/plugin/tools.md) に記載されています。
