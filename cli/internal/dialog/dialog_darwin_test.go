@@ -68,9 +68,16 @@ func TestDarwinReadsAndPressesADialog(t *testing.T) {
 		}
 		t.Skip("Accessibility is not granted")
 	}
-	cmd := exec.Command("osascript", "-e",
-		`display dialog "図面を保存しますか?" with title "Vectorworks" buttons {"キャンセル", "保存"} `+
-			`default button "保存" cancel button "キャンセル"`)
+	// 閉じた後もプロセスを残す（終了したプロセスの窓は invalidUIElement 以外を返しうるため、閉じたことの
+	// 確認は Vectorworks と同じく動作中のプロセスで行う）。キャンセルは -128 の失敗となる。
+	cmd := exec.Command("osascript",
+		"-e", "try",
+		"-e", `display dialog "図面を保存しますか?" with title "Vectorworks" buttons {"キャンセル", "保存"} `+
+			`default button "保存" cancel button "キャンセル"`,
+		"-e", "on error number n",
+		"-e", `log "cancelled " & n`,
+		"-e", "end try",
+		"-e", "delay 3")
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {
@@ -110,17 +117,23 @@ func TestDarwinReadsAndPressesADialog(t *testing.T) {
 		t.Fatalf("%+v", d.Buttons)
 	}
 
-	pressed, err := Press(sys, Selector{Cancel: true}, 10*time.Second, Clock{Now: time.Now, Sleep: time.Sleep})
+	windows, _, err := m.Dialogs(sys.pid)
+	if err != nil || len(windows) != 1 {
+		t.Fatalf("%v %v", windows, err)
+	}
+	pressed, err := Press(sys, Selector{Cancel: true}, 2*time.Second, Clock{Now: time.Now, Sleep: time.Sleep})
 	if err != nil || !pressed.Closed || pressed.Button.Title != "キャンセル" {
-		t.Fatalf("%+v %v", pressed, err)
+		t.Errorf("%+v %v", pressed, err)
 	}
 	select {
 	case err := <-done:
-		// キャンセルは osascript の失敗（-128）で、結果を出力しない。
-		if err == nil || stdout.String() != "" || !strings.Contains(stderr.String(), "-128") {
+		if err != nil || !strings.Contains(stderr.String(), "cancelled -128") {
 			t.Fatalf("osascript: %v %q %q", err, stdout.String(), stderr.String())
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("osascript did not return")
 	}
+	// 終了したプロセスの窓の問い合わせの結果を記録する（Vectorworks が押下の後に終了する場合の参考）。
+	gone, err := m.Gone(windows[0])
+	t.Logf("after the process exited: gone=%v err=%v", gone, err)
 }
