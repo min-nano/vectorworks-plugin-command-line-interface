@@ -247,8 +247,16 @@ func assertNoFiles(t *testing.T, dir, suffix string) {
 func TestCallRereadsUnreadableResponse(t *testing.T) {
 	dir, _ := fakeplugin.NewHeldDir(t)
 	taken := takeRequest(t, dir)
+	// t.Errorf をテストの終了後に呼び出さないように、Call の後でこの goroutine の終了を待つ。
+	done := make(chan struct{})
 	go func() {
-		id := <-taken
+		defer close(done)
+		var id string
+		select {
+		case id = <-taken:
+		case <-time.After(5 * time.Second):
+			return
+		}
 		response := filepath.Join(dir, id+ResponseSuffix)
 		_ = os.Mkdir(response, 0o700)
 		time.Sleep(300 * time.Millisecond)
@@ -264,6 +272,7 @@ func TestCallRereadsUnreadableResponse(t *testing.T) {
 		}
 	}()
 	response, err := Open(dir).Call("ping", nil, "", 5*time.Second)
+	<-done
 	if err != nil {
 		t.Fatal(err)
 	}
