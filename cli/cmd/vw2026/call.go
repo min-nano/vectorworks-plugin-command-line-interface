@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,9 @@ import (
 // maxStdinBytes は、call が標準入力から読み取る引数の上限。要求の上限（空白を除いた後の大きさ）より大きく設定する
 // （整形した JSON の字下げと改行の分）。終了しない入力によってメモリを使い尽くさないための上限。
 const maxStdinBytes = 16 * spool.MaxRequestBytes
+
+// utf8BOM は、UTF-8 の BOM（U+FEFF を UTF-8 で表したもの）。
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 type callCmd struct {
 	Tool    string  `arg:"" help:"Tool to call (\"${cmd} tools\" lists them)."`
@@ -41,10 +45,22 @@ arguments against the tool; the plug-in does. Call only refuses a request
 that the plug-in would not read: the whole request (the tool, the arguments
 and the session, with the spaces and line breaks outside the JSON strings
 removed) over 1 MiB, or nested deeper than 64. It exits with 2 for it, before
-it looks at the bridge. It reads at most 16 MiB of the standard input.
+it looks at the bridge. It reads at most 16 MiB of the standard input. The
+standard input is UTF-8; call skips a UTF-8 byte order mark at its start.
 
 	${cmd} call layers '{"include_sheets":false}'
 	echo '{"layer":"1F"}' | ${cmd} call layer_objects -
+
+In Windows PowerShell 5.1, pass the arguments through the standard input when
+a value has a space or a double quote: 5.1 does not quote such a value right
+when it passes it to a program, so call gets the arguments split. 5.1 adds a
+byte order mark and a line break to what it pipes; call reads past both. 5.1
+pipes text in the encoding of $OutputEncoding, which is not UTF-8 by default:
+set it to UTF-8 first when a value is not ASCII.
+
+	$OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+	'{"document":"C:\\My Drawings\\plan.vwx"}' | ${cmd} call close -
 
 On success, call prints the result of the tool. With --raw it prints the
 whole response. Either is one line of JSON: call removes the spaces and line
@@ -137,7 +153,10 @@ func (c *callCmd) run(e *env) int {
 					spool.ErrRequestTooLarge, maxStdinBytes)
 				return exitUsage
 			}
-			text = string(data)
+			// 先頭の UTF-8 の BOM は読み飛ばす。Windows PowerShell 5.1 は外部のプログラムへパイプで渡す文字列に
+			// BOM を付けることがあり、JSON は BOM を許さないため（#194）。入力の符号化の扱いであり、引数の内容は
+			// 解釈しない。
+			text = string(bytes.TrimPrefix(data, utf8BOM))
 		}
 		// 内容はツールごとに解釈しない（プラグイン側の責務）。オブジェクトであることのみを
 		// 検証する。値は RawMessage のまま受け取り、数値に変換しない（float64 に収まらない
