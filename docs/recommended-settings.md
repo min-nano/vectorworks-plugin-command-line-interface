@@ -11,7 +11,7 @@ CLI は、人が画面を見ていない状態で Vectorworks を操作する前
 - 推奨設定は、CLI を使用する計算機の利用者の設定（mac・Windows とも利用者ごと）に適用します。利用者の GUI での作業にも
   作用するので、各項目に作用を記述します。
 - 項目の名前は日本語の画面のものです（公式のヘルプ（英語）の名称を併記）。各項目の効き方は、SDK リファレンスの
-  [Findings「Preferences」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md)（mac と Windows の Vectorworks 2026・日本語で確認）に依拠します。
+  [Findings「Preferences」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md)（mac と Windows の Vectorworks 2026・日本語で確認。片方の OS でのみ確認した項目は Findings に記載）に依拠します。
 - 対象は Vectorworks 2026 です。2025（`vw2025`）にも同名の項目があると想定していますが、確認していません。
 
 ## 環境設定を開く手順
@@ -34,7 +34,7 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
 
 - **フォントの置き換え**は、図面が使用するフォントが計算機に無い場合に、図面を開く途中で表示されるモーダルのダイアログです。
   表示を止める設定は無く、対応を記憶させることで以後の表示を防ぎます。記憶は環境設定に保存されるので、環境設定を初期化すると
-  再び表示されます（公式のヘルプによる。実機では確認していない）。その図面を開いたまま「フォントの置き換え...」で対応を削除しても表示されます。このダイアログの最中に CLI の
+  再び表示されます（公式のヘルプによる。実機では確認していない）。その図面を開いたまま「フォントの置き換え...」で対応を削除しても表示されます（mac は環境設定を閉じた時点、Windows は環境設定を開いたまま直ちに）。このダイアログの最中に CLI の
   ツールが図面を閉じ、Vectorworks が異常終了した事例があります
   （[#183](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/183)）。新しいテンプレート・図面を CLI で
   使用する前に、GUI で一度開き、対応を記憶させてから閉じます（開いたままにすると `quit` が図面の残存を理由に終了しない）。
