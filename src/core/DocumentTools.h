@@ -11,6 +11,7 @@
 #include "core/Serve.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -167,5 +168,14 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
 Json close(const Json &args, Documents &docs, ToolStatus &status);
 Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvironment &environment,
                ToolStatus &status);
+
+// inFront は図面を指定して作用するツールの共通の手順（save・close
+// と同じ）。開いている図面が無ければ no_document、document に一致する図面が無ければ invalid_args、2
+// 枚以上ならば document_ambiguous で 失敗する。一致すれば前面にしてから operate
+// を呼び出し、いずれの経路で抜けても（operate が例外を
+// 送出した場合も）前面を指定前の図面へ戻す。前面にできなければ operate を呼び出さずに internal で
+// 失敗する。undone は失敗の文言の動詞（「実行し」）。operate を呼び出したら真。
+bool inFront(Documents &docs, const std::string &document, std::string_view tool,
+             std::string_view undone, ToolStatus &status, const std::function<void()> &operate);
 
 }

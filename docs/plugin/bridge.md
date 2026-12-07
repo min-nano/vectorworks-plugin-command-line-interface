@@ -105,7 +105,7 @@ Windows では Vectorworks 2026 を 2 つ起動でき、どちらのプラグイ
 `ToolFn`）です。型と各フィールドの意味は `src/core/Serve.h` に記述しています。
 
 - **ツールを追加する際に変更するのは一覧の 1 行と処理内容 1 つのみ**です。CLI はツールを認識しないので修正しません。
-  名前・説明・`inputSchema`・種類は `src/core` の `ToolSpec`（`Ping.h`・`ReadTools.h`・`DocumentTools.h`・`Quit.h`）に配置し、一覧は
+  名前・説明・`inputSchema`・種類は `src/core` の `ToolSpec`（`Ping.h`・`ReadTools.h`・`DocumentTools.h`・`ScriptTools.h`・`Quit.h`）に配置し、一覧は
   `core::toolOf(spec, &中身)` で構築します（種類を無 SDK のテストで検証するため）。
 - `@tools` の結果の形式と `kind` の意味は[通信規則「予約ツール」](../protocol.md#予約ツール)に記述しています。
   予約ツールの内 `@tools`・`@session_start`・`@session_end` は一覧に含めず、`ping` と `quit` は一覧に含めます。
@@ -119,7 +119,8 @@ Windows では Vectorworks 2026 を 2 つ起動でき、どちらのプラグイ
 - ツールが返す失敗の種別は `invalid_args` と `internal` のみです（区別の方針は[ツール「共通の規則」](tools.md#共通の規則)）。
   他の `code` は `core::Server::serve` が付加します。呼び出し元が機械的に読み取る原因は `ToolStatus::detail` に
   記述します（格納の規則は[通信規則「応答」](../protocol.md#応答idresjson)）。
-- **種類 `write` のツールは、undo の手順に対応するまで一覧に含めません。** 他のプラグインのツール（一覧ではなく
+- **種類 `write` のツールは、undo の手順に対応するまで一覧に含めません。** 対応しているのは `run_script` です
+  （[ツール「スクリプトの実行」](tools.md#スクリプトの実行run_script)）。他のプラグインのツール（一覧ではなく
   提供者の `cli-tools.json` から掲載する）は、提供者が undo の手順に従います（[他のプラグインのツール「提供者の義務」](interop.md#提供者の義務)）。
 - **種類 `write` のツールは、自身で undo の記録を開始し、受付処理から戻る前に必ず終了します**（要求 1 件で
   undo 1 つ）。終了せずに戻ると記録が数十秒開いたままになり、その間の書き込みがそこへ含まれるためです

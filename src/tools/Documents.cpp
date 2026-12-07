@@ -7,6 +7,7 @@
 #include "core/Quit.h"
 #include "core/ReadTools.h"
 #include "core/SaveTarget.h"
+#include "tools/Script.h"
 #include "tools/Text.h"
 #include "tools/Tools.h"
 
@@ -277,6 +278,14 @@ core::Json close(const core::Json &args, const core::ToolContext & /*context*/,
                  core::ToolStatus &status) {
 	SdkDocuments docs;
 	return core::close(args, docs, status);
+}
+
+// run_script は図面を前面にする手順を図面を操作するツールと共有するため、同じ SdkDocuments を渡す
+// （Python のエンジンと undo の記録は Script.cpp）。
+core::Json runScript(const core::Json &args, const core::ToolContext & /*context*/,
+                     core::ToolStatus &status) {
+	SdkDocuments docs;
+	return runScriptIn(args, docs, status);
 }
 
 core::Json exportPdf(const core::Json &args, const core::ToolContext & /*context*/,

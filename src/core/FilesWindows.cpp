@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace VwCli::core::files {
 
@@ -97,6 +98,27 @@ Opened openFile(const std::string &path, DWORD access, DWORD share, DWORD dispos
 	return {file, Refusal::None, 0};
 }
 
+// readOpened は開いたハンドルの先頭から limit バイトまでを読み取る。読み取れなければ空。
+// ハンドルは閉じない。
+std::optional<std::string> readOpened(HANDLE file, std::size_t limit) {
+	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
+	// Vectorworks のメインスレッドのスタックで実行されるため）。
+	std::string data;
+	while (data.size() < limit) {
+		std::size_t before = data.size();
+		DWORD want = static_cast<DWORD>(std::min(kReadChunk, limit - before));
+		data.resize(before + want);
+		DWORD got = 0;
+		BOOL ok = ::ReadFile(file, data.data() + before, want, &got, nullptr);
+		data.resize(before + got);
+		// 失敗と終端（0 バイト）はいずれもここで返す（失敗した場合は読み取った分も返さない）。
+		if (!ok || got == 0) {
+			return ok ? std::optional<std::string>(std::move(data)) : std::nullopt;
+		}
+	}
+	return data;
+}
+
 }
 
 std::optional<std::string> modulePathOf(const void *address) {
@@ -163,25 +185,33 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 	if (file == INVALID_HANDLE_VALUE) {
 		return std::nullopt;
 	}
-	// 読み取る領域は data の末尾に確保する（64 KiB の一時領域をスタックに確保しない。周期処理は
-	// Vectorworks のメインスレッドのスタックで実行されるため）。
-	std::string data;
-	while (data.size() < limit) {
-		std::size_t before = data.size();
-		DWORD want = static_cast<DWORD>(std::min(kReadChunk, limit - before));
-		data.resize(before + want);
-		DWORD got = 0;
-		if (!::ReadFile(file, data.data() + before, want, &got, nullptr)) {
-			::CloseHandle(file);
-			return std::nullopt;
-		}
-		data.resize(before + got);
-		if (got == 0) {
-			break;
+	std::optional<std::string> data = readOpened(file, limit);
+	::CloseHandle(file);
+	return data;
+}
+
+std::optional<Stamped> readStamped(const std::string &path, std::size_t limit) {
+	// Vectorworks が書き込み・削除のために開いたままにしていても開けるように、共有を全て許す
+	// （スプールのファイルではないため、削除を妨げる理由が無い）。
+	HANDLE file = openFile(path, GENERIC_READ,
+	                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING)
+	                  .handle;
+	if (file == INVALID_HANDLE_VALUE) {
+		return std::nullopt;
+	}
+	// 更新時刻と内容のいずれかを読み取れなければ空を返す。
+	FILETIME written{};
+	std::optional<Stamped> stamped;
+	if (::GetFileTime(file, nullptr, nullptr, &written)) {
+		if (std::optional<std::string> data = readOpened(file, limit)) {
+			ULARGE_INTEGER modified{};
+			modified.LowPart = written.dwLowDateTime;
+			modified.HighPart = written.dwHighDateTime;
+			stamped = Stamped{std::move(*data), static_cast<std::int64_t>(modified.QuadPart)};
 		}
 	}
 	::CloseHandle(file);
-	return data;
+	return stamped;
 }
 
 bool write(const std::string &path, std::string_view data) {

@@ -36,7 +36,7 @@ push ごとに変わるので、PR の最新の push のタグを使用します
 - **zip を手動で取得する場合は `curl -L` か `gh release download` を使用します。** ブラウザで取得すると隔離属性（mac）や
   Web からの標識（Windows）が付き、アドホック署名のモジュールと CLI が阻止されて、プラグインと無関係の理由で
   検証が失敗します（`install` はこれらが付かない前提。[インストール「前提」](install-and-update.md#前提)）。
-- **種類 `write`・`app` のツール（`save`・`close`・`quit` など）は、`session start` のセッション ID を `--session` に付けて
+- **種類 `write`・`app` のツール（`run_script`・`save`・`close`・`quit` など）は、`session start` のセッション ID を `--session` に付けて
   呼び出し、最後に `session end` します。** セッション ID が無いと終了コード 23 で拒否されます（占有の前後なら `no_session`、
   他が占有している間なら `occupied`）。`VW2026_SESSION` を環境に設定していると、セッション ID なしのつもりの呼び出しにも
   セッション ID が付与されるので、セッション ID なしの振る舞いを確認する場合は除外します。
@@ -152,6 +152,26 @@ mac でも Windows でも、起動の途中に「開発元不明のプラグイ�
 - 存在しないサーバー（`\\<無いサーバー>\<共有>\a.vwx`。長い `--timeout` を付ける）は `to_check_failed` で拒否される
   （`os_error` は「無い」の表に無い番号で、通常は 53。ネットワークによって 1231 などにもなる）。
 - `/` 区切りの `to`（`C:/…/a.vwx`）が `invalid_args` で拒否される（形式の規則が Windows のものになっていることの検証）。
+
+### `run_script`（mac と Windows）
+
+- 図面を 2 枚開き、裏の図面の `path` を `document` に渡して `import vs` と `vs.Rect(0, 0, 100, 100)`・`print(vs.NumObj(vs.ActLayer()))`
+  を実行すると、矩形が指定した図面のみに作成され、`stdout` に数が返り、前面の図面とそのカレントレイヤが実行の前後で変わらない。
+- その図面で取り消しを 1 回押すと、スクリプトが作成したもの（レイヤ 2 枚と矩形など）が全て戻る。途中で例外になったスクリプトも、
+  それまでに作成したものが 1 回で戻る。ステータスバーに「取り消し: vw2026: run_script」と表示される。
+- 図面を変更しないスクリプト（`print` のみ）は取り消しの段を積まず（その後の取り消しは利用者の直前の操作を戻す）、図面を破損しない。
+- 既存の図形を変更するスクリプト（`vs.HMove`・`vs.SetName` など）の後の取り消しで、変更が 1 回で戻り、図面を破損しない
+  （[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)の
+  通り。プラグインの手順で同じになることを確かめる）。
+- 構文エラー・捕捉されない例外（関数の中を含む）・`sys.exit(2)`・`sys.exit('msg')` が、ダイアログを表示せずに `internal`（`script_error`）で
+  失敗し、`detail` の `kind`・`line`・`offset`・`traceback`・`exit_code` が[ツール「スクリプトの失敗」](tools.md#スクリプトの失敗)の通りになる。
+  `sys.exit()` と `sys.exit(0)` は成功する。**いずれの後も Vectorworks が停止せず、`call ping` が応答する。**
+- `input()` が待機せずに `EOFError`（`kind` が `error`）になる。
+- `vs.HMove(0, 1, 1)`（NIL のハンドル）を含むスクリプトが成功し、`error_output` に Error Output の内容が返る。同じスクリプトを
+  もう一度実行しても `error_output` が返り（内容が同じでも更新時刻で検出する）、続けて `vs.*` の失敗の無いスクリプトを実行すると
+  `error_output` が含まれない。Windows では `ErrorOut.txt` の内容が LF で返り、日本語を含む場合に文字化けしない
+  （Error Output の文字コードは Findings に記載が無いため確認する）。
+- セッション ID なしで呼び出すと、実行されずに終了コード 23 で拒否される。
 
 ### `quit`（mac と Windows）
 

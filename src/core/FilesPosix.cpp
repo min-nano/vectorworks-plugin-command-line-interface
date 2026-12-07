@@ -10,6 +10,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace VwCli::core::files {
 
@@ -158,6 +159,27 @@ std::optional<std::string> read(const std::string &path, std::size_t limit) {
 	}
 	closeQuietly(fd);
 	return data;
+}
+
+std::optional<Stamped> readStamped(const std::string &path, std::size_t limit) {
+	// 更新時刻はパスで読み取る（リンクは辿らない。read も辿らずに拒否する）。読み取りの間に
+	// 書き直されることは無い（Error Output を書き込むのは、読み取りと同じメインスレッドで実行する
+	// スクリプトのみ）。
+	struct stat info{};
+	if (::lstat(path.c_str(), &info) != 0) {
+		return std::nullopt;
+	}
+	std::optional<std::string> data = read(path, limit);
+	if (!data) {
+		return std::nullopt;
+	}
+#ifdef __APPLE__
+	const struct timespec &modified = info.st_mtimespec;
+#else
+	const struct timespec &modified = info.st_mtim;
+#endif
+	return Stamped{std::move(*data), static_cast<std::int64_t>(modified.tv_sec) * 1000000000 +
+	                                     static_cast<std::int64_t>(modified.tv_nsec)};
 }
 
 bool write(const std::string &path, std::string_view data) {
