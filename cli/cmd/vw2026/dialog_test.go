@@ -26,6 +26,7 @@ type fakeDialogs struct {
 	readErr error
 	canErr  error
 	closes  bool
+	goneErr error
 	pressed []int
 }
 
@@ -39,7 +40,7 @@ func (f *fakeDialogs) Press(_ dialog.Window, button int) error {
 	f.pressed = append(f.pressed, button)
 	return nil
 }
-func (f *fakeDialogs) Gone(dialog.Window) (bool, error) { return f.closes, nil }
+func (f *fakeDialogs) Gone(dialog.Window) (bool, error) { return f.closes, f.goneErr }
 
 func stepClock() dialog.Clock {
 	now := time.Unix(0, 0)
@@ -85,6 +86,15 @@ func TestDialogPress(t *testing.T) {
 	f.closes = false
 	r = invoke(t, opts{dialogs: f}, "dialog", "press", "default")
 	if r.code != exitNoResponse || !strings.Contains(r.stdout, `"closed":false`) || len(f.pressed) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	// 閉じたかを確認できなければ、その理由を出力して 4。
+	f = warning()
+	f.closes = false
+	f.goneErr = errors.New("read AXRole: AX error -25200")
+	r = invoke(t, opts{dialogs: f}, "dialog", "press", "default")
+	if r.code != exitNoResponse || !strings.Contains(r.stdout, `"unchecked":"read AXRole: AX error -25200"`) ||
+		!strings.Contains(r.stderr, "could not check") {
 		t.Fatalf("%+v", r)
 	}
 }

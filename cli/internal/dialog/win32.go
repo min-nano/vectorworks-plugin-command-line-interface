@@ -177,7 +177,11 @@ func (w *winSystem) dialog(top hwnd, buttons []hwnd) (Dialog, error) {
 	}
 	d := Dialog{Title: title, Text: []string{}, Buttons: []Button{}}
 	defID := -1
-	if r, ok := w.api.send(top, dmGetDefID, 0, 0, readTimeoutMs); ok && (r>>16) == dcHasDefID {
+	r, ok := w.api.send(top, dmGetDefID, 0, 0, readTimeoutMs)
+	if !ok {
+		return Dialog{}, ErrBusy
+	}
+	if r>>16 == dcHasDefID {
 		defID = int(r & 0xFFFF)
 	}
 	for _, static := range w.directChildren(top, "Static") {
@@ -215,10 +219,12 @@ func parseIntegrity(buf []byte) (uint32, error) {
 	if len(buf) < int(unsafe.Sizeof(uintptr(0))) {
 		return 0, bad
 	}
-	at := *(*uintptr)(unsafe.Pointer(&buf[0])) - uintptr(unsafe.Pointer(&buf[0]))
-	if at+8 > uintptr(len(buf)) {
+	sid := *(*uintptr)(unsafe.Pointer(&buf[0]))
+	base := uintptr(unsafe.Pointer(&buf[0]))
+	if sid < base || sid-base > uintptr(len(buf)) || sid-base+8 > uintptr(len(buf)) {
 		return 0, bad
 	}
+	at := sid - base
 	count := uintptr(buf[at+1])
 	last := at + 8 + (count-1)*4
 	if count == 0 || last+4 > uintptr(len(buf)) {

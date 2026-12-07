@@ -31,8 +31,10 @@ type fakeWin struct {
 	busy     map[hwnd]bool
 	textBusy map[hwnd]bool
 	defIDs   map[hwnd]uintptr
-	clicked  []hwnd
-	next     hwnd
+	// defBusy の窓は DM_GETDEFID のみ応答しない。
+	defBusy map[hwnd]bool
+	clicked []hwnd
+	next    hwnd
 	// levels はプロセスのハンドルごとの整合性レベル（currentProcess は 1）。
 	levels   map[uintptr]uint32
 	openErr  error
@@ -46,7 +48,8 @@ func newFakeWin() *fakeWin {
 		kids: map[hwnd][]hwnd{}, owners: map[hwnd]int{}, classes: map[hwnd]string{}, hidden: map[hwnd]bool{},
 		disabled: map[hwnd]bool{}, gone: map[hwnd]bool{}, parents: map[hwnd]hwnd{}, ids: map[hwnd]int{},
 		texts: map[hwnd]string{}, busy: map[hwnd]bool{}, textBusy: map[hwnd]bool{}, defIDs: map[hwnd]uintptr{},
-		next: 1000, levels: map[uintptr]uint32{1: 0x2000}, tokenErr: map[uintptr]error{},
+		defBusy: map[hwnd]bool{},
+		next:    1000, levels: map[uintptr]uint32{1: 0x2000}, tokenErr: map[uintptr]error{},
 	}
 }
 
@@ -109,7 +112,7 @@ func (f *fakeWin) send(w hwnd, msg uint32, _, _ uintptr, timeoutMs uint32) (uint
 	case wmGetTextLength:
 		return uintptr(len(utf16.Encode([]rune(f.texts[w])))), true
 	case dmGetDefID:
-		return f.defIDs[w], true
+		return f.defIDs[w], !f.defBusy[w]
 	case bmClick:
 		f.clicked = append(f.clicked, w)
 	}
@@ -174,7 +177,7 @@ func TestWindowsReadsTheDialogs(t *testing.T) {
 	top, save, cancel := winAlert(f, 42, "Vectorworks")
 	below, _, _ := winAlert(f, 42, "下")
 	f.disabled[below] = true
-	// 既定のボタンを返さない（DM_GETDEFID が DC_HASDEFID を持たない・応答しない）窓には既定が無い。
+	// 既定のボタンを返さない（DM_GETDEFID が DC_HASDEFID を持たない）窓には既定が無い。
 	plain, _, _ := winAlert(f, 42, "既定なし")
 	f.defIDs[plain] = 1
 	f.disabled[plain] = true
@@ -212,8 +215,8 @@ func TestWindowsReadsTheDialogs(t *testing.T) {
 	}
 }
 
-// 題・文言・ボタンの文字を読めなければ（応答が無ければ）ErrBusy。DM_GETDEFID に応答が無いことは、
-// 既定のボタンが無いものとする。
+// 題・既定のボタン・文言・ボタンの文字を読めなければ（応答が無ければ）ErrBusy（既定のボタンが無い
+// ものとすると、default の指定が誤りであるかのように拒否されるため）。
 func TestWindowsReportsAWindowThatDoesNotAnswer(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -223,6 +226,7 @@ func TestWindowsReportsAWindowThatDoesNotAnswer(t *testing.T) {
 		{"title text", func(f *fakeWin, top, _ hwnd) { f.textBusy[top] = true }},
 		{"static", func(f *fakeWin, top, _ hwnd) { f.busy[f.kids[top][0]] = true }},
 		{"button", func(f *fakeWin, _, save hwnd) { f.textBusy[save] = true }},
+		{"default", func(f *fakeWin, top, _ hwnd) { f.defBusy[top] = true }},
 	} {
 		f := newFakeWin()
 		top, save, _ := winAlert(f, 42, "")
@@ -311,8 +315,13 @@ func TestParseIntegrity(t *testing.T) {
 		t.Fatalf("%x %v", level, err)
 	}
 	for name, buf := range map[string][]byte{
-		"short":     heap(4),
-		"outside":   func() []byte { b := heap(40); label(b[:30], 16, 1, 1); return b[:20] }(),
+		"short":   heap(4),
+		"outside": func() []byte { b := heap(40); label(b[:30], 16, 1, 1); return b[:20] }(),
+		"before": func() []byte {
+			b := heap(40)
+			*(*uintptr)(unsafe.Pointer(&b[0])) = uintptr(unsafe.Pointer(&b[0])) - 8
+			return b
+		}(),
 		"no count":  func() []byte { b := heap(40); label(b, 16, 0, 0); return b }(),
 		"too short": func() []byte { b := heap(40); label(b, 16, 1, 1); b[17] = 9; return b }(),
 	} {

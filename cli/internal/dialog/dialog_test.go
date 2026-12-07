@@ -18,9 +18,19 @@ type fake struct {
 	goneAfter int
 	goneErr   error
 	checks    int
+	// findAfterPress は押した後の Find の結果（nil ならば押す前と同じ）。
+	findAfterPress *struct {
+		pid int
+		err error
+	}
 }
 
-func (f *fake) Find() (int, error) { return f.pid, f.findErr }
+func (f *fake) Find() (int, error) {
+	if f.findAfterPress != nil && len(f.pressed) > 0 {
+		return f.findAfterPress.pid, f.findAfterPress.err
+	}
+	return f.pid, f.findErr
+}
 func (f *fake) Dialogs(int) ([]Window, []Dialog, error) {
 	if f.readErr != nil {
 		return nil, nil, f.readErr
@@ -162,9 +172,32 @@ func TestPressReportsTheFailuresAfterSelecting(t *testing.T) {
 	if !errors.Is(err, ErrNotPermitted) || got.Closed || got.Button.Title != "保存" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	f = &fake{dialogs: []Dialog{alert()}, goneErr: errors.New("read AXRole")}
+	f = &fake{pid: 7, dialogs: []Dialog{alert()}, goneErr: errors.New("read AXRole")}
 	got, err = Press(f, Selector{Default: true}, time.Second, stepClock())
-	if err != nil || got.Closed || f.checks != 1 {
+	if err != nil || got.Closed || got.Unchecked != "read AXRole" || f.checks != 1 {
 		t.Fatalf("%+v %v %d", got, err, f.checks)
+	}
+}
+
+// 確認が失敗しても、Vectorworks が終了していれば（別のプロセスになっていれば）閉じたものとする。
+func TestPressCountsAQuitAsClosed(t *testing.T) {
+	for _, after := range []struct {
+		pid int
+		err error
+	}{{0, ErrNotRunning}, {8, nil}} {
+		f := &fake{pid: 7, dialogs: []Dialog{alert()}, goneErr: errors.New("read AXRole")}
+		f.findAfterPress = &after
+		got, err := Press(f, Selector{Default: true}, time.Second, stepClock())
+		if err != nil || !got.Closed || got.Unchecked != "" {
+			t.Fatalf("%+v %v", got, err)
+		}
+	}
+}
+
+// 指定の無い Selector では何も押さない。
+func TestPressRefusesAnEmptySelector(t *testing.T) {
+	f := &fake{dialogs: []Dialog{alert()}}
+	if _, err := Press(f, Selector{}, time.Second, stepClock()); !errors.Is(err, ErrNoButton) || len(f.pressed) != 0 {
+		t.Fatal(err)
 	}
 }

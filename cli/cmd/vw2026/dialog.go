@@ -131,6 +131,8 @@ with 0 when the dialog closed. If it pressed the button but the dialog did not
 close within --timeout, it prints the same with "closed":false and exits with 4:
 the button may have worked (Vectorworks may still be busy) or not (some
 dialogs ignore a disabled-looking button); check with "${cmd} dialog list".
+If the check itself failed, "unchecked" holds the reason. When Vectorworks
+quits after the press (the button quit it), the dialog counts as closed.
 Another dialog may follow the one it closed (a failed save shows two).
 
 It presses nothing and exits with 8 when there is no dialog to press or the
@@ -169,7 +171,11 @@ func (c *dialogPressCmd) run(e *env) int {
 	}
 	code := emit(e, pressed)
 	if code == exitOK && !pressed.Closed {
-		fmt.Fprintf(e.stderr, edition.Command+": pressed %q, but the dialog did not close within the timeout\n", pressed.Button.Title)
+		if pressed.Unchecked != "" {
+			fmt.Fprintf(e.stderr, edition.Command+": pressed %q, but could not check that the dialog closed: %s\n", pressed.Button.Title, pressed.Unchecked)
+		} else {
+			fmt.Fprintf(e.stderr, edition.Command+": pressed %q, but the dialog did not close within the timeout\n", pressed.Button.Title)
+		}
 		return exitNoResponse
 	}
 	return code

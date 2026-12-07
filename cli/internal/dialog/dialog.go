@@ -151,6 +151,8 @@ type Pressed struct {
 	// Closed は押した後に、ダイアログが閉じたことを確認できたか。偽ならば押したが閉じたかは不明
 	// （無効なボタンへの押下も OS は成功を返す。Vectorworks が処理の最中で応答しないこともある）。
 	Closed bool `json:"closed"`
+	// Unchecked は、閉じたかの確認が応答の無いこと以外の理由で失敗した場合の理由（Closed は偽）。
+	Unchecked string `json:"unchecked,omitempty"`
 }
 
 // Clock は待機に使用する時刻と休止（テストが差し替える）。
@@ -166,6 +168,10 @@ const pollInterval = 50 * time.Millisecond
 // 押す前に失敗したら（ErrNoDialog・ErrNoButton・ErrDisabled・ErrNotPermitted など）何も押していない。
 // 押した後は、閉じたか否かを Pressed.Closed で返す（押したことは取り消せないため、失敗にしない）。
 func Press(sys System, sel Selector, wait time.Duration, clock Clock) (Pressed, error) {
+	// 指定が無い（または 2 つ以上の）Selector は、いずれかのボタンに一致させずに拒否する。
+	if !sel.Valid() {
+		return Pressed{}, fmt.Errorf("%w: give exactly one of a title, an ID, default, or cancel", ErrNoButton)
+	}
 	pid, err := sys.Find()
 	if err != nil {
 		return Pressed{}, err
@@ -209,7 +215,14 @@ func Press(sys System, sel Selector, wait time.Duration, clock Clock) (Pressed, 
 			return result, nil
 		}
 		// ErrBusy（応答が無い）の間も確認を続ける（開発元不明のダイアログは閉じるまで 10 秒を要した）。
+		// それ以外の失敗は、Vectorworks が終了した（押したボタンが終了させた）ならば閉じたものとし、
+		// 動作していれば確認できなかった理由を返す。
 		if err != nil && !errors.Is(err, ErrBusy) {
+			if now, findErr := sys.Find(); errors.Is(findErr, ErrNotRunning) || findErr == nil && now != pid {
+				result.Closed = true
+				return result, nil
+			}
+			result.Unchecked = err.Error()
 			return result, nil
 		}
 		if !clock.Now().Before(deadline) {
