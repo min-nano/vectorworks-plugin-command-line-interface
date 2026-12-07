@@ -646,6 +646,22 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
 上は `import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))` の結果、下は `vs.*` に NIL のハンドルを渡した
 スクリプトの結果です（`error_output` の内容は Vectorworks が書き込んだもので、書式は Vectorworks に依存します）。
 
+`vw2026` からは、セッションによって占有した状態で次のように呼び出します（[README「図面の保存・終了と Vectorworks の終了」](../../README.md#図面の保存終了と-vectorworks-の終了)）。
+
+```bash
+# documents が返した path の図面で実行する（vs.* が作用するのはその図面）
+vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))"}'
+# {"document":"/Users/me/plan.vwx","stdout":"1\n","stderr":""}
+
+# ファイルのスクリプトは、引数の JSON を標準入力から渡す（"-"）
+jq -n --arg document /Users/me/plan.vwx --rawfile source script.py '{document: $document, source: $source}' | vw2026 call run_script -
+# {"document":"/Users/me/plan.vwx","stdout":"…","stderr":""}
+
+# スクリプトが失敗すると、終了コード 21 で、種類・行番号・理由を返す
+vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\nprint(x)"}'
+# {"reason":"script_error","kind":"error","type":"NameError","message":"name 'x' is not defined","line":2,"traceback":"…","stdout":"","stderr":""}
+```
+
 - **受け付けるのは Python のみです。VectorScript は受け付けません**（利用者の判断。Python の `vs.*` で VectorScript と同じ
   機能を使用できる）。VectorScript は失敗の一部（構文エラー・存在しない手続き・配列の範囲外）でモーダルの「スクリプトエラー」の
   ダイアログを表示し、抑止する手段が無いためです（[Findings「結論」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#結論)）。プラグインはダイアログを独自の判断では
