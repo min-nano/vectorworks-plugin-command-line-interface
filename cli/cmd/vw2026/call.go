@@ -53,14 +53,15 @@ standard input is UTF-8; call skips a UTF-8 byte order mark at its start.
 
 In Windows PowerShell 5.1, pass the arguments through the standard input when
 a value has a space or a double quote: 5.1 does not quote such a value right
-when it passes it to a program, so call gets the arguments split. 5.1 adds a
-byte order mark and a line break to what it pipes; call reads past both. 5.1
-pipes text in the encoding of $OutputEncoding, which is not UTF-8 by default:
-set it to UTF-8 first when a value is not ASCII.
+when it passes it to a program, so call gets the arguments split. 5.1 pipes
+text in the encoding of $OutputEncoding (ASCII by default, which turns other
+characters into "?") and may add a byte order mark and a line break; call
+reads past both. It reads what a program prints in the encoding of
+[Console]::OutputEncoding. Set both to UTF-8 first when a value or a result
+is not ASCII:
 
-	$OutputEncoding = [Text.UTF8Encoding]::new($false)
-
-	'{"document":"C:\\My Drawings\\plan.vwx"}' | ${cmd} call close -
+	$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+	'{"layer":"1F Plan"}' | ${cmd} call layer_objects -
 
 On success, call prints the result of the tool. With --raw it prints the
 whole response. Either is one line of JSON: call removes the spaces and line
