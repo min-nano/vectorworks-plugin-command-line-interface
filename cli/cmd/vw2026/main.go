@@ -21,9 +21,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/alecthomas/kong"
 
+	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/dialog"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/install"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/launch"
@@ -60,6 +62,10 @@ const (
 	// Vectorworks が実行中であるため、install / uninstall が何もしなかった（呼び出し元が
 	// 終了させてから再実行する）。
 	exitRunning = 6
+	// OS の権限が無い（dialog。mac のアクセシビリティの許可・Windows の整合性レベル）。
+	exitNotPermitted = 7
+	// dialog press が何も押さなかった（押せるダイアログが無い・ボタンが無効）。
+	exitNothingToPress = 8
 
 	// 以下はプラグインが失敗を応答した（応答は届いている）。
 
@@ -97,6 +103,18 @@ type env struct {
 	// interrupts は、応答を待機する間の中断（本番環境では SIGINT・SIGTERM）で終了する context と、
 	// その通知を解除する関数を返す。テストは任意の時点で取り消す context を返す。
 	interrupts func() (context.Context, context.CancelFunc)
+	// dialogs は dialog が使用する OS の呼び出し。nil ならば dialog.New()（テストは擬似の System）。
+	dialogs func() dialog.System
+	// dialogClock は dialog press の待機の時刻と休止。nil ならば実際の時刻。
+	dialogClock *dialog.Clock
+}
+
+// clock は dialog press の待機に使用する時刻と休止。
+func (e *env) clock() dialog.Clock {
+	if e.dialogClock != nil {
+		return *e.dialogClock
+	}
+	return dialog.Clock{Now: time.Now, Sleep: time.Sleep}
 }
 
 func main() {
@@ -134,6 +152,7 @@ type cli struct {
 	Session   sessionCmd   `cmd:"" help:"Occupy the bridge, or end the occupation."`
 	Install   installCmd   `cmd:"" help:"Install or update a plug-in (NAME@TAG)."`
 	Uninstall uninstallCmd `cmd:"" help:"Uninstall a plug-in."`
+	Dialog    dialogCmd    `cmd:"" help:"Read or press the dialogs of Vectorworks."`
 	Version   versionCmd   `cmd:"" help:"Print the versions of the CLI and the protocol."`
 }
 
@@ -227,11 +246,19 @@ The commands exit with
 	4  the plug-in took the request but no response came (the tool may have run)
 	5  the bridge is not running (or this ${cmd} looks at another spool)
 	6  Vectorworks is running, so install or uninstall did nothing
+	7  no permission to read or press the dialogs of Vectorworks ("${cmd} help
+	   dialog")
+	8  dialog press pressed nothing: no dialog to press, or the button is
+	   disabled
 	21 the tool reported a failure (internal)
 	22 the tool reported wrong usage (invalid_request, unknown_tool, or invalid_args)
 	23 refused (the tool did not run): another session occupies the bridge, the
 	   given one has ended, a tool that runs only in a session was called outside
 	   one, or Vectorworks is busy
+
+"${cmd} dialog" does not use the bridge and gives 3, 4, and 5 its own meanings
+("${cmd} help dialog"): Vectorworks did not answer, the dialog did not close
+after the press, and Vectorworks is not running.
 
 The codes from 21 are failures that the plug-in answered for the tool, the
 session, or a busy Vectorworks; the codes below 20 are everything else,

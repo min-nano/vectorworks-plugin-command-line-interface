@@ -61,13 +61,15 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
 
 | ダイアログ | 表示される場面 | 扱い |
 | --- | --- | --- |
-| 開発元不明のプラグイン | 起動の途中。無効のプラグインがあれば毎回、全て有効でも約 24 時間おき | 抑止できない（[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)）。ダイアログの最中もツールは図面を操作できる。ボタンは現在は人が押し、[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133) の後は呼び出し元が選択する（[構成「拡張機能の非登録」](plugin/architecture.md#拡張機能の非登録)・[検証方法](plugin/verification.md#開発元不明のプラグインのダイアログ)） |
+| 開発元不明のプラグイン | 起動の途中。無効のプラグインがあれば毎回、全て有効でも約 24 時間おき | 抑止できない（[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)）。ダイアログの最中もツールは図面を操作できる。ボタンは呼び出し元が `vw2026 dialog press` で選択する（「続ける」は `default`。ウィンドウの閉じるボタンは終了にあたるので CLI は押さない。[構成「拡張機能の非登録」](plugin/architecture.md#拡張機能の非登録)・[検証方法](plugin/verification.md#開発元不明のプラグインのダイアログ)） |
 | 閉じる・終了の確認（未保存の図面） | GUI で閉じる・終了する場合 | CLI の `close` は確認を表示せずに閉じ、`quit` は図面が開いていれば終了しない（[ツール](plugin/tools.md#図面を操作するツールdocumentssaveclose)）。設定は不要 |
 | 上書き保存の警告・「すでに開かれています」 | 図面自身のパス・開いている図面のパスへの保存 | `save` は上書き保存を提供せず、開いている図面のパスを拒否する（[保存先の検証](plugin/save-target.md)） |
 | 読み取り専用・使用中の確認 | ロックされた・他で使用中のファイルを GUI・`open -a` で開く場合 | CLI のツールの外で表示される。人が応答する |
 | 他のプラグインの機能が表示するダイアログ | 他のプラグインのツールを呼び出した場合 | 提供者がダイアログを表示しない取り決め（[他のプラグインのツール](plugin/interop.md)） |
 
-これらと、推奨設定を適用しても表示されたダイアログは、呼び出し元がダイアログを読み取って押すコマンド
-（[#133](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/133)）で扱う予定です。
+これらと、推奨設定を適用しても表示されたダイアログは、呼び出し元が `vw2026 dialog list` で読み取り、`vw2026 dialog press`
+で押します（使用方法は `vw2026 help dialog`。根拠は [Findings「Dialogs from Other Processes」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Dialogs%20from%20Other%20Processes.md)）。
+mac では CLI を起動するアプリ（端末・Claude のアプリなど）にアクセシビリティの許可が必要です。Windows では、Vectorworks を
+管理者として実行している場合、CLI も管理者として実行しないと押せません。
 Vectorworks 自身のモーダルのダイアログの最中に書き込み・`app` のツールを受け付ける問題は
 [#183](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/183) で扱います。
