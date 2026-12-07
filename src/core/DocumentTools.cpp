@@ -427,6 +427,14 @@ bool checkOpenPath(const std::string &path, const std::vector<OpenDocument> &bef
                    const OpenEnvironment &environment, ToolStatus &status) {
 	std::string problem;
 	if (!environment.form(path, extensionOf(path), problem)) {
+		// 形式の規則は save の to と共通で、文言は to を名指すため、open の引数の名前に読み替える。
+		// 拡張子は .sta 以外を .vwx として検証するため、.vwx と .sta の両方を示す。
+		if (problem.starts_with("to ")) {
+			problem.replace(0, 2, "path");
+		}
+		if (problem.starts_with("path の拡張子が ")) {
+			problem = "path の拡張子が .vwx でも .sta でもありません";
+		}
 		args::fail(status, ErrorCode::InvalidArgs,
 		           std::string(kOpenSpec.name) + " の引数が誤っています: " + problem);
 		return false;
@@ -451,14 +459,27 @@ bool checkOpenPath(const std::string &path, const std::vector<OpenDocument> &bef
 		                         {"os_error", Json::integer(probe.osError)}}));
 		return false;
 	}
-	// 開いている図面のファイルを同じ文字列で渡すと OpenDocumentPath は false
-	// を返すのみだが、別の文字列 （大文字と小文字・Unicode
-	// の正規化の相違など）で渡すと、確認なしに元のファイルに結び付かない
-	// コピーとして開く（Findings「Documents」の「既に開いているファイルは、もう一度は開けない」・「同じ
-	// 名前の 2 枚」）。呼び出し元が気付かずにコピーを編集しないように、save の to_is_open
-	// と同じ比較で 拒否し、一致した図面のパスを返す（activate に渡せる）。
+	// 開いている図面のファイルを同じ文字列で渡すと OpenDocumentPath は false を返すのみだが、
+	// 別の文字列（大文字と小文字・Unicode の正規化の相違・リンク・短い名前など）で渡すと、
+	// 確認なしに元のファイルに結び付かないコピーとして開く（Findings「Documents」の
+	// 「既に開いているファイルは、もう一度は開けない」・「同じ名前の 2 枚」）。呼び出し元が
+	// 気付かずにコピーを編集しないように、save の to_is_open と同じ比較か、ファイルの同一性で
+	// 一致すれば拒否し、一致した図面のパスを返す（activate に渡せる）。
+	std::optional<save_target::FileId> id;
+	bool identified = false;
 	for (const OpenDocument &open : before) {
-		if (!open.path.empty() && environment.same(path, open.path)) {
+		if (open.path.empty()) {
+			continue;
+		}
+		bool same = environment.same(path, open.path);
+		if (!same) {
+			if (!identified) {
+				id = environment.identify(path);
+				identified = true;
+			}
+			same = id && environment.identify(open.path) == id;
+		}
+		if (same) {
 			args::fail(status, ErrorCode::Internal,
 			           path + " は図面 " + open.path +
 			               " として既に開いています（activate で前面にしてください）",

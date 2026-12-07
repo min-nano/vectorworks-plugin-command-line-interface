@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -107,11 +108,27 @@ Json saveArgs(std::string_view document, std::string_view to) {
 	    {{"document", Json::string(std::string(document))}, {"to", Json::string(std::string(to))}});
 }
 
-// openEnvironment は Fs の比較の方法と問い合わせを open に渡す（maxDocuments
-// は開いていられる図面の数）。
-OpenEnvironment openEnvironment(Fs &fs, std::size_t maxDocuments = 0) {
+// openEnvironment は Fs の比較の方法と問い合わせを open に渡す（maxDocuments は開いていられる
+// 図面の数）。問い合わせは Fs の親の問い合わせ（リンクをたどる。toFails があればそれを返す）。
+// 同一性は ids にあるもののみ。
+OpenEnvironment openEnvironment(Fs &fs, std::size_t maxDocuments = 0,
+                                std::map<std::string, save_target::FileId> ids = {}) {
 	SaveEnvironment save = fs.environment();
-	return OpenEnvironment{save.form, save.checks.same, save.checks.to, maxDocuments};
+	auto probe = [&fs, parent = save.checks.parent](const std::string &path) {
+		if (fs.toFails) {
+			fs.asked.push_back("parent " + path);
+			return *fs.toFails;
+		}
+		return parent(path);
+	};
+	auto identify = [ids](const std::string &path) -> std::optional<save_target::FileId> {
+		auto it = ids.find(path);
+		if (it == ids.end()) {
+			return std::nullopt;
+		}
+		return it->second;
+	};
+	return OpenEnvironment{save.form, save.checks.same, probe, identify, maxDocuments};
 }
 
 Json openArgs(std::string_view path) {
@@ -1255,8 +1272,8 @@ TEST(OpenReportsANewDocumentThatIsNotActive) {
 	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"active":false})"));
 }
 
-// path を省略すると、図面が 1
-// 枚も無くても空の無題の図面を開く（ファイルシステムに問い合わせない）。
+// path を省略すると、図面が 1 枚も無くても空の無題の図面を開く
+// （ファイルシステムに問い合わせない）。
 TEST(OpenWithoutPathOpensANewDocument) {
 	FakeDocuments docs;
 	docs.opens = OpenDocument{std::string(kUntitled), true, true, 5};
@@ -1289,8 +1306,19 @@ TEST(OpenChecksTheFormOfPath) {
 		ToolStatus status;
 		VwCli::core::openDocument(openArgs(path), docs, openEnvironment(fs), status);
 		CHECK(status.code == ErrorCode::InvalidArgs);
+		// 文言は open の引数（path）を名指し、拡張子は .vwx と .sta の両方を示す。
+		CHECK(status.message.find("to ") == std::string::npos);
 		CHECK(docs.actions().empty());
 		CHECK(fs.asked.empty());
+	}
+	{
+		FakeDocuments docs;
+		Fs fs;
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me/a.pdf"), docs, openEnvironment(fs), status);
+		CHECK_EQ(status.message,
+		         std::string(
+		             "open の引数が誤っています: path の拡張子が .vwx でも .sta でもありません"));
 	}
 	for (const char *args : {R"({"path":1})", R"({"path":null})", R"({"file":"/a.vwx"})"}) {
 		FakeDocuments docs;
@@ -1334,6 +1362,40 @@ TEST(OpenRejectsAPathThatIsNotAFile) {
 		CHECK(status.code == ErrorCode::Internal);
 		CHECK_EQ(status.detail, must(R"({"reason":"path_check_failed","os_error":13})"));
 		CHECK(docs.actions().empty());
+	}
+}
+
+// 文字列が一致しなくても、開いている図面と同じファイル（リンク・短い名前など）を指す
+// path は already_open で拒否する。同一性を確認できない図面（無題・削除されたもの）は
+// 文字列のみで比較する。
+TEST(OpenRefusesAnOpenDocumentByIdentity) {
+	{
+		FakeDocuments docs = sample();
+		Fs fs;
+		fs.files = {"/tmp/link.vwx", "/Users/me/old/plan.vwx"};
+		ToolStatus status;
+		VwCli::core::openDocument(
+		    openArgs("/tmp/link.vwx"), docs,
+		    openEnvironment(fs, 0,
+			                {{"/tmp/link.vwx", {1, 33}}, {"/Users/me/old/plan.vwx", {1, 33}}}),
+		    status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(status.detail,
+		         must(R"({"reason":"already_open","document":"/Users/me/old/plan.vwx"})"));
+		CHECK(docs.actions().empty());
+	}
+	{
+		FakeDocuments docs = sample();
+		docs.opens = OpenDocument{"/tmp/other.vwx", false, true, 44};
+		Fs fs;
+		fs.files = {"/tmp/other.vwx", "/Users/me/old/plan.vwx"};
+		ToolStatus status;
+		VwCli::core::openDocument(
+		    openArgs("/tmp/other.vwx"), docs,
+		    openEnvironment(fs, 0,
+			                {{"/tmp/other.vwx", {1, 34}}, {"/Users/me/old/plan.vwx", {1, 33}}}),
+		    status);
+		CHECK(status.code == ErrorCode::None);
 	}
 }
 

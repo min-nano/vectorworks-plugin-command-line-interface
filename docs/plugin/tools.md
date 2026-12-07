@@ -562,10 +562,11 @@ vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
 - **`path` の検証**（開く前に、次の順に検証します）:
   1. 形式（`invalid_args`）: `save` の `to` と同じ規則（[保存先の検証「`to` の形式」](save-target.md#to-の形式)）で、拡張子は `.vwx` か `.sta`
      （大文字と小文字を区別しない）。
-  2. 実在（`invalid_args`）: ファイルが無い・フォルダである。OS の呼び出しが「無い」以外の理由で失敗したら `internal`
-     （`{"reason":"path_check_failed","os_error":<OS のエラーの番号>}`）。
+  2. 実在（`invalid_args`）: ファイルが無い・フォルダである（リンクは参照先で判定する。参照先の無いリンクは「無い」）。OS の
+     呼び出しが「無い」以外の理由で失敗したら `internal`（`{"reason":"path_check_failed","os_error":<OS のエラーの番号>}`）。
   3. `already_open`（`internal`）: `path` が開いている図面のパスと一致する（`save` の `to_is_open` と同じ比較。NFC に正規化し、
-     大文字と小文字を区別しない）。`detail` は `{"reason":"already_open","document":<一致した図面のパス>}` で、`document` を
+     大文字と小文字を区別しない）か、同じファイルを指す（リンク・Windows の短い名前など。mac はデバイスと i ノードの番号、
+     Windows はボリュームのシリアル番号とファイルのインデックスで判定する）。`detail` は `{"reason":"already_open","document":<一致した図面のパス>}` で、`document` を
      `activate` に渡せば前面にできます。開いている図面のファイルを同じ文字列で渡すと Vectorworks は開かずに拒否しますが、
      大文字と小文字などが異なる文字列で渡すと、確認なしにコピーとして開くため、比較して拒否します
      （[Findings「既に開いているファイルは、もう一度は開けない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#既に開いているファイルはもう一度は開けない)）。

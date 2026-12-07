@@ -64,6 +64,15 @@ enum class Entry {
 	Failed,
 };
 
+// FileId はファイルの同一性（mac はデバイスと i ノードの番号、Windows はボリュームの
+// シリアル番号とファイルのインデックス）。文字列の異なるパス（リンク・短い名前など）が
+// 同じファイルを指すかを判定する。
+struct FileId {
+	std::uint64_t volume = 0;
+	std::uint64_t index = 0;
+	bool operator==(const FileId &) const = default;
+};
+
 struct Probe {
 	Entry entry = Entry::Missing;
 	// Failed の場合の OS のエラーの番号（mac は errno、Windows は GetLastError()）。
@@ -80,8 +89,12 @@ Probe probeTo(const std::string &path);
 
 // probeParent は親のフォルダを、リンクをたどって問い合わせる（mac は stat、Windows は \\?\ を付けて
 // FILE_FLAG_BACKUP_SEMANTICS の CreateFileW と GetFileInformationByHandle。要求するアクセスは 0、
-// 共有は読み取り・書き込み・削除の全て）。
+// 共有は読み取り・書き込み・削除の全て）。open も path の問い合わせに使用する。
 Probe probeParent(const std::string &path);
+
+// identify はパスのファイルの同一性を、probeParent と同じ呼び出しで（リンクをたどって）
+// 読む。読めなければ無い。
+std::optional<FileId> identify(const std::string &path);
 
 // Checks は状態の検証に使用する関数。
 struct Checks {

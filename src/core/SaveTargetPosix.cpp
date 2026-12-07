@@ -37,4 +37,12 @@ Probe probeParent(const std::string &path) {
 	return classify(result, info);
 }
 
+std::optional<FileId> identify(const std::string &path) {
+	struct stat info{};
+	if (::stat(path.c_str(), &info) != 0) {
+		return std::nullopt;
+	}
+	return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
+}
+
 }

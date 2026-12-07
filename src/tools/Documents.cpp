@@ -18,12 +18,11 @@
 #include <string>
 #include <vector>
 
-// 図面を操作するツール（documents・open・activate・save・close・export_pdf）の SDK の側。SDK
-// の呼び出しを core::Documents・core::SheetPdf
-// として渡すのみで、検証の順序・保存先の検証・前面を戻す手順・ 結果の形式は
-// src/core/DocumentTools.cpp（docs/plugin/tools.md「図面を操作するツール」・
-// 「export_pdf」。Findings「Documents」の「指定した図面を保存する・閉じる」・Findings
-// 「PDF Export」）。
+// 図面を操作するツール（documents・open・activate・save・close・export_pdf）の SDK の側。
+// SDK の呼び出しを core::Documents・core::SheetPdf として渡すのみで、検証の順序・
+// 保存先の検証・前面を戻す手順・結果の形式は src/core/DocumentTools.cpp
+// （docs/plugin/tools.md「図面を操作するツール」・「export_pdf」。Findings「Documents」の
+// 「指定した図面を保存する・閉じる」・Findings「PDF Export」）。
 
 namespace VwCli::tools {
 
@@ -81,9 +80,10 @@ public:
 	// 「CloseDocument() は false を返しながら閉じている」）。
 	void closeActive() override { (void)gSDK->CloseDocument(); }
 
-	// OpenDocumentPath はエラーのダイアログを表示しない指定（false）で呼び出す。開いたか否かは core
-	// が 開いた後の一覧で判定する（Findings「Documents」）。path が空ならば nullptr
-	// を渡し、空の無題の 図面を開く（同「空の新規文書は OpenDocumentPath(nullptr, false)」）。
+	// OpenDocumentPath はエラーのダイアログを表示しない指定（false）で呼び出す。
+	// 開いたか否かは core が開いた後の一覧で判定する（Findings「Documents」）。
+	// path が空ならば nullptr を渡し、空の無題の図面を開く
+	// （同「空の新規文書は OpenDocumentPath(nullptr, false)」）。
 	bool openPath(const std::optional<std::string> &path) override {
 		if (!path) {
 			return gSDK->OpenDocumentPath(nullptr, false);
@@ -306,11 +306,11 @@ core::Json close(const core::Json &args, const core::ToolContext & /*context*/,
 core::Json openDocument(const core::Json &args, const core::ToolContext & /*context*/,
                         core::ToolStatus &status) {
 	SdkDocuments docs;
-	// path の検証は save の to と同じ規則・比較・問い合わせを使用する（拡張子は core が .vwx か
-	// .sta にする）。
-	core::OpenEnvironment environment{core::save_target::kNativeForm,
-	                                  &core::path_compare::equivalent, &core::save_target::probeTo,
-	                                  kMaxDocuments};
+	// path の検証は save の to と同じ規則・比較を使用する（拡張子は core が .vwx か .sta にする）。
+	// 問い合わせはリンクをたどる（開くのはリンクの参照先であるため）。
+	core::OpenEnvironment environment{
+	    core::save_target::kNativeForm, &core::path_compare::equivalent,
+	    &core::save_target::probeParent, &core::save_target::identify, kMaxDocuments};
 	return core::openDocument(args, docs, environment, status);
 }
 

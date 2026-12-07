@@ -53,30 +53,53 @@ Probe probeTo(const std::string &path) {
 	return {(attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? Entry::Directory : Entry::File, 0};
 }
 
-Probe probeParent(const std::string &path) {
-	// リパースポイントをたどって開く（参照先の無いリンク・ジャンクションの親は「無い」）。要求する
-	// アクセスを 0 とし、共有を全て許可するため、他のプロセスが共有を制限して開いているフォルダでも
-	// 32・5 とならない。
+namespace {
+
+// information
+// はリパースポイントをたどって開き、情報を読む（参照先の無いリンク・ジャンクションの親は
+// 「無い」）。要求するアクセスを 0 とし、共有を全て許可するため、他のプロセスが共有を制限して開いて
+// いるフォルダでも 32・5 とならない。失敗すれば偽を返し、error に番号を書き込む（\\?\ の形に
+// 変換できないパスは ERROR_INVALID_NAME。unformed と同じ）。
+bool information(const std::string &path, BY_HANDLE_FILE_INFORMATION &info, DWORD &error) {
 	std::wstring wide = windows_path::extended(path);
 	if (wide.empty()) {
-		return unformed();
+		error = ERROR_INVALID_NAME;
+		return false;
 	}
 	HANDLE handle =
 	    ::CreateFileW(wide.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 		              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
 	if (handle == INVALID_HANDLE_VALUE) {
-		return failure(::GetLastError());
+		error = ::GetLastError();
+		return false;
 	}
-	BY_HANDLE_FILE_INFORMATION info{};
 	BOOL read = ::GetFileInformationByHandle(handle, &info);
-	DWORD error = read ? 0 : ::GetLastError();
+	error = read ? 0 : ::GetLastError();
 	::CloseHandle(handle);
-	if (!read) {
+	return read != 0;
+}
+
+}
+
+Probe probeParent(const std::string &path) {
+	BY_HANDLE_FILE_INFORMATION info{};
+	DWORD error = 0;
+	if (!information(path, info, error)) {
 		return failure(error);
 	}
 	return {(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? Entry::Directory
 	                                                                : Entry::File,
 	        0};
+}
+
+std::optional<FileId> identify(const std::string &path) {
+	BY_HANDLE_FILE_INFORMATION info{};
+	DWORD error = 0;
+	if (!information(path, info, error)) {
+		return std::nullopt;
+	}
+	return FileId{info.dwVolumeSerialNumber,
+	              (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
 }
 
 }

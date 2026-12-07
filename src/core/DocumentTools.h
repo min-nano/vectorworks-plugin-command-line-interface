@@ -185,14 +185,18 @@ struct SaveEnvironment {
 };
 
 // OpenEnvironment は open の path の検証に使用する規則と関数（プラグインは save と同じ
-// save_target::kNativeForm・path_compare::equivalent・save_target::probeTo と、Windows では
+// save_target::kNativeForm・path_compare::equivalent・save_target::probeParent・save_target::identify
+// と、Windows では
 // kWindowsMaxDocuments を渡す）。
 struct OpenEnvironment {
 	save_target::FormCheck form = nullptr;
 	// same は開いている図面のパスと path が一致するか（save の to_is_open と同じ比較）。
 	std::function<bool(std::string_view, std::string_view)> same;
-	// probe は path をファイルシステムに問い合わせる（save_target::probeTo）。
+	// probe は path
+	// をファイルシステムに、リンクをたどって問い合わせる（save_target::probeParent）。
 	std::function<save_target::Probe(const std::string &)> probe;
+	// identify はファイルの同一性（save_target::identify）。path と開いている図面のパスを比較する。
+	std::function<std::optional<save_target::FileId>(const std::string &)> identify;
 	// maxDocuments は開いていられる図面の数（0 ならば検証しない）。
 	std::size_t maxDocuments = 0;
 };
