@@ -30,6 +30,10 @@ jobs:
       # -race と併用するため covermode は atomic にする。
       # PowerShell は「.」を区切り文字として解釈し -coverprofile=coverage.out が 2 つの引数として
       # 入力されるため、bash で実行する。
+      # DIAG (temporary, #127): reproduce the Windows flake.
+      - run: go test -race -run '^TestCallRereadsUnreadableResponse$' -count=300 ./internal/spool
+        shell: bash
+        continue-on-error: true
       - run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
         shell: bash
       # 2025 の CLI（ビルドタグ vw2025。docs/plugin/editions.md）も同じテストで検証する。版で

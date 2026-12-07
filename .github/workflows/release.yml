@@ -332,7 +332,9 @@ jobs:
           test "$(jq -r .version "$RELEASE_DIR/build.json")" = "$VERSION"
           "$RELEASE_DIR/bin/vw$YEAR" version | tee "$RUNNER_TEMP/version.json"
           test "$(jq -r .version "$RUNNER_TEMP/version.json")" = "$VERSION"
-          "$RELEASE_DIR/bin/vw$YEAR" --help | head -1 | grep "^Usage: vw$YEAR "
+          # head -1 は 1 行目を読むと閉じ、残りを書き込む CLI が SIGPIPE（141）で失敗するため、
+          # 全てを読む sed で 1 行目を取り出す（#193）。
+          "$RELEASE_DIR/bin/vw$YEAR" --help | sed -n 1p | grep "^Usage: vw$YEAR "
 
   # 実物の exe の置換（docs/plugin/install-and-update.md「テスト」）。PR の CLI を
   # <Plug-Ins>\cli\ にインストールし、インストールされた PR の CLI に install（タグの異なる

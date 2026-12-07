@@ -246,8 +246,12 @@ func TestCallRereadsUnreadableResponse(t *testing.T) {
 		response := filepath.Join(dir, id+ResponseSuffix)
 		_ = os.Mkdir(response, 0o700)
 		time.Sleep(300 * time.Millisecond)
-		_ = os.Remove(response)
-		_ = WriteAtomically(response, []byte(`{"ok":true,"result":{"done":1}}`))
+		if err := os.Remove(response); err != nil {
+			t.Errorf("DIAG remove: %v", err)
+		}
+		if err := WriteAtomically(response, []byte(`{"ok":true,"result":{"done":1}}`)); err != nil {
+			t.Errorf("DIAG write: %v", err)
+		}
 	}()
 	response, err := Open(dir).Call("ping", nil, "", 5*time.Second)
 	if err != nil {
