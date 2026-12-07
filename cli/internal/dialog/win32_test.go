@@ -236,18 +236,19 @@ func TestWindowsReportsAWindowThatDoesNotAnswer(t *testing.T) {
 // Vectorworks の本体は、名前が一致し、親が同じ名前でないプロセス（名前は大文字と小文字を区別しない）。
 func TestWindowsFindsVectorworks(t *testing.T) {
 	f := newFakeWin()
+	w := newWindows(f)
+	exe := w.exe
 	f.procs = []winProcess{
 		{pid: 4, parent: 0, name: "System"},
 		{pid: 10, parent: 4, name: "explorer.exe"},
-		{pid: 20, parent: 10, name: "vectorworks2026.EXE"},
-		{pid: 21, parent: 20, name: "Vectorworks2026.exe"},
-		{pid: 22, parent: 20, name: "Vectorworks2026.exe"},
+		{pid: 20, parent: 10, name: strings.ToUpper(exe)},
+		{pid: 21, parent: 20, name: exe},
+		{pid: 22, parent: 20, name: exe},
 	}
-	w := newWindows(f)
 	if pid, err := w.Find(); err != nil || pid != 20 || !slices.Equal(f.closed, []uintptr{77}) {
 		t.Fatalf("%d %v %v", pid, err, f.closed)
 	}
-	f.procs = append(f.procs, winProcess{pid: 30, parent: 99, name: "Vectorworks2026.exe"})
+	f.procs = append(f.procs, winProcess{pid: 30, parent: 99, name: exe})
 	if _, err := w.Find(); err == nil || !strings.Contains(err.Error(), "2 processes") {
 		t.Fatal(err)
 	}
