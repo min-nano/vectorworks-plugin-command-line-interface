@@ -26,6 +26,10 @@ core::Json documents(const core::Json &args, const core::ToolContext &context,
 core::Json save(const core::Json &args, const core::ToolContext &context, core::ToolStatus &status);
 core::Json close(const core::Json &args, const core::ToolContext &context,
                  core::ToolStatus &status);
+core::Json openDocument(const core::Json &args, const core::ToolContext &context,
+                        core::ToolStatus &status);
+core::Json activate(const core::Json &args, const core::ToolContext &context,
+                    core::ToolStatus &status);
 core::Json exportPdf(const core::Json &args, const core::ToolContext &context,
                      core::ToolStatus &status);
 

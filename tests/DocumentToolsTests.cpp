@@ -28,6 +28,7 @@ using save_target::Probe;
 using VwCli::core::ErrorCode;
 using VwCli::core::Json;
 using VwCli::core::OpenDocument;
+using VwCli::core::OpenEnvironment;
 using VwCli::core::SaveEnvironment;
 using VwCli::core::ToolKind;
 using VwCli::core::ToolStatus;
@@ -106,6 +107,17 @@ Json saveArgs(std::string_view document, std::string_view to) {
 	    {{"document", Json::string(std::string(document))}, {"to", Json::string(std::string(to))}});
 }
 
+// openEnvironment は Fs の比較の方法と問い合わせを open に渡す（maxDocuments
+// は開いていられる図面の数）。
+OpenEnvironment openEnvironment(Fs &fs, std::size_t maxDocuments = 0) {
+	SaveEnvironment save = fs.environment();
+	return OpenEnvironment{save.form, save.checks.same, save.checks.to, maxDocuments};
+}
+
+Json openArgs(std::string_view path) {
+	return Json::object({{"path", Json::string(std::string(path))}});
+}
+
 std::vector<std::string> calls(std::initializer_list<const char *> names) {
 	return std::vector<std::string>(names.begin(), names.end());
 }
@@ -116,13 +128,18 @@ std::vector<std::string> calls(std::initializer_list<const char *> names) {
 // 種類は定数で決定される（ツールの一覧は定数で初期化される）。
 static_assert(VwCli::core::kSaveSpec.kind == ToolKind::App);
 static_assert(VwCli::core::kCloseSpec.kind == ToolKind::App);
+// open・activate は開いている図面と前面を変更するため App（Read で登録すると、占有の外で利用者の
+// 前面の図面が切り替わる）。
+static_assert(VwCli::core::kOpenSpec.kind == ToolKind::App);
+static_assert(VwCli::core::kActivateSpec.kind == ToolKind::App);
 
 TEST(DocumentToolKinds) {
 	CHECK(VwCli::core::kDocumentsSpec.kind == ToolKind::Read);
 	CHECK(VwCli::core::kSaveSpec.kind == ToolKind::App);
 	CHECK(VwCli::core::kCloseSpec.kind == ToolKind::App);
 	for (const auto *spec :
-	     {&VwCli::core::kDocumentsSpec, &VwCli::core::kSaveSpec, &VwCli::core::kCloseSpec}) {
+	     {&VwCli::core::kDocumentsSpec, &VwCli::core::kSaveSpec, &VwCli::core::kCloseSpec,
+	      &VwCli::core::kOpenSpec, &VwCli::core::kActivateSpec}) {
 		CHECK(must(spec->inputSchema).isObject());
 	}
 }
@@ -1202,4 +1219,221 @@ TEST(ExportPdfRefusesWhileAnUndoEventIsOpen) {
 	std::vector<std::string> asked = {"to /Users/me/tmp/a.pdf", "parent /Users/me/tmp"};
 	CHECK(fs.asked == asked);
 	CHECK(fs.files.empty());
+}
+
+// open は path の図面を開き、開いた後の一覧に新たに現れた図面を返す（前面は戻さない）。
+TEST(OpenOpensTheFileAndReportsTheNewDocument) {
+	FakeDocuments docs = sample();
+	docs.opens = OpenDocument{"/Users/me/new.vwx", false, true, 44};
+	Fs fs;
+	fs.files = {"/Users/me/new.vwx"};
+	ToolStatus status;
+	Json result =
+	    VwCli::core::openDocument(openArgs("/Users/me/new.vwx"), docs, openEnvironment(fs), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(
+	    result,
+	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"active":true})"));
+	CHECK(docs.actions() == calls({"open /Users/me/new.vwx"}));
+	CHECK(docs.open.back().active);
+	CHECK(!docs.open.front().active);
+}
+
+// path を省略すると、図面が 1
+// 枚も無くても空の無題の図面を開く（ファイルシステムに問い合わせない）。
+TEST(OpenWithoutPathOpensANewDocument) {
+	FakeDocuments docs;
+	docs.opens = OpenDocument{std::string(kUntitled), true, true, 5};
+	Fs fs;
+	ToolStatus status;
+	Json result = VwCli::core::openDocument(Json::object(), docs, openEnvironment(fs), status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result.find("untitled")->asBool(), true);
+	CHECK_EQ(result.find("path")->asString(), std::string(kUntitled));
+	CHECK(docs.actions() == calls({"open (new)"}));
+	CHECK(fs.asked.empty());
+}
+
+// path は絶対パスで、拡張子は .vwx か .sta（大文字と小文字を区別しない）。それ以外は開く前に
+// invalid_args で拒否する。
+TEST(OpenChecksTheFormOfPath) {
+	for (const char *path : {"/Users/me/t.STA", "/Users/me/t.sta", "/Users/me/t.Vwx"}) {
+		FakeDocuments docs;
+		docs.opens = OpenDocument{std::string(kUntitled), true, true, 5};
+		Fs fs;
+		fs.files = {path};
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs(path), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::None);
+	}
+	for (const char *path : {"/Users/me/a.pdf", "a.vwx", "/Users/me/sta", "", "/Users/me/.sta/x"}) {
+		FakeDocuments docs;
+		Fs fs;
+		fs.files = {path};
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs(path), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(docs.actions().empty());
+		CHECK(fs.asked.empty());
+	}
+	for (const char *args : {R"({"path":1})", R"({"path":null})", R"({"file":"/a.vwx"})"}) {
+		FakeDocuments docs;
+		Fs fs;
+		ToolStatus status;
+		VwCli::core::openDocument(must(args), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(docs.calls.empty());
+	}
+}
+
+// 無いファイルとフォルダは invalid_args、確認できなければ internal（path_check_failed）。いずれも
+// 開かない。
+TEST(OpenRejectsAPathThatIsNotAFile) {
+	{
+		FakeDocuments docs = sample();
+		Fs fs;
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me/none.vwx"), docs, openEnvironment(fs),
+		                          status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(status.message.find("がありません") != std::string::npos);
+		CHECK(docs.actions().empty());
+	}
+	{
+		FakeDocuments docs = sample();
+		Fs fs;
+		fs.folders.emplace_back("/Users/me/dir.vwx");
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me/dir.vwx"), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(status.message.find("フォルダ") != std::string::npos);
+		CHECK(docs.actions().empty());
+	}
+	{
+		FakeDocuments docs = sample();
+		Fs fs;
+		fs.toFails = Probe{Entry::Failed, 13};
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me/x.vwx"), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(status.detail, must(R"({"reason":"path_check_failed","os_error":13})"));
+		CHECK(docs.actions().empty());
+	}
+}
+
+// 開いている図面と一致する path（比較の方法で一致するもの。文字列が異なっても）は、開かずに
+// internal（already_open）で拒否し、一致した図面のパスを返す（別の文字列で渡すとコピーで開くため）。
+TEST(OpenRefusesAnOpenDocument) {
+	for (const char *path : {"/Users/me/plan.vwx", "/USERS/me/PLAN.vwx"}) {
+		FakeDocuments docs = sample();
+		docs.opens = OpenDocument{"/Users/me/PLAN.vwx", true, true, 44};
+		Fs fs;
+		fs.files = {path};
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs(path), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(status.detail,
+		         must(R"({"reason":"already_open","document":"/Users/me/plan.vwx"})"));
+		CHECK(docs.actions().empty());
+	}
+}
+
+// 開いていられる数の図面が開いていれば、path によらず開かずに拒否する（0 ならば検証しない）。
+TEST(OpenRefusesTooManyDocuments) {
+	FakeDocuments full;
+	for (std::int32_t i = 0; i < 8; ++i) {
+		full.open.push_back({"/Users/me/" + std::to_string(i) + ".vwx", false, i == 0, i + 1});
+	}
+	for (const Json &args : {openArgs("/Users/me/new.vwx"), Json::object()}) {
+		FakeDocuments docs = full;
+		docs.opens = OpenDocument{"/Users/me/new.vwx", false, true, 44};
+		Fs fs;
+		fs.files = {"/Users/me/new.vwx"};
+		ToolStatus status;
+		VwCli::core::openDocument(args, docs, openEnvironment(fs, 8), status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK_EQ(status.detail, must(R"({"reason":"too_many_documents","limit":8})"));
+		CHECK(docs.actions().empty());
+		ToolStatus unlimited;
+		VwCli::core::openDocument(args, docs, openEnvironment(fs, 0), unlimited);
+		CHECK(unlimited.code == ErrorCode::None);
+	}
+}
+
+// 開いた後の一覧に新しい図面が無ければ、OpenDocumentPath の戻り値によらず not_opened で失敗する。
+TEST(OpenReportsADocumentThatDidNotOpen) {
+	for (bool returns : {true, false}) {
+		FakeDocuments docs = sample();
+		docs.openReturns = returns;
+		Fs fs;
+		fs.files = {"/Users/me/new.vwx"};
+		ToolStatus status;
+		VwCli::core::openDocument(openArgs("/Users/me/new.vwx"), docs, openEnvironment(fs), status);
+		CHECK(status.code == ErrorCode::Internal);
+		Json expected = must(R"({"reason":"not_opened"})");
+		expected.set("open_returned", Json::boolean(returns));
+		CHECK_EQ(status.detail, expected);
+	}
+}
+
+// activate は指定した図面を前面にし、前面を戻さない。前面ならば切り替えない。
+TEST(ActivateBringsTheDocumentToTheFront) {
+	FakeDocuments docs = sample();
+	ToolStatus status;
+	Json result =
+	    VwCli::core::activate(must(R"({"document":"/Users/me/old/plan.vwx"})"), docs, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, must(R"({"document":"/Users/me/old/plan.vwx"})"));
+	CHECK(docs.actions() == calls({"switch 33"}));
+	CHECK(docs.open[2].active);
+	CHECK(!docs.open[0].active);
+
+	ToolStatus again;
+	VwCli::core::activate(must(R"({"document":"/Users/me/old/plan.vwx"})"), docs, again);
+	CHECK(again.code == ErrorCode::None);
+	CHECK(docs.actions() == calls({"switch 33"}));
+}
+
+// activate の失敗: 図面が無い（no_document）・無い図面（invalid_args）・2 枚が一致する
+// （document_ambiguous）・前面にならない（internal）。
+TEST(ActivateFailures) {
+	{
+		FakeDocuments docs;
+		ToolStatus status;
+		VwCli::core::activate(must(R"({"document":"/Users/me/plan.vwx"})"), docs, status);
+		CHECK_EQ(status.detail, must(R"({"reason":"no_document"})"));
+	}
+	{
+		FakeDocuments docs = sample();
+		ToolStatus status;
+		VwCli::core::activate(must(R"({"document":"/Users/me/Plan.vwx"})"), docs, status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(docs.actions().empty());
+	}
+	{
+		FakeDocuments docs = sample();
+		ToolStatus status;
+		VwCli::core::activate(must(R"({})"), docs, status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(docs.calls.empty());
+	}
+	{
+		FakeDocuments docs;
+		docs.open = {
+		    {"/a/x.vwx", true, false, 1}, {"/b.vwx", false, true, 2}, {"/a/x.vwx", true, false, 3}};
+		ToolStatus status;
+		VwCli::core::activate(must(R"({"document":"/a/x.vwx"})"), docs, status);
+		CHECK_EQ(status.detail, must(R"({"reason":"document_ambiguous"})"));
+		CHECK(docs.actions().empty());
+	}
+	for (bool ignored : {true, false}) {
+		FakeDocuments docs = sample();
+		docs.switchIgnored = ignored;
+		docs.switchFails = !ignored;
+		ToolStatus status;
+		VwCli::core::activate(must(R"({"document":"/Users/me/old/plan.vwx"})"), docs, status);
+		CHECK(status.code == ErrorCode::Internal);
+		CHECK(status.detail.isNull());
+		CHECK(docs.actions() == calls({"switch 33"}));
+	}
 }

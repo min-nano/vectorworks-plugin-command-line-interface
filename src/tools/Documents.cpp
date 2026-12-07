@@ -18,9 +18,10 @@
 #include <string>
 #include <vector>
 
-// 図面を操作するツール（documents・save・close・export_pdf）の SDK の側。SDK の呼び出しを
-// core::Documents・core::SheetPdf として渡すのみで、検証の順序・保存先の検証・前面を戻す手順・
-// 結果の形式は src/core/DocumentTools.cpp（docs/plugin/tools.md「図面を操作するツール」・
+// 図面を操作するツール（documents・open・activate・save・close・export_pdf）の SDK の側。SDK
+// の呼び出しを core::Documents・core::SheetPdf
+// として渡すのみで、検証の順序・保存先の検証・前面を戻す手順・ 結果の形式は
+// src/core/DocumentTools.cpp（docs/plugin/tools.md「図面を操作するツール」・
 // 「export_pdf」。Findings「Documents」の「指定した図面を保存する・閉じる」・Findings
 // 「PDF Export」）。
 
@@ -40,6 +41,14 @@ std::string pathOf(const VectorWorks::Filing::IFileIdentifierPtr &file) {
 	}
 	return utf8(path);
 }
+
+// kMaxDocuments は open が検証する開いていられる図面の数（0 は検証しない）。Windows のみ 8 枚で、
+// mac の上限は計測されていない（Findings「Documents」の「開いていられる図面は 8 枚まで」）。
+#ifdef _WIN32
+constexpr std::size_t kMaxDocuments = core::kWindowsMaxDocuments;
+#else
+constexpr std::size_t kMaxDocuments = 0;
+#endif
 
 class SdkDocuments final : public core::Documents {
 public:
@@ -71,6 +80,20 @@ public:
 	// 返すことがあるため、成否は core が閉じた後の一覧で判定する（Findings
 	// 「CloseDocument() は false を返しながら閉じている」）。
 	void closeActive() override { (void)gSDK->CloseDocument(); }
+
+	// OpenDocumentPath はエラーのダイアログを表示しない指定（false）で呼び出す。開いたか否かは core
+	// が 開いた後の一覧で判定する（Findings「Documents」）。path が空ならば nullptr
+	// を渡し、空の無題の 図面を開く（同「空の新規文書は OpenDocumentPath(nullptr, false)」）。
+	bool openPath(const std::optional<std::string> &path) override {
+		if (!path) {
+			return gSDK->OpenDocumentPath(nullptr, false);
+		}
+		VectorWorks::Filing::IFileIdentifierPtr file(VectorWorks::Filing::IID_FileIdentifier);
+		if (!file || file->Set(TXString(*path)) != kVCOMError_NoError) {
+			throw std::runtime_error("開く図面の IFileIdentifier を作成できませんでした");
+		}
+		return gSDK->OpenDocumentPath(file, false);
+	}
 
 	// 一覧が空でも、CloseDocument で閉じた図面が内部に残存していれば真を返す（core の
 	// clearClosedDocuments が使用する。Findings「Documents」の
@@ -278,6 +301,23 @@ core::Json close(const core::Json &args, const core::ToolContext & /*context*/,
                  core::ToolStatus &status) {
 	SdkDocuments docs;
 	return core::close(args, docs, status);
+}
+
+core::Json openDocument(const core::Json &args, const core::ToolContext & /*context*/,
+                        core::ToolStatus &status) {
+	SdkDocuments docs;
+	// path の検証は save の to と同じ規則・比較・問い合わせを使用する（拡張子は core が .vwx か
+	// .sta にする）。
+	core::OpenEnvironment environment{core::save_target::kNativeForm,
+	                                  &core::path_compare::equivalent, &core::save_target::probeTo,
+	                                  kMaxDocuments};
+	return core::openDocument(args, docs, environment, status);
+}
+
+core::Json activate(const core::Json &args, const core::ToolContext & /*context*/,
+                    core::ToolStatus &status) {
+	SdkDocuments docs;
+	return core::activate(args, docs, status);
 }
 
 // run_script は図面を前面にする手順を図面を操作するツールと共有するため、同じ SdkDocuments を渡す

@@ -28,9 +28,11 @@ inline constexpr std::string_view kFileExists = "file_exists";
 inline constexpr std::string_view kParentMissing = "parent_missing";
 inline constexpr std::string_view kToCheckFailed = "to_check_failed";
 
-// 拡張子（save は .vwx、export_pdf は .pdf。大文字と小文字を区別せずに比較する）。
+// 拡張子（save は .vwx、export_pdf は .pdf、open は .vwx か .sta。大文字と小文字を区別せずに
+// 比較する）。
 inline constexpr std::string_view kVwxExtension = ".vwx";
 inline constexpr std::string_view kPdfExtension = ".pdf";
+inline constexpr std::string_view kStaExtension = ".sta";
 
 // FormCheck は to の形式の規則。extension は最後の段の拡張子（. を含む小文字）。正しければ親の
 // フォルダのパス（ルートの直下ならルートの形式。区切りを含む）を返し、誤りであれば空を返して
