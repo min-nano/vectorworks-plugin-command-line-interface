@@ -20,8 +20,8 @@ changes the drawing or Vectorworks (kind write or app, such as quit; see
 calls of such a tool exit with 23 and do not run. Without a session, nobody
 occupies the bridge, and such a tool does not run at all (23). A tool that only
 reads (kind read, such as ping) and "${cmd} tools" run for every call, in a
-session or not (but while Vectorworks is quitting, and on macOS while it shows
-a modal dialog of its own, every tool exits with 23
+session or not (but while Vectorworks is quitting or shows a modal dialog of
+its own, every tool exits with 23
 except "${cmd} tools", "session start" and "session end", and a tool the plug-in
 does not have exits with 22; on Windows, while a tool shows a dialog, every call
 exits with 23, "${cmd} tools" included; see "${cmd} help call").

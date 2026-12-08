@@ -14,6 +14,10 @@
 #include <optional>
 #include <string>
 
+#if !GS_MAC
+#include <cwchar>
+#endif
+
 #if GS_MAC
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/message.h>
@@ -69,12 +73,40 @@ bool registerNotify() {
 // 実行され、tick に再入する）。
 void requestQuit() { gSDK->CloseAllFilesAndQuitVectorworks(true, false); }
 
-// modalShown は、Vectorworks 自身のモーダルのダイアログを表示しているかを返す。mac は
-// [NSApp modalWindow] が nil でないことで判定する（SDK に判定する関数も、閉じたことを示す
-// 通知も無い。AppKit のヘッダは SDK のヘッダと衝突しうるため、objc ランタイムで呼び出す。
-// 呼び出しで作成されるオブジェクトは自動解放プールで解放する。Findings
-// 「Modal State Detection」）。Windows はまだ判定せず、常に偽を返す（判定の方法は同
-// Findings で判明した。実装と実機での確認は #183・#189 で追跡する）。
+#if !GS_MAC
+// isMainWindow は、hwnd が Vectorworks の主窓（自プロセスの、見えている、持ち主の無い、クラス名が
+// Afx: で始まる窓）であるか（Findings「Modal State Detection」の「Windows」）。
+bool isMainWindow(HWND hwnd) {
+	DWORD process = 0;
+	::GetWindowThreadProcessId(hwnd, &process);
+	if (process != ::GetCurrentProcessId() || !::IsWindowVisible(hwnd) ||
+	    ::GetWindow(hwnd, GW_OWNER) != nullptr) {
+		return false;
+	}
+	wchar_t name[8] = {};
+	return ::GetClassNameW(hwnd, name, 8) >= 4 && std::wcsncmp(name, L"Afx:", 4) == 0;
+}
+
+BOOL CALLBACK findMainWindow(HWND hwnd, LPARAM found) {
+	if (isMainWindow(hwnd)) {
+		*reinterpret_cast<HWND *>(found) = hwnd;
+		return FALSE;
+	}
+	return TRUE;
+}
+#endif
+
+// modalShown は、Vectorworks 自身のモーダルのダイアログを表示しているかを返す（SDK に判定する
+// 関数も、閉じたことを示す通知も無い。Findings「Modal State Detection」）。
+// - mac は [NSApp modalWindow] が nil でないことで判定する。AppKit のヘッダは SDK のヘッダと
+//   衝突しうるため、objc ランタイムで呼び出す。呼び出しで作成されるオブジェクトは自動解放
+//   プールで解放する。
+// - Windows は主窓が無効であることで判定する（モーダルのダイアログは持ち主の主窓を無効にする）。
+//   主窓は EnumWindows で探して保持し、破棄されたか見えなくなれば探し直す。見つからなければ偽。
+//   Findings が測定した方法のみを用いる（持ち主の無いダイアログ・主窓より手前の持ち主の無い
+//   Afx: の窓は測定されておらず、判定できない。docs/plugin/architecture.md）。
+// プラグイン自身のダイアログの最中もモーダルと判定されるが、そのとき届く周期処理は受付処理の
+// 入れ子として先に拒否される（Windows。mac はツールの呼び出しの最中に周期処理が届かない）。
 bool modalShown() {
 #if GS_MAC
 	Class application = objc_getClass("NSApplication");
@@ -89,7 +121,12 @@ bool modalShown() {
 	objc_autoreleasePoolPop(pool);
 	return modal;
 #else
-	return false;
+	static HWND mainWindow = nullptr;
+	if (mainWindow == nullptr || !::IsWindow(mainWindow) || !isMainWindow(mainWindow)) {
+		mainWindow = nullptr;
+		::EnumWindows(&findMainWindow, reinterpret_cast<LPARAM>(&mainWindow));
+	}
+	return mainWindow != nullptr && !::IsWindowEnabled(mainWindow);
 #endif
 }
 

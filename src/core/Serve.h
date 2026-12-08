@@ -31,7 +31,7 @@ enum class Activity {
 	Idle,
 	// 終了の依頼の処理中（保存の確認を表示している）。
 	Quitting,
-	// Vectorworks 自身のモーダルのダイアログを表示している（mac のみ判定する）。
+	// Vectorworks 自身のモーダルのダイアログを表示している。
 	Modal,
 };
 

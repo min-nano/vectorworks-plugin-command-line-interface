@@ -50,7 +50,7 @@ public:
 	Startup startup() const { return Startup{started_, notificationRegistered_}; }
 
 	// setModal は、Vectorworks 自身のモーダルのダイアログを表示しているかを設定する。タイマーが
-	// 周期処理ごとに、受付処理の前に判定して設定する（src/Clock.cpp。mac のみ判定する）。
+	// 周期処理ごとに、受付処理の前に判定して設定する（src/Clock.cpp）。
 	void setModal(bool modal) { modal_ = modal; }
 
 	// activity は受付処理に渡す状態。終了の依頼の処理中であれば Quitting、モーダルのダイアログの
