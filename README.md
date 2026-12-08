@@ -228,3 +228,7 @@ Vectorworks 2025 では、`VW2026_REGISTRY` を `VW2025_REGISTRY`、URL の `vw2
 | [docs/sdk-research.md](docs/sdk-research.md) | SDK リファレンスでの調査の索引と、調査しないと決定した事項 |
 
 今後作成するもの・未決定の事項・未検証の事項は [issue](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues) に記載されています。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE) です。著作権の表示と、配布物に含まれる他のソフトウェアは [NOTICE](NOTICE) に記載しています。Vectorworks SDK は本リポジトリに含まれず、本ライセンスの対象外です（プラグインのビルドには、Vectorworks, Inc. の条件で配布されている SDK を別途取得して使用します）。
