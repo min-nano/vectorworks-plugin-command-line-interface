@@ -127,4 +127,3 @@ std::optional<FileId> identify(const std::string &path) {
 }
 
 }
-}
