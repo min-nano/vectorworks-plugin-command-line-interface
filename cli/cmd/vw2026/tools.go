@@ -32,7 +32,7 @@ read its cli-tools.json: listed (with "skipped" for the tools it left out and
 why) or invalid ("error" tells why). docs/plugin/interop.md describes them.
 
 Tools runs for every call, in a session or not, and even while Vectorworks is
-quitting or (on macOS) shows a modal dialog of its own. While another tool runs (saving a large drawing, for example), tools
+quitting or shows a modal dialog of its own. While another tool runs (saving a large drawing, for example), tools
 waits behind it like every other call and exits with 3 when --timeout runs out.
 On Windows, while a tool shows a dialog, the plug-in refuses it with busy like
 every other call, and tools exits with 23. It prints and exits as call does,
