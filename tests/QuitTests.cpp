@@ -249,6 +249,18 @@ TEST(LifecycleRaisesTheMarkWhileQuitting) {
 	CHECK(lifecycle.activity() == Activity::Idle);
 }
 
+// モーダルのダイアログの最中は Modal で、終了の依頼の最中は Quitting を優先する。設定を戻せば
+// Idle。
+TEST(LifecycleReportsAModalDialog) {
+	Lifecycle lifecycle;
+	lifecycle.setModal(true);
+	CHECK(lifecycle.activity() == Activity::Modal);
+	CHECK(lifecycle.quit([&] { CHECK(lifecycle.activity() == Activity::Quitting); }));
+	CHECK(lifecycle.activity() == Activity::Modal);
+	lifecycle.setModal(false);
+	CHECK(lifecycle.activity() == Activity::Idle);
+}
+
 // 終了の呼び出しが例外を送出しても、フラグを解除する（解除しなければ以後のツールを拒否し続ける）。
 TEST(LifecycleLowersTheMarkWhenTheRequestThrows) {
 	Lifecycle lifecycle;

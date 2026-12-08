@@ -23,14 +23,16 @@ namespace VwCli::core {
 // では決定せず、ツールが ToolStatus::quit で返す。
 enum class ToolKind { Read, Write, App };
 
-// 受付処理の外の状態。タイマー（Clock）が回ごとに渡す。Quitting では、ツールの一覧のツールを全て
-// busy で拒否する（種類 Read と ping も）。SDK を呼び出さない 3 つのツール（@tools・
+// 受付処理の外の状態。タイマー（Clock）が回ごとに渡す。Quitting と Modal では、ツールの一覧の
+// ツールを全て busy で拒否する（種類 Read と ping も）。SDK を呼び出さない 3 つのツール（@tools・
 // @session_start・@session_end）と、一覧に無いツールの unknown_tool は通常通り応答する
 // （docs/plugin/architecture.md「Vectorworks が処理中」）。
 enum class Activity {
 	Idle,
 	// 終了の依頼の処理中（保存の確認を表示している）。
 	Quitting,
+	// Vectorworks 自身のモーダルのダイアログを表示している（mac のみ判定する）。
+	Modal,
 };
 
 // ツールが返す失敗の種別。None は失敗していない。

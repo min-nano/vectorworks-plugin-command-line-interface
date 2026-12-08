@@ -49,8 +49,18 @@ public:
 	// startup は起動の状態（ツール quit が ToolContext で参照する）。
 	Startup startup() const { return Startup{started_, notificationRegistered_}; }
 
-	// activity は受付処理に渡す状態。終了の依頼の処理中であれば Quitting。
-	Activity activity() const { return quitting_ ? Activity::Quitting : Activity::Idle; }
+	// setModal は、Vectorworks 自身のモーダルのダイアログを表示しているかを設定する。タイマーが
+	// 周期処理ごとに、受付処理の前に判定して設定する（src/Clock.cpp。mac のみ判定する）。
+	void setModal(bool modal) { modal_ = modal; }
+
+	// activity は受付処理に渡す状態。終了の依頼の処理中であれば Quitting、モーダルのダイアログの
+	// 最中であれば Modal（終了の依頼の保存の確認もモーダルであるため、Quitting を優先する）。
+	Activity activity() const {
+		if (quitting_) {
+			return Activity::Quitting;
+		}
+		return modal_ ? Activity::Modal : Activity::Idle;
+	}
 
 	// quit は request を呼び出して終了を依頼する。フラグが設定されていれば（終了の呼び出しの途中に
 	// 再入した周期処理。Windows は保存の確認の間も周期処理を実行する）何もせずに偽を返す（終了の
@@ -72,6 +82,7 @@ private:
 	bool notificationRegistered_ = false;
 	bool registering_ = false;
 	bool quitting_ = false;
+	bool modal_ = false;
 };
 
 // tick は 1 回の周期処理。受付処理を 1 回実行し（lifecycle の状態を渡す）、ツールが終了の依頼を

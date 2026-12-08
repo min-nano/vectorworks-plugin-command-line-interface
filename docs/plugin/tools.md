@@ -319,8 +319,12 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
   `no_session`、他が占有していれば `occupied` で拒否される）。Vectorworks が終了すれば占有も消滅します。
 - **終了の要求の処理中は拒否されます**（`busy`。[通信規則「Vectorworks が処理中」](../protocol.md#vectorworks-が処理中)）。
   前述の競合で保存の確認が開いている間に届いた 2 つ目の `quit` も `busy` で拒否されるので、終了の要求は重複しません。
-  その間は `ping` と読み取りツールも `busy` で拒否され、`vw2026 tools`・`vw2026 session start`・`vw2026 session end` のみが応答します（表に無いツールは `unknown_tool`）
+  終了の要求の処理中は `ping` と読み取りツールも `busy` で拒否され、`vw2026 tools`・`vw2026 session start`・`vw2026 session end` のみが応答します（表に無いツールは `unknown_tool`）
   （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。
+- **mac では、Vectorworks 自身のモーダルのダイアログ（環境設定など）の最中も `busy` で拒否されます**（終了の依頼が
+  失われないように。応答する範囲は終了の要求の処理中と同じ。ダイアログは `vw2026 dialog` で閉じる）。Windows はダイアログの
+  最中を判定しないので、`quit` が `quitting: true` を返しても、終了の依頼が受け付けられたことを示すのみです（ダイアログの
+  最中は終了しないことがある。終了は `vw2026 status` で確認する）。
 - **再起動の手段は設けません**。再起動するのは呼び出し元で、`session start` で占有を
   取得してから `quit`（`--session` を付ける）・停止の待機・`launch`・起動の待機、を組み合わせます（更新を
   挟む形態を含めて[インストール「処理の流れ」](install-and-update.md#処理の流れ)）。

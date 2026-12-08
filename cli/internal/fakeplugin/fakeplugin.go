@@ -153,7 +153,7 @@ type server struct {
 	kinds map[string]string
 	// 成功したら終了を依頼するツール（ツールが返す終了の依頼）。nil ならば quit のみ
 	quits map[string]bool
-	// 受付処理の外の状態（"quitting"）。空でなければ一覧のツールを全て busy で拒否する（SDK を
+	// 受付処理の外の状態（"quitting"・"modal"）。空でなければ一覧のツールを全て busy で拒否する（SDK を
 	// 呼び出さない @tools・@session_start・@session_end と、一覧に無いツールは除く）
 	activity string
 	// 取得しているロックを解放する。nil ならばロックを取得していない
