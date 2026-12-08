@@ -65,10 +65,12 @@ enum class Entry {
 };
 
 // FileId はファイルの同一性（mac はデバイスと i ノードの番号、Windows はボリュームの
-// シリアル番号とファイルのインデックス）。文字列の異なるパス（リンク・短い名前など）が
-// 同じファイルを指すかを判定する。
+// シリアル番号と 128 ビットのファイルの ID）。文字列の異なるパス（リンク・短い名前など）が
+// 同じファイルを指すかを判定する。index は mac では i ノードの番号、Windows では ID の
+// 下位 64 ビットで、high は Windows の ID の上位 64 ビット（mac は 0）。
 struct FileId {
 	std::uint64_t volume = 0;
+	std::uint64_t high = 0;
 	std::uint64_t index = 0;
 	bool operator==(const FileId &) const = default;
 };
@@ -92,8 +94,8 @@ Probe probeTo(const std::string &path);
 // 共有は読み取り・書き込み・削除の全て）。open も path の問い合わせに使用する。
 Probe probeParent(const std::string &path);
 
-// identify はパスのファイルの同一性を、probeParent と同じ呼び出しで（リンクをたどって）
-// 読む。読めなければ無い。
+// identify はパスのファイルの同一性を、probeParent と同じ開き方で（リンクをたどって）
+// 読む（Windows は GetFileInformationByHandleEx の FileIdInfo）。読めなければ無い。
 std::optional<FileId> identify(const std::string &path);
 
 // Checks は状態の検証に使用する関数。

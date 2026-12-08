@@ -79,14 +79,15 @@
 **ツールが返す失敗の `invalid_args` と `internal` は、次のように区別します**（[通信規則「応答」](../protocol.md#応答idresjson)）。
 
 - **`invalid_args`** は、引数そのものが誤っている場合: 未知の引数・型や値の誤り・必須の欠落、引数が指定するもの
-  （`document` の図面・`layer` のレイヤ・`sheets` のシートレイヤ）が実在しない、
+  （`document` の図面・`layer` のレイヤ・`sheets` のシートレイヤ・`open` の `path` のファイル）が実在しない
+  （`open` の `path` がフォルダである場合も）、
   `save`・`export_pdf` の `to` の形式（拡張子・使用できない文字など）。
 - **`internal`** は、引数は正しく、指定するものも実在するが、それ以外の状態のために実行できない場合: 図面が無い
   （`no_document`）・指定するものが 1 つに定まらない（`activate`・`save`・`close`・`export_pdf`・`run_script` の `document_ambiguous`、`layer_objects`・
   `object_counts`・`export_pdf` の `layer_ambiguous`）・
   図面が開いている（`quit` の `documents_open`）・保存先が既に使用されている（`save` の `to_is_open`・
   `file_exists`。`to` は新規に作成するファイルを指定するので、既に存在することは状態に該当する）・保存先の親のフォルダが無い
-  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
+  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・開くファイルを検証できない（`open` の `path_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
   `undo_event_open`）・図面が閉じなかった（`close` の `not_closed`）・図面が既に開いている（`open` の `already_open`）・開いていられる図面の数に達している（`open` の `too_many_documents`）・図面が開かなかった（`open` の `not_opened`）・SDK の失敗（`save` の `save_failed`・`export_pdf` の `export_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・ツール内部の例外。
 
 呼び出し元が理由で分岐する場合は、`code` ではなく `detail` の `reason` を参照します（`reason` を返す失敗のみ）。
@@ -566,10 +567,15 @@ vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
      呼び出しが「無い」以外の理由で失敗したら `internal`（`{"reason":"path_check_failed","os_error":<OS のエラーの番号>}`）。
   3. `already_open`（`internal`）: `path` が開いている図面のパスと一致する（`save` の `to_is_open` と同じ比較。NFC に正規化し、
      大文字と小文字を区別しない）か、同じファイルを指す（リンク・Windows の短い名前など。mac はデバイスと i ノードの番号、
-     Windows はボリュームのシリアル番号とファイルのインデックスで判定する）。`detail` は `{"reason":"already_open","document":<一致した図面のパス>}` で、`document` を
+     Windows はボリュームのシリアル番号と 128 ビットのファイルの ID で判定する。ID を返さない共有の
+     ファイルは文字列の比較のみ）。`detail` は `{"reason":"already_open","document":<一致した図面のパス>}` で、`document` を
      `activate` に渡せば前面にできます。開いている図面のファイルを同じ文字列で渡すと Vectorworks は開かずに拒否しますが、
      大文字と小文字などが異なる文字列で渡すと、確認なしにコピーとして開くため、比較して拒否します
      （[Findings「既に開いているファイルは、もう一度は開けない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#既に開いているファイルはもう一度は開けない)）。
+     文字列が一致しない場合は、開いている図面のファイルも OS に問い合わせるので、到達できないネットワークの共有にある図面が
+     開いていると、その問い合わせが OS の時間切れまで戻らず、その間 Vectorworks は応答しません（`open` の待機の上限を
+     過ぎうる。その図面を閉じれば解消する）。コピーとして開いた図面（`untitled` が真）は元のファイルとパスが異なるので、
+     一致しません（同じファイルを再度 `open` すると、別のコピーが開く）。
   4. `too_many_documents`（`internal`。Windows のみ）: 図面が 8 枚開いている（`{"reason":"too_many_documents","limit":8}`）。
      Windows の Vectorworks は 9 枚目を開くと、`OpenDocumentPath(..., false)` でも OK のみの警告を表示して停止するためです
      （[Findings「開いていられる図面は 8 枚まで」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#開いていられる図面は-8-枚まで9-枚目はダイアログで止まりopendocumentpathnullptr-は-true-を返す)）。

@@ -1384,8 +1384,8 @@ TEST(OpenRefusesAnOpenDocumentByIdentity) {
 		ToolStatus status;
 		VwCli::core::openDocument(
 		    openArgs("/tmp/link.vwx"), docs,
-		    openEnvironment(fs, 0,
-			                {{"/tmp/link.vwx", {1, 33}}, {"/Users/me/old/plan.vwx", {1, 33}}}),
+		    openEnvironment(
+		        fs, 0, {{"/tmp/link.vwx", {1, 0, 33}}, {"/Users/me/old/plan.vwx", {1, 0, 33}}}),
 		    status);
 		CHECK(status.code == ErrorCode::Internal);
 		CHECK_EQ(status.detail,
@@ -1402,8 +1402,8 @@ TEST(OpenRefusesAnOpenDocumentByIdentity) {
 		ToolStatus status;
 		VwCli::core::openDocument(
 		    openArgs("/tmp/other.vwx"), docs,
-		    openEnvironment(fs, 0,
-			                {{"/tmp/other.vwx", {1, 34}}, {"/Users/me/old/plan.vwx", {1, 33}}}),
+		    openEnvironment(
+		        fs, 0, {{"/tmp/other.vwx", {1, 0, 34}}, {"/Users/me/old/plan.vwx", {1, 0, 33}}}),
 		    status);
 		CHECK(status.code == ErrorCode::None);
 	}

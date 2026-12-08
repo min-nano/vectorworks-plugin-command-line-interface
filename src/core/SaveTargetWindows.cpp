@@ -8,6 +8,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <cstring>
 #include <windows.h>
 
 // save の保存先をファイルシステムに問い合わせる関数の Windows の実装
@@ -55,22 +56,31 @@ Probe probeTo(const std::string &path) {
 
 namespace {
 
-// information
-// はリパースポイントをたどって開き、情報を読む（参照先の無いリンク・ジャンクションの親は
-// 「無い」）。要求するアクセスを 0 とし、共有を全て許可するため、他のプロセスが共有を制限して開いて
-// いるフォルダでも 32・5 とならない。失敗すれば偽を返し、error に番号を書き込む（\\?\ の形に
-// 変換できないパスは ERROR_INVALID_NAME。unformed と同じ）。
-bool information(const std::string &path, BY_HANDLE_FILE_INFORMATION &info, DWORD &error) {
+// openShared はリパースポイントをたどってパスを開く（参照先の無いリンク・ジャンクションの
+// 親は「無い」）。要求するアクセスを 0 とし、共有を全て許可するため、他のプロセスが共有を
+// 制限して開いているフォルダでも 32・5 とならない。失敗すれば INVALID_HANDLE_VALUE を返し、
+// error に番号を書き込む（\\?\ の形に変換できないパスは ERROR_INVALID_NAME。unformed と
+// 同じ）。
+HANDLE openShared(const std::string &path, DWORD &error) {
 	std::wstring wide = windows_path::extended(path);
 	if (wide.empty()) {
 		error = ERROR_INVALID_NAME;
-		return false;
+		return INVALID_HANDLE_VALUE;
 	}
 	HANDLE handle =
 	    ::CreateFileW(wide.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 		              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
 	if (handle == INVALID_HANDLE_VALUE) {
 		error = ::GetLastError();
+	}
+	return handle;
+}
+
+// information は openShared で開き、GetFileInformationByHandle で情報を読む。失敗すれば偽を
+// 返し、error に番号を書き込む。
+bool information(const std::string &path, BY_HANDLE_FILE_INFORMATION &info, DWORD &error) {
+	HANDLE handle = openShared(path, error);
+	if (handle == INVALID_HANDLE_VALUE) {
 		return false;
 	}
 	BOOL read = ::GetFileInformationByHandle(handle, &info);
@@ -92,14 +102,29 @@ Probe probeParent(const std::string &path) {
 	        0};
 }
 
+// identify は 128 ビットのファイルの ID（FILE_ID_INFO）を読む。GetFileInformationByHandle の
+// 64 ビットのインデックスは、ReFS では一意であることが保証されない（Microsoft の
+// BY_HANDLE_FILE_INFORMATION の説明）。ID が 0 のもの（ID を返さないネットワークの共有）は
+// 同一性を判定できないものとして無いとする（別のファイルと一致させない）。
 std::optional<FileId> identify(const std::string &path) {
-	BY_HANDLE_FILE_INFORMATION info{};
 	DWORD error = 0;
-	if (!information(path, info, error)) {
+	HANDLE handle = openShared(path, error);
+	if (handle == INVALID_HANDLE_VALUE) {
 		return std::nullopt;
 	}
-	return FileId{info.dwVolumeSerialNumber,
-	              (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
+	FILE_ID_INFO info{};
+	BOOL read = ::GetFileInformationByHandleEx(handle, FileIdInfo, &info, sizeof(info));
+	::CloseHandle(handle);
+	std::uint64_t high = 0;
+	std::uint64_t low = 0;
+	static_assert(sizeof(info.FileId.Identifier) == sizeof(high) + sizeof(low));
+	std::memcpy(&low, info.FileId.Identifier, sizeof(low));
+	std::memcpy(&high, info.FileId.Identifier + sizeof(low), sizeof(high));
+	if (!read || (high == 0 && low == 0)) {
+		return std::nullopt;
+	}
+	return FileId{info.VolumeSerialNumber, high, low};
 }
 
+}
 }
