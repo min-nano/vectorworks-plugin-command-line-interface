@@ -39,3 +39,9 @@ insert_final_newline = unset
 trim_trailing_whitespace = unset
 indent_style = unset
 indent_size = unset
+
+# ライセンスの文書。配布元の原文（スペースの字下げ）のまま保持し、エディタに書き換えさせない。
+[{LICENSE,NOTICE}]
+indent_style = unset
+indent_size = unset
+max_line_length = off
