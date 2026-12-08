@@ -1,0 +1,13 @@
+vectorworks-plugin-command-line-interface
+Copyright 2026 IKEDA Hiroki
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Vectorworks SDK is not included in this repository. Plug-in binaries built
+from this repository are linked against the Vectorworks SDK, which is
+distributed by Vectorworks, Inc. under its own terms and is not covered by the
+Apache License.
+
+The vw2026 / vw2025 executables include kong
+(https://github.com/alecthomas/kong), Copyright (C) 2018 Alec Thomas, licensed
+under the MIT License.

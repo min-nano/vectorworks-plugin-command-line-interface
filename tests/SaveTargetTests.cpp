@@ -429,6 +429,23 @@ TEST(ProbesReadTheFileSystem) {
 	CHECK(save_target::probeParent(root).entry == Entry::Directory);
 }
 
+// identify は同一性を返す。同じファイルを指す別のパス（ハードリンク）は一致し、別のファイルと
+// 存在しないパスは一致しない（open の already_open が使用する）。
+TEST(IdentifyComparesTheFiles) {
+	TempDir dir;
+	touch(dir.path() / "file.vwx");
+	touch(dir.path() / "other.vwx");
+	std::error_code error;
+	std::filesystem::create_hard_link(dir.path() / "file.vwx", dir.path() / "same.vwx", error);
+	REQUIRE(!error);
+	std::optional<save_target::FileId> file = save_target::identify(native(dir, "file.vwx"));
+	REQUIRE(file.has_value());
+	CHECK(save_target::identify(native(dir, "same.vwx")) == file);
+	CHECK(save_target::identify(native(dir, "other.vwx")) != file);
+	CHECK(!save_target::identify(native(dir, "none.vwx")).has_value());
+	CHECK(!save_target::identify("").has_value());
+}
+
 // 壊れたリンクの to は既に存在するものとし、先の無いリンクの親は「無い」とする（OS 間で一致する）。
 TEST(ProbesDoNotFollowTheTargetButFollowTheParent) {
 	TempDir dir;

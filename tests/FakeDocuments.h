@@ -39,6 +39,10 @@ public:
 	bool remnantsStick = false;
 	// 後処理の最中に開く図面。一覧が空の場合の CloseDocument の間に、一覧へ追加される。
 	std::optional<core::OpenDocument> opensWhileClearing;
+	// OpenDocumentPath が開く図面（開くと一覧の末尾に前面として追加する）。空ならば開かない。
+	std::optional<core::OpenDocument> opens;
+	// OpenDocumentPath の戻り値。
+	bool openReturns = true;
 	// この回目（1 から数える）の一覧の読み出しで例外を送出する。0 ならば送出しない。
 	// パスを読み取れない・メモリを確保できない場合を再現する。送出した回も calls に記録する。
 	int listThrowsAt = 0;
@@ -128,6 +132,17 @@ public:
 		if (!open.empty()) {
 			open.back().active = true;
 		}
+	}
+	bool openPath(const std::optional<std::string> &path) override {
+		calls.push_back("open " + path.value_or("(new)"));
+		if (opens) {
+			for (core::OpenDocument &document : open) {
+				document.active = false;
+			}
+			open.push_back(*opens);
+			opens.reset();
+		}
+		return openReturns;
 	}
 	// hasActive は、残存した図面があるか、active のフラグの付いた図面があれば真（GetActiveDocument
 	// を模倣する）。開いている図面を格納する場合は、前面の 1 枚に active を付ける。付けないと、

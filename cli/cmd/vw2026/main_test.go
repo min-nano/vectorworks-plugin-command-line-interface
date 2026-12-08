@@ -17,6 +17,7 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/dialog"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/fakeplugin"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
@@ -82,6 +83,9 @@ type opts struct {
 	executable string
 	// 応答を待機する間の中断（env.interrupts）。nil ならば中断されない。
 	interrupt context.Context
+	// dialog の OS の呼び出し（env.dialogs）。nil ならば Vectorworks が動いていない System（開発者の
+	// 計算機の実際の Vectorworks のダイアログに触れないように）。
+	dialogs dialog.System
 }
 
 func invoke(t *testing.T, o opts, args ...string) result {
@@ -141,15 +145,21 @@ func invoke(t *testing.T, o opts, args ...string) result {
 	if o.stdout == nil {
 		o.stdout = &stdout
 	}
+	if o.dialogs == nil {
+		o.dialogs = noVectorworks{}
+	}
+	clock := stepClock()
 	code := run(args, env{
-		stdin:      o.stdin,
-		stdout:     o.stdout,
-		stderr:     &stderr,
-		start:      o.start,
-		spool:      o.locate,
-		workDir:    func() (string, error) { return o.work, nil },
-		pluginsDir: func() (string, error) { return o.plugins, nil },
-		executable: func() (string, error) { return o.executable, nil },
+		dialogs:     func() dialog.System { return o.dialogs },
+		dialogClock: &clock,
+		stdin:       o.stdin,
+		stdout:      o.stdout,
+		stderr:      &stderr,
+		start:       o.start,
+		spool:       o.locate,
+		workDir:     func() (string, error) { return o.work, nil },
+		pluginsDir:  func() (string, error) { return o.plugins, nil },
+		executable:  func() (string, error) { return o.executable, nil },
 		interrupts: func() (context.Context, context.CancelFunc) {
 			if o.interrupt == nil {
 				return context.WithCancel(context.Background())
@@ -215,6 +225,20 @@ func TestCallArgsFromStdin(t *testing.T) {
 	dir := echoBridge(t)
 	r := invoke(t, opts{dir: dir, stdin: strings.NewReader(`{"b":2}`)}, "call", "x", "-")
 	if r.code != exitOK || !strings.Contains(r.stdout, `"b":2`) {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// 標準入力の先頭の UTF-8 の BOM と末尾の CRLF（Windows PowerShell 5.1 がパイプで渡すもの。#194）は読み飛ばす。
+// BOM は先頭の 1 つのみを読み飛ばし、2 つ目は JSON の誤りとする。
+func TestCallArgsFromStdinWithBOM(t *testing.T) {
+	dir := echoBridge(t)
+	r := invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF{\"b\":\"図 面\"}\r\n")}, "call", "x", "-")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"b":"図 面"`) {
+		t.Fatalf("%+v", r)
+	}
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{}")}, "call", "x", "-")
+	if r.code != exitUsage || !strings.Contains(r.stderr, "args must be a JSON object") {
 		t.Fatalf("%+v", r)
 	}
 }

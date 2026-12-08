@@ -399,6 +399,184 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	return result;
 }
 
+namespace {
+
+// extensionOf は open の path の拡張子の規則（.sta で終われば .sta、それ以外は .vwx として検証し、
+// .vwx でも .sta でもなければ形式の規則が .vwx でないとして拒否する）。
+std::string_view extensionOf(std::string_view path) {
+	std::string_view ext = save_target::kStaExtension;
+	if (path.size() < ext.size()) {
+		return save_target::kVwxExtension;
+	}
+	std::string_view tail = path.substr(path.size() - ext.size());
+	for (std::size_t i = 0; i < ext.size(); ++i) {
+		char c = tail[i];
+		if (c >= 'A' && c <= 'Z') {
+			c = static_cast<char>(c - 'A' + 'a');
+		}
+		if (c != ext[i]) {
+			return save_target::kVwxExtension;
+		}
+	}
+	return save_target::kStaExtension;
+}
+
+// checkOpenPath は open の path を検証する（形式 → 実在 → 開いている図面と一致しない）。通過すれば
+// 真。
+bool checkOpenPath(const std::string &path, const std::vector<OpenDocument> &before,
+                   const OpenEnvironment &environment, ToolStatus &status) {
+	std::string problem;
+	if (!environment.form(path, extensionOf(path), problem)) {
+		// 形式の規則は save の to と共通で、文言は to を名指すため、open の引数の名前に読み替える。
+		// 拡張子は .sta 以外を .vwx として検証するため、.vwx と .sta の両方を示す。
+		if (problem.starts_with("to ")) {
+			problem.replace(0, 2, "path");
+		}
+		if (problem.starts_with("path の拡張子が ")) {
+			problem = "path の拡張子が .vwx でも .sta でもありません";
+		}
+		args::fail(status, ErrorCode::InvalidArgs,
+		           std::string(kOpenSpec.name) + " の引数が誤っています: " + problem);
+		return false;
+	}
+	// 指定するものが実在しない・ファイルでないことは引数の誤り（共通の規則の 3）。
+	save_target::Probe probe = environment.probe(path);
+	if (probe.entry == save_target::Entry::Missing) {
+		args::fail(status, ErrorCode::InvalidArgs,
+		           std::string(kOpenSpec.name) + " の引数が誤っています: " + path +
+		               " がありません");
+		return false;
+	}
+	if (probe.entry == save_target::Entry::Directory) {
+		args::fail(status, ErrorCode::InvalidArgs,
+		           std::string(kOpenSpec.name) + " の引数が誤っています: " + path +
+		               " はフォルダです");
+		return false;
+	}
+	if (probe.entry == save_target::Entry::Failed) {
+		args::fail(status, ErrorCode::Internal, path + " を確認できませんでした",
+		           Json::object({{"reason", Json::string(std::string(kPathCheckFailed))},
+		                         {"os_error", Json::integer(probe.osError)}}));
+		return false;
+	}
+	// 開いている図面のファイルを同じ文字列で渡すと OpenDocumentPath は false を返すのみだが、
+	// 別の文字列（大文字と小文字・Unicode の正規化の相違・リンク・短い名前など）で渡すと、
+	// 確認なしに元のファイルに結び付かないコピーとして開く（Findings「Documents」の
+	// 「既に開いているファイルは、もう一度は開けない」・「同じ名前の 2 枚」）。呼び出し元が
+	// 気付かずにコピーを編集しないように、save の to_is_open と同じ比較か、ファイルの同一性で
+	// 一致すれば拒否し、一致した図面のパスを返す（activate に渡せる）。
+	std::optional<save_target::FileId> id;
+	bool identified = false;
+	for (const OpenDocument &open : before) {
+		if (open.path.empty()) {
+			continue;
+		}
+		bool same = environment.same(path, open.path);
+		if (!same) {
+			if (!identified) {
+				id = environment.identify(path);
+				identified = true;
+			}
+			same = id && environment.identify(open.path) == id;
+		}
+		if (same) {
+			args::fail(status, ErrorCode::Internal,
+			           path + " は図面 " + open.path +
+			               " として既に開いています（activate で前面にしてください）",
+			           Json::object({{"reason", Json::string(std::string(kAlreadyOpen))},
+			                         {"document", Json::string(open.path)}}));
+			return false;
+		}
+	}
+	return true;
+}
+
+}
+
+Json openDocument(const Json &args, Documents &docs, const OpenEnvironment &environment,
+                  ToolStatus &status) {
+	args::Reader reader(args, kOpenSpec.name, status);
+	reader.onlyKnown({"path"});
+	std::optional<std::string> path = reader.string("path");
+	if (!reader.ok()) {
+		return Json();
+	}
+	std::vector<OpenDocument> before = docs.list();
+	if (path && !checkOpenPath(*path, before, environment, status)) {
+		return Json();
+	}
+	if (environment.maxDocuments > 0 && before.size() >= environment.maxDocuments) {
+		args::fail(
+		    status, ErrorCode::Internal,
+		    "開いている図面が " + std::to_string(before.size()) +
+		        " 枚あるため、開きませんでした（Vectorworks が警告を表示して停止するため）",
+		    Json::object(
+		        {{"reason", Json::string(std::string(kTooManyDocuments))},
+				 {"limit", Json::integer(static_cast<std::int64_t>(environment.maxDocuments))}}));
+		return Json();
+	}
+	bool returned = docs.openPath(path);
+	// 戻り値のみを信頼せず（開けない場合も true を返す場面がある。Findings「Documents」の「開いて
+	// いられる図面は 8 枚まで」）、開いた後の一覧で、開く前に無かった図面を探索する。
+	std::vector<OpenDocument> after = docs.list();
+	std::vector<OpenDocument> added;
+	std::ranges::copy_if(after, std::back_inserter(added), [&](const OpenDocument &document) {
+		return std::ranges::find(before, document.ref, &OpenDocument::ref) == before.end();
+	});
+	if (added.empty()) {
+		args::fail(
+		    status, ErrorCode::Internal,
+		    (path ? *path + " を開けませんでした" : std::string("新しい図面を開けませんでした")) +
+		        "（OpenDocumentPath が " + (returned ? "true" : "false") + " を返した）",
+		    Json::object({{"reason", Json::string(std::string(kNotOpened))},
+			              {"open_returned", Json::boolean(returned)}}));
+		return Json();
+	}
+	// 開いた図面は前面になる（同じ節の「カレント文書とカレントレイヤは即座に新しい文書へ移る」）。
+	// 新しい項目が 2 つ以上あれば、前面のものを返す。
+	auto front = std::ranges::find_if(added, &OpenDocument::active);
+	const OpenDocument &opened = front != added.end() ? *front : added.front();
+	Json result = documentJson(opened);
+	result.set("active", Json::boolean(opened.active));
+	return result;
+}
+
+Json activate(const Json &args, Documents &docs, ToolStatus &status) {
+	args::Reader reader(args, kActivateSpec.name, status);
+	reader.onlyKnown({"document"});
+	std::string document = reader.requiredString("document");
+	if (!reader.ok()) {
+		return Json();
+	}
+	std::vector<OpenDocument> before = docs.list();
+	if (before.empty()) {
+		args::noDocument(status);
+		return Json();
+	}
+	Target target = findTarget(before, document, kActivateSpec.name, "前面にし", status);
+	if (!target.found) {
+		return Json();
+	}
+	Json result = Json::object({{"document", Json::string(document)}});
+	if (target.document.active) {
+		return result;
+	}
+	// save の bringForward と同じく、SwitchToOpenFile の戻り値のみを信頼せず、切り替えた後の一覧で
+	// 確認する。前面は戻さない（前面にすることがこのツールの目的であるため）。
+	bool switched = docs.switchTo(target.document.ref);
+	std::vector<OpenDocument> after = docs.list();
+	bool front = switched && std::ranges::any_of(after, [&](const OpenDocument &open) {
+		             return open.active && open.ref == target.document.ref &&
+					        open.path == target.document.path;
+	             });
+	if (!front) {
+		args::fail(status, ErrorCode::Internal,
+		           "図面 " + document + " を前面にできませんでした（SwitchToOpenFile）");
+		return Json();
+	}
+	return result;
+}
+
 bool inFront(Documents &docs, const std::string &document, std::string_view tool,
              std::string_view undone, ToolStatus &status, const std::function<void()> &operate) {
 	std::vector<OpenDocument> before = docs.list();
