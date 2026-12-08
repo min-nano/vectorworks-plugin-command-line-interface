@@ -11,9 +11,12 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cwchar>
 #include <optional>
 #include <string>
+
+#if !GS_MAC
+#include <cwchar>
+#endif
 
 #if GS_MAC
 #include <CoreFoundation/CoreFoundation.h>
@@ -100,6 +103,8 @@ BOOL CALLBACK findMainWindow(HWND hwnd, LPARAM found) {
 //   プールで解放する。
 // - Windows は主窓が無効であることで判定する（モーダルのダイアログは持ち主の主窓を無効にする）。
 //   主窓は EnumWindows で探して保持し、破棄されたか見えなくなれば探し直す。見つからなければ偽。
+//   Findings が測定した方法のみを用いる（持ち主の無いダイアログ・主窓より手前の持ち主の無い
+//   Afx: の窓は測定されておらず、判定できない。docs/plugin/architecture.md）。
 // プラグイン自身のダイアログの最中もモーダルと判定されるが、そのとき届く周期処理は受付処理の
 // 入れ子として先に拒否される（Windows。mac はツールの呼び出しの最中に周期処理が届かない）。
 bool modalShown() {

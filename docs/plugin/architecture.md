@@ -87,11 +87,13 @@ OS タイマー（1 回の周期処理。core::tick）
 | Vectorworks 自身のモーダルのダイアログの最中 | 周期処理ごとに、受付処理の前に判定し（`src/Clock.cpp` の `modalShown`。mac は `[NSApp modalWindow]` が nil でないかを objc ランタイムで読み取る。Windows は自プロセスの見えている持ち主の無い `Afx:` の主窓が無効か）、`core::Lifecycle` に設定する。`serve` には `Modal` を渡す（終了の依頼の最中が優先）。SDK には判定する関数も、ダイアログが閉じたことを示す通知も無い（[Findings「Modal State Detection」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Modal%20State%20Detection.md)） |
 | 受付処理の入れ子 | `core::Server` が `serve` の途中かを保持する |
 
-- **モーダルのダイアログの最中**の判定は、mac で周期処理が共通のモードで実行されることに依存します（モーダルの間も周期処理が
-  届く。[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4 の 7）。
+- **モーダルのダイアログの最中**の判定は、モーダルの間も周期処理が届くことに依存します（mac は周期処理を共通のモードで実行し、
+  Windows はダイアログのメッセージループがスレッドタイマーの `WM_TIMER` を配信する。[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4 の 7・4 の 9）。
   判定はダイアログを開いている間に限られ、レンダリング・ドラッグ・メニューの追跡の間はモーダルと判定されません（同 Findings）。
-  プラグイン自身のダイアログも同じく判定されますが（同 Findings）、ツール自身が表示したダイアログの間は、mac は周期処理が
+  プラグイン自身のダイアログも同じく判定されますが（[Findings「Modal State Detection」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Modal%20State%20Detection.md)）、ツール自身が表示したダイアログの間は、mac は周期処理が
   実行されず、Windows は再入した周期処理が受付処理の入れ子として先に拒否されるので、この判定に至りません。
+  Windows の判定は、主窓を無効にするダイアログに限られます。持ち主の無いダイアログ（主窓を無効にしない）と、主窓と取り違えうる
+  持ち主の無い `Afx:` の窓が主窓より手前にある場合は測定されておらず、判定できません（モーダルと判定されないのみで、従来通り実行する）。
 - **受付処理の入れ子**は、ツールの SDK 呼び出しが内部でイベントを処理したとき（モーダルダイアログ・進捗の
   `DoYield` など）に、そのループの中で次の周期処理が届いて発生します（[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4）。
   `close` は保存の確認を表示しないのでイベントを処理しません。`save` は、保存先のフォルダに `VW Backup` を作成できないときの警告で
