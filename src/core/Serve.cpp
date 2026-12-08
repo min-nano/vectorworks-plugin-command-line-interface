@@ -470,12 +470,12 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 	}
 	// Vectorworks 自身のモーダルのダイアログの最中も同様に拒否する（ダイアログの最中にツールが
 	// 図面を変更・終了を依頼すると、異常終了する・依頼が失われる。#183・#189）。ダイアログは
-	// vw2026 dialog で確認し、押せる。
+	// CLI の dialog で確認し、押せる（vw2026・vw2025 のいずれも）。
 	if (activity == Activity::Modal) {
 		return respond(
 		    failure(protocol::kCodeBusy,
 			        "Vectorworks がモーダルのダイアログを表示しているので実行しませんでした"
-			        "（vw2026 dialog list で確認できます）"));
+			        "（CLI の dialog list で確認できます）"));
 	}
 
 	ToolReply reply;

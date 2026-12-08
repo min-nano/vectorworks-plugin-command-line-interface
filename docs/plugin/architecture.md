@@ -84,7 +84,7 @@ OS タイマー（1 回の周期処理。core::tick）
 | 場面 | 判定 |
 | --- | --- |
 | 終了の依頼の最中 | `CloseAllFilesAndQuitVectorworks` の前後でフラグを立てて下ろし、その間の周期処理で `core::Server::serve` に `Quitting` を渡す（フラグは `core::Lifecycle` が保持する。[ブリッジ「分割の方針」](bridge.md#分割の方針)） |
-| Vectorworks 自身のモーダルのダイアログの最中（mac のみ） | 周期処理ごとに、受付処理の前に `[NSApp modalWindow]` が nil でないかを objc ランタイムで読み取り（`src/Clock.cpp` の `modalShown`）、`core::Lifecycle` に設定する。`serve` には `Modal` を渡す（終了の依頼の最中が優先）。SDK には判定する関数も、ダイアログが閉じたことを示す通知も無い（[Findings「Modal State Detection」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Modal%20State%20Detection.md)）。Windows は判定の方法が未確認のため判定しない |
+| Vectorworks 自身のモーダルのダイアログの最中（mac のみ） | 周期処理ごとに、受付処理の前に `[NSApp modalWindow]` が nil でないかを objc ランタイムで読み取り（`src/Clock.cpp` の `modalShown`）、`core::Lifecycle` に設定する。`serve` には `Modal` を渡す（終了の依頼の最中が優先）。SDK には判定する関数も、ダイアログが閉じたことを示す通知も無い（[Findings「Modal State Detection」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Modal%20State%20Detection.md)）。Windows は判定しない（判定の方法は同 Findings で判明したが、実装と実機での確認は #183・#189 で追跡する） |
 | 受付処理の入れ子 | `core::Server` が `serve` の途中かを保持する |
 
 - **モーダルのダイアログの最中**の判定は、mac で周期処理が共通のモードで実行されることに依存します（モーダルの間も周期処理が

@@ -73,8 +73,8 @@ void requestQuit() { gSDK->CloseAllFilesAndQuitVectorworks(true, false); }
 // [NSApp modalWindow] が nil でないことで判定する（SDK に判定する関数も、閉じたことを示す
 // 通知も無い。AppKit のヘッダは SDK のヘッダと衝突しうるため、objc ランタイムで呼び出す。
 // 呼び出しで作成されるオブジェクトは自動解放プールで解放する。Findings
-// 「Modal State Detection」）。Windows は判定の方法が未確認のため、常に偽を返す
-// （#183・#189 で追跡する）。
+// 「Modal State Detection」）。Windows はまだ判定せず、常に偽を返す（判定の方法は同
+// Findings で判明した。実装と実機での確認は #183・#189 で追跡する）。
 bool modalShown() {
 #if GS_MAC
 	Class application = objc_getClass("NSApplication");
