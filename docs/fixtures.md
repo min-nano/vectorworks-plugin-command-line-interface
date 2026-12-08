@@ -80,7 +80,7 @@
 | キー | 意味 |
 | --- | --- |
 | `other_bridge` | 真なら、その回の間のみ他の Vectorworks として `bridge.lock` を取得する |
-| `activity` | その回にタイマーが渡す処理中の状態。`quitting`（終了の依頼の処理中）。省略すると終了の依頼の処理中でない（[通信規則「Vectorworks が処理中」](protocol.md#vectorworks-が処理中)） |
+| `activity` | その回にタイマーが渡す処理中の状態。`quitting`（終了の依頼の処理中）・`modal`（Vectorworks 自身のモーダルのダイアログの最中）。省略するといずれでもない（[通信規則「Vectorworks が処理中」](protocol.md#vectorworks-が処理中)） |
 | `waits` | id ごとの待機標識の状態。`held`（呼び出し元が取得する）・`released`（内容が空のファイルのみ配置する）・`missing`（配置しない） |
 | `files` | 名前と内容（文字列）。通信規則の綴りでないファイルや、前の回の残骸を配置する |
 | `requests` | id ごとの要求（`<id>.req.json`）。文字列は `requests/` のフィクスチャの名前で、`{"fill": …}` は `head`＋`pad` の 1 文字の繰り返し＋`tail` を `size` バイトにしたもの。`waits` に無い id の待機標識は `held` |

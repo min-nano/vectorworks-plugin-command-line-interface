@@ -1,0 +1,85 @@
+{
+	"description": "Vectorworks 自身のモーダルのダイアログの最中も、終了の依頼の最中と同じく一覧のツールを全て busy で拒否する（種類 read・ping・quit も）。@tools・@session_start・@session_end は応答し、一覧に無いツールは unknown_tool。種類 write と app は占有との照合が先",
+	"steps": [
+		{
+			"description": "ロックを取得する（空のスプールなので何も削除しない）",
+			"expect": {"files": ["bridge.lock"]}
+		},
+		{
+			"description": "セッション ID を発行する",
+			"requests": {"start": "session-start.json"},
+			"expect": {
+				"responses": {"start": {"ok": true, "result": {"session": "$session"}}},
+				"files": ["bridge.lock", "start.res.json", "start.wait"]
+			}
+		},
+		{
+			"description": "モーダルのダイアログの最中",
+			"activity": "modal",
+			"requests": {
+				"a-edit": "edit-in-session.json",
+				"b-quit": "quit-in-session.json",
+				"c-echo": "echo-no-args.json",
+				"d-ping": "ping.json",
+				"e-edit": "edit.json",
+				"f-tools": "tools.json",
+				"g-unknown": "unknown.json"
+			},
+			"expect": {
+				"responses": {
+					"a-edit": {"ok": false, "code": "busy"},
+					"b-quit": {"ok": false, "code": "busy"},
+					"c-echo": {"ok": false, "code": "busy"},
+					"d-ping": {"ok": false, "code": "busy"},
+					"e-edit": {"ok": false, "code": "occupied"},
+					"f-tools": {"ok": true},
+					"g-unknown": {"ok": false, "code": "unknown_tool"}
+				},
+				"files": [
+					"a-edit.res.json",
+					"a-edit.wait",
+					"b-quit.res.json",
+					"b-quit.wait",
+					"bridge.lock",
+					"c-echo.res.json",
+					"c-echo.wait",
+					"d-ping.res.json",
+					"d-ping.wait",
+					"e-edit.res.json",
+					"e-edit.wait",
+					"f-tools.res.json",
+					"f-tools.wait",
+					"g-unknown.res.json",
+					"g-unknown.wait"
+				]
+			}
+		},
+		{
+			"description": "占有の終了と開始は、モーダルのダイアログの最中も応答する",
+			"activity": "modal",
+			"requests": {"a-end": "session-end-in-session.json", "b-start": "session-start.json"},
+			"expect": {
+				"responses": {
+					"a-end": {"ok": true, "result": {"ended": true}},
+					"b-start": {"ok": true, "result": {"session": "$session"}}
+				},
+				"files": [
+					"a-end.res.json",
+					"a-end.wait",
+					"b-start.res.json",
+					"b-start.wait",
+					"bridge.lock"
+				]
+			}
+		},
+		{
+			"description": "ダイアログが閉じれば実行する",
+			"requests": {"a-edit": "edit-in-session.json", "b-ping": "ping.json"},
+			"expect": {
+				"calls": [{"tool": "edit", "args": {}}, {"tool": "ping"}],
+				"responses": {"a-edit": {"ok": true, "result": {}}, "b-ping": {"ok": true, "result": {}}},
+				"files": ["a-edit.res.json", "a-edit.wait", "b-ping.res.json", "b-ping.wait", "bridge.lock"]
+			}
+		}
+	]
+}

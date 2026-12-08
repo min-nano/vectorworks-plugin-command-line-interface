@@ -84,8 +84,13 @@ OS タイマー（1 回の周期処理。core::tick）
 | 場面 | 判定 |
 | --- | --- |
 | 終了の依頼の最中 | `CloseAllFilesAndQuitVectorworks` の前後でフラグを立てて下ろし、その間の周期処理で `core::Server::serve` に `Quitting` を渡す（フラグは `core::Lifecycle` が保持する。[ブリッジ「分割の方針」](bridge.md#分割の方針)） |
+| Vectorworks 自身のモーダルのダイアログの最中（mac のみ） | 周期処理ごとに、受付処理の前に `[NSApp modalWindow]` が nil でないかを objc ランタイムで読み取り（`src/Clock.cpp` の `modalShown`）、`core::Lifecycle` に設定する。`serve` には `Modal` を渡す（終了の依頼の最中が優先）。SDK には判定する関数も、ダイアログが閉じたことを示す通知も無い（[Findings「Modal State Detection」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Modal%20State%20Detection.md)）。Windows は判定の方法が未確認のため判定しない |
 | 受付処理の入れ子 | `core::Server` が `serve` の途中かを保持する |
 
+- **モーダルのダイアログの最中**の判定は、mac で周期処理が共通のモードで実行されることに依存します（モーダルの間も周期処理が
+  届く。[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4 の 7）。
+  判定はダイアログを開いている間に限られ、レンダリング・ドラッグ・メニューの追跡の間はモーダルと判定されません（同 Findings）。
+  ツール自身が表示したダイアログ（mac）の間は周期処理が実行されないので、この判定に至りません。
 - **受付処理の入れ子**は、ツールの SDK 呼び出しが内部でイベントを処理したとき（モーダルダイアログ・進捗の
   `DoYield` など）に、そのループの中で次の周期処理が届いて発生します（[Findings「Timers and Notifications」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md) の 4）。
   `close` は保存の確認を表示しないのでイベントを処理しません。`save` は、保存先のフォルダに `VW Backup` を作成できないときの警告で

@@ -16,6 +16,12 @@
 
 #if GS_MAC
 #include <CoreFoundation/CoreFoundation.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+
+// 自動解放プールの関数は objc ランタイムが公開するが、公開のヘッダに宣言が無い。
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
 #endif
 
 namespace VwCli {
@@ -63,6 +69,30 @@ bool registerNotify() {
 // 実行され、tick に再入する）。
 void requestQuit() { gSDK->CloseAllFilesAndQuitVectorworks(true, false); }
 
+// modalShown は、Vectorworks 自身のモーダルのダイアログを表示しているかを返す。mac は
+// [NSApp modalWindow] が nil でないことで判定する（SDK に判定する関数も、閉じたことを示す
+// 通知も無い。AppKit のヘッダは SDK のヘッダと衝突しうるため、objc ランタイムで呼び出す。
+// 呼び出しで作成されるオブジェクトは自動解放プールで解放する。Findings
+// 「Modal State Detection」）。Windows は判定の方法が未確認のため、常に偽を返す
+// （#183・#189 で追跡する）。
+bool modalShown() {
+#if GS_MAC
+	Class application = objc_getClass("NSApplication");
+	if (application == nullptr) {
+		return false;
+	}
+	void *pool = objc_autoreleasePoolPush();
+	using Send = id (*)(id, SEL);
+	Send send = reinterpret_cast<Send>(objc_msgSend);
+	id shared = send(reinterpret_cast<id>(application), sel_registerName("sharedApplication"));
+	bool modal = shared != nil && send(shared, sel_registerName("modalWindow")) != nil;
+	objc_autoreleasePoolPop(pool);
+	return modal;
+#else
+	return false;
+#endif
+}
+
 // tick は 1 回の受付処理と、依頼されていれば終了の依頼。例外は Vectorworks へ伝播させない
 // （docs/plugin/bridge.md「1 回の受付処理」）。
 void tick() {
@@ -88,6 +118,7 @@ void tick() {
 			server.emplace(std::move(*dir));
 		}
 		gLifecycle.registerNotification(*server, &registerNotify);
+		gLifecycle.setModal(modalShown());
 		core::tick(*server, tools::table(), nowNanos(), gLifecycle, &requestQuit,
 		           core::Providers{catalog ? &*catalog : nullptr, &tools::providerLink()});
 	} catch (...) {

@@ -316,6 +316,10 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
   `no_session`、他が占有していれば `occupied` で拒否される）。Vectorworks が終了すれば占有も消滅します。
 - **終了の要求の処理中は拒否されます**（`busy`。[通信規則「Vectorworks が処理中」](../protocol.md#vectorworks-が処理中)）。
   前述の競合で保存の確認が開いている間に届いた 2 つ目の `quit` も `busy` で拒否されるので、終了の要求は重複しません。
+  mac では、Vectorworks 自身のモーダルのダイアログ（環境設定など）の最中も `busy` で拒否されます（終了の依頼が
+  失われないように。ダイアログは `vw2026 dialog` で閉じる）。Windows はダイアログの最中を判定しないので、`quit` が
+  `quitting: true` を返しても、終了の依頼が受け付けられたことを示すのみです（ダイアログの最中は終了しないことがある。
+  終了は `vw2026 status` で確認する）。
   その間は `ping` と読み取りツールも `busy` で拒否され、`vw2026 tools`・`vw2026 session start`・`vw2026 session end` のみが応答します（表に無いツールは `unknown_tool`）
   （[構成「Vectorworks が処理中」](architecture.md#vectorworks-が処理中)）。
 - **再起動の手段は設けません**。再起動するのは呼び出し元で、`session start` で占有を

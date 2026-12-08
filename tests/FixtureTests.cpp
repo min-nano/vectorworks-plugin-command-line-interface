@@ -454,6 +454,8 @@ private:
 		VwCli::core::Activity activity = VwCli::core::Activity::Idle;
 		if (std::string name = text(step, "activity"); name == "quitting") {
 			activity = VwCli::core::Activity::Quitting;
+		} else if (name == "modal") {
+			activity = VwCli::core::Activity::Modal;
 		} else if (!name.empty()) {
 			failAt(where_, "unknown activity: " + name);
 		}

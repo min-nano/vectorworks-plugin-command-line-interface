@@ -468,6 +468,15 @@ Server::Outcome Server::answer(const std::string &text, std::span<const Tool> to
 		return respond(failure(protocol::kCodeBusy,
 		                       "Vectorworks に終了を依頼している最中なので実行しませんでした"));
 	}
+	// Vectorworks 自身のモーダルのダイアログの最中も同様に拒否する（ダイアログの最中にツールが
+	// 図面を変更・終了を依頼すると、異常終了する・依頼が失われる。#183・#189）。ダイアログは
+	// vw2026 dialog で確認し、押せる。
+	if (activity == Activity::Modal) {
+		return respond(
+		    failure(protocol::kCodeBusy,
+			        "Vectorworks がモーダルのダイアログを表示しているので実行しませんでした"
+			        "（vw2026 dialog list で確認できます）"));
+	}
 
 	ToolReply reply;
 	if (tool) {
