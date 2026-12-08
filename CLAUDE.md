@@ -85,7 +85,9 @@ Vectorworks 2026 を外部から操作するための**プラグイン（C++・V
 - `tools/go.mod` のツール（整形と検査）も同様に確認する。但し実行ファイルに含まれないため、
   推移的な依存の数は問わない。
 - 現在導入されている依存は [kong](https://github.com/alecthomas/kong)（コマンドラインの解析。MIT。
-  実行ファイルに含まれる推移的な依存なし）のみ。
+  実行ファイルに含まれる推移的な依存なし）と [purego](https://github.com/ebitengine/purego)（cgo を使用せずに
+  mac の C の関数を呼び出す。`dialog` のアクセシビリティの呼び出しのみが使用する。Apache-2.0。実行ファイルに含まれる
+  推移的な依存なし）のみ。
 - 受け渡しは擬似プラグインに対する単体テストで検証する（`cli/internal/fakeplugin`）。スプールの
   場所は、本番環境では実行ファイルの場所から導出し（`spool.Dir`）、テストでは `env.spool` を差し替えて渡す。
   `install` / `uninstall` の場所も同様で、本番環境では `main()` のみが `env.workDir`（`install.WorkDir`）・
