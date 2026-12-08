@@ -160,6 +160,9 @@ func (m *macSystem) elements(element axRef, name string) ([]axRef, error) {
 	out := make([]axRef, m.api.arrayCount(v))
 	for i := range out {
 		out[i] = m.api.arrayItem(v, i)
+		// 待機の上限は要素ごとに設定され、取得した要素は既定（約 6 秒）のままなので、窓とボタンを
+		// 含む全ての要素に、アプリの要素と同じ上限を設定する。
+		m.api.setTimeout(out[i], messagingTimeout)
 	}
 	return out, nil
 }

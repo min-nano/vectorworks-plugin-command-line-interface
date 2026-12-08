@@ -214,16 +214,19 @@ func Press(sys System, sel Selector, wait time.Duration, clock Clock) (Pressed, 
 			result.Closed = true
 			return result, nil
 		}
-		// ErrBusy（応答が無い）の間も確認を続ける（開発元不明のダイアログは閉じるまで 10 秒を要した）。
-		// それ以外の失敗は、Vectorworks が終了した（押したボタンが終了させた）ならば閉じたものとし、
-		// 動作していれば確認できなかった理由を返す。
-		if err != nil && !errors.Is(err, ErrBusy) {
+		// 失敗した場合は、Vectorworks が終了した（押したボタンが終了させた）ならば閉じたものとする
+		// （mac は終了したプロセスへの問い合わせが ErrBusy になることがあるため、ErrBusy も含める）。
+		// 動作していれば、ErrBusy（応答が無い）の間は確認を続け（開発元不明のダイアログは閉じるまで
+		// 10 秒を要した）、それ以外は確認できなかった理由を返す。
+		if err != nil {
 			if now, findErr := sys.Find(); errors.Is(findErr, ErrNotRunning) || findErr == nil && now != pid {
 				result.Closed = true
 				return result, nil
 			}
-			result.Unchecked = err.Error()
-			return result, nil
+			if !errors.Is(err, ErrBusy) {
+				result.Unchecked = err.Error()
+				return result, nil
+			}
 		}
 		if !clock.Now().Before(deadline) {
 			return result, nil

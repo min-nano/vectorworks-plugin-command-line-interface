@@ -185,11 +185,14 @@ func TestPressCountsAQuitAsClosed(t *testing.T) {
 		pid int
 		err error
 	}{{0, ErrNotRunning}, {8, nil}} {
-		f := &fake{pid: 7, dialogs: []Dialog{alert()}, goneErr: errors.New("read AXRole")}
-		f.findAfterPress = &after
-		got, err := Press(f, Selector{Default: true}, time.Second, stepClock())
-		if err != nil || !got.Closed || got.Unchecked != "" {
-			t.Fatalf("%+v %v", got, err)
+		// 応答が無いこと（mac は終了したプロセスへの問い合わせが ErrBusy になる）も同様。
+		for _, goneErr := range []error{errors.New("read AXRole"), ErrBusy} {
+			f := &fake{pid: 7, dialogs: []Dialog{alert()}, goneErr: goneErr}
+			f.findAfterPress = &after
+			got, err := Press(f, Selector{Default: true}, time.Second, stepClock())
+			if err != nil || !got.Closed || got.Unchecked != "" || f.checks != 1 {
+				t.Fatalf("%+v %v %d", got, err, f.checks)
+			}
 		}
 	}
 }

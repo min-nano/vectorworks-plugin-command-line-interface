@@ -27,6 +27,7 @@ type fakeAX struct {
 	performed   []axRef
 	released    []axRef
 	timeout     float32
+	timeouts    map[axRef]float32
 	pids        []int32
 	paths       map[int32]string
 }
@@ -35,7 +36,7 @@ func newFakeAX() *fakeAX {
 	f := &fakeAX{
 		next: 100, strs: map[axRef]string{}, arrays: map[axRef][]axRef{}, bools: map[axRef]bool{},
 		attrs: map[axRef]map[string]axRef{}, codes: map[axRef]map[string]int32{}, names: map[axRef]string{},
-		paths: map[int32]string{},
+		paths: map[int32]string{}, timeouts: map[axRef]float32{},
 	}
 	f.app = f.element(nil)
 	return f
@@ -94,10 +95,13 @@ func (f *fakeAX) text(s string) axRef {
 	return f.node("AXStaticText", map[string]axRef{"AXValue": f.str(s)})
 }
 
-func (f *fakeAX) load() error                         { return f.loadErr }
-func (f *fakeAX) trusted() bool                       { return !f.notTrusted }
-func (f *fakeAX) createApplication(int32) axRef       { return f.app }
-func (f *fakeAX) setTimeout(_ axRef, seconds float32) { f.timeout = seconds }
+func (f *fakeAX) load() error                   { return f.loadErr }
+func (f *fakeAX) trusted() bool                 { return !f.notTrusted }
+func (f *fakeAX) createApplication(int32) axRef { return f.app }
+func (f *fakeAX) setTimeout(element axRef, seconds float32) {
+	f.timeout = seconds
+	f.timeouts[element] = seconds
+}
 func (f *fakeAX) createString(s string) axRef {
 	f.created = append(f.created, s)
 	r := f.ref()
@@ -181,8 +185,8 @@ func TestMacReadsTheDialogs(t *testing.T) {
 	if err != nil || len(windows) != 2 || len(dialogs) != 2 {
 		t.Fatalf("%+v %v", dialogs, err)
 	}
-	if f.timeout != messagingTimeout {
-		t.Fatal(f.timeout)
+	if f.timeout != messagingTimeout || f.timeouts[top] != messagingTimeout || f.timeouts[save] != messagingTimeout {
+		t.Fatal(f.timeouts)
 	}
 	want := Dialog{Title: "", Text: []string{"保存しますか?"}, Pressable: true, Buttons: []Button{
 		{Title: "保存", Default: true, Enabled: true},
