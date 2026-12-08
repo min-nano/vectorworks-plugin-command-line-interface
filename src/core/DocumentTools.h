@@ -1,6 +1,7 @@
 #pragma once
 
-// 図面を操作するツール（documents・save・close・export_pdf）の内 SDK に依存しない部分
+// 図面を操作するツール（documents・open・activate・save・close・export_pdf）の内 SDK
+// に依存しない部分
 // （docs/plugin/tools.md「図面を操作するツール」・「export_pdf」）。引数の検査・検証の順序（引数の
 // 形式 → no_document → 指定する図面 → 状態）・保存先の検証・前面を戻す手順・結果の形式をここに
 // 配置し、SDK の呼び出しは Documents と SheetPdf（src/tools/Documents.cpp が SDK で実装する）から
@@ -10,8 +11,10 @@
 #include "core/SaveTarget.h"
 #include "core/Serve.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +50,27 @@ inline constexpr ToolSpec kCloseSpec{
     R"("required":["document"],"additionalProperties":false})",
     ToolKind::App};
 
+// open・activate は図面の内容を変更せず、Vectorworks のウィンドウ（開いている図面と前面）を変更する
+// App。開く・切り替えるは undo
+// の記録を開かない（Findings「Documents」の「文書を開く・切り替える操作は undo
+// イベントを開かない」）。
+inline constexpr ToolSpec kOpenSpec{
+    "open",
+    "path の図面（.vwx）を開いて前面にする。.sta を渡すとそれを元にした無題の図面を、path を"
+    "省略すると空の無題の図面を開く。既に開いている図面のパスは拒否する（activate で前面にする）。"
+    "開いた後の最初の描画が完了するまで、次の呼び出しは長く待たされる",
+    R"({"type":"object","properties":{)"
+    R"("path":{"type":"string","description":"開く図面のパス（絶対パス。拡張子は .vwx か .sta）"}},)"
+    R"("additionalProperties":false})",
+    ToolKind::App};
+
+inline constexpr ToolSpec kActivateSpec{
+    "activate", "指定した図面を前面にする（読み取りツールが読み取る図面になる）。前面は戻さない",
+    R"({"type":"object","properties":{)"
+    R"("document":{"type":"string","description":"図面のパス（documents の path）"}},)"
+    R"("required":["document"],"additionalProperties":false})",
+    ToolKind::App};
+
 // export_pdf はファイルに書き込む App。書き出しに伴う古いビューポートなどの更新は取り消しの対象に
 // ならないため、図面の内容の変更に含めない（docs/protocol.md「予約ツール」）。
 inline constexpr ToolSpec kExportPdfSpec{
@@ -67,6 +91,16 @@ inline constexpr std::string_view kSaveFailed = "save_failed";
 inline constexpr std::string_view kNotClosed = "not_closed";
 inline constexpr std::string_view kExportFailed = "export_failed";
 inline constexpr std::string_view kUndoEventOpen = "undo_event_open";
+inline constexpr std::string_view kAlreadyOpen = "already_open";
+inline constexpr std::string_view kTooManyDocuments = "too_many_documents";
+inline constexpr std::string_view kPathCheckFailed = "path_check_failed";
+inline constexpr std::string_view kNotOpened = "not_opened";
+
+// kWindowsMaxDocuments は Windows の Vectorworks が開いていられる図面の数。9 枚目を開くと
+// OpenDocumentPath(..., false) でも警告（OK のみ）を表示して停止するため、open はこの数が開いて
+// いれば開かずに拒否する（Findings「Documents」の「開いていられる図面は 8 枚まで」）。mac の上限は
+// 計測されていないため、mac では検証しない。
+inline constexpr std::size_t kWindowsMaxDocuments = 8;
 
 // close の結果に、閉じた図面が内部に残存して後処理できなかった場合のみ真で含めるフィールド
 // （docs/plugin/tools.md「close」）。
@@ -104,6 +138,9 @@ public:
 	// できないため返さない）。一覧が空の場合に呼ぶと、内部に残存した閉じた図面（残存した図面）を
 	// 1 枚削除する（Findings「Documents」の「閉じた図面が残り、終了で保存の確認が出る」）。
 	virtual void closeActive() = 0;
+	// openPath は path の図面を開く（OpenDocumentPath(path, false)。空ならば nullptr を渡し、空の
+	// 無題の図面を開く）。OpenDocumentPath の戻り値を返す（開いたか否かは core が一覧で判定する）。
+	virtual bool openPath(const std::optional<std::string> &path) = 0;
 	// hasActive は GetActiveDocument が真か。一覧が空であるのに真ならば、残存した図面が存在する
 	// （同一の節）。
 	virtual bool hasActive() = 0;
@@ -147,6 +184,23 @@ struct SaveEnvironment {
 	save_target::Checks checks;
 };
 
+// OpenEnvironment は open の path の検証に使用する規則と関数（プラグインは
+// save と同じ save_target::kNativeForm・path_compare::equivalent と、
+// save_target::probeParent・save_target::identify と、Windows では
+// kWindowsMaxDocuments を渡す）。
+struct OpenEnvironment {
+	save_target::FormCheck form = nullptr;
+	// same は開いている図面のパスと path が一致するか（save の to_is_open と同じ比較）。
+	std::function<bool(std::string_view, std::string_view)> same;
+	// probe は path をファイルシステムに、リンクをたどって問い合わせる
+	// （save_target::probeParent）。
+	std::function<save_target::Probe(const std::string &)> probe;
+	// identify はファイルの同一性（save_target::identify）。path と開いている図面のパスを比較する。
+	std::function<std::optional<save_target::FileId>(const std::string &)> identify;
+	// maxDocuments は開いていられる図面の数（0 ならば検証しない）。
+	std::size_t maxDocuments = 0;
+};
+
 // clearClosedDocuments は、一覧が空であるのに残存した図面が存在すれば（GetActiveDocument が真）、
 // CloseDocument で 1 枚ずつ削除する（先に開いた図面を、後に開いた図面が開いている間に閉じると、
 // 閉じた図面が内部に残存し、終了時に保存の確認を表示する。SDK リファレンス #321）。図面が開いて
@@ -166,6 +220,9 @@ Json documents(const Json &args, Documents &docs, ToolStatus &status);
 Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
           ToolStatus &status);
 Json close(const Json &args, Documents &docs, ToolStatus &status);
+Json openDocument(const Json &args, Documents &docs, const OpenEnvironment &environment,
+                  ToolStatus &status);
+Json activate(const Json &args, Documents &docs, ToolStatus &status);
 Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvironment &environment,
                ToolStatus &status);
 

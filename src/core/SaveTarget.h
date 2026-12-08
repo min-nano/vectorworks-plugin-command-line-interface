@@ -28,9 +28,11 @@ inline constexpr std::string_view kFileExists = "file_exists";
 inline constexpr std::string_view kParentMissing = "parent_missing";
 inline constexpr std::string_view kToCheckFailed = "to_check_failed";
 
-// 拡張子（save は .vwx、export_pdf は .pdf。大文字と小文字を区別せずに比較する）。
+// 拡張子（save は .vwx、export_pdf は .pdf、open は .vwx か .sta。大文字と小文字を区別せずに
+// 比較する）。
 inline constexpr std::string_view kVwxExtension = ".vwx";
 inline constexpr std::string_view kPdfExtension = ".pdf";
+inline constexpr std::string_view kStaExtension = ".sta";
 
 // FormCheck は to の形式の規則。extension は最後の段の拡張子（. を含む小文字）。正しければ親の
 // フォルダのパス（ルートの直下ならルートの形式。区切りを含む）を返し、誤りであれば空を返して
@@ -62,6 +64,17 @@ enum class Entry {
 	Failed,
 };
 
+// FileId はファイルの同一性（mac はデバイスと i ノードの番号、Windows はボリュームの
+// シリアル番号と 128 ビットのファイルの ID）。文字列の異なるパス（リンク・短い名前など）が
+// 同じファイルを指すかを判定する。index は mac では i ノードの番号、Windows では ID の
+// 下位 64 ビットで、high は Windows の ID の上位 64 ビット（mac は 0）。
+struct FileId {
+	std::uint64_t volume = 0;
+	std::uint64_t high = 0;
+	std::uint64_t index = 0;
+	bool operator==(const FileId &) const = default;
+};
+
 struct Probe {
 	Entry entry = Entry::Missing;
 	// Failed の場合の OS のエラーの番号（mac は errno、Windows は GetLastError()）。
@@ -78,8 +91,12 @@ Probe probeTo(const std::string &path);
 
 // probeParent は親のフォルダを、リンクをたどって問い合わせる（mac は stat、Windows は \\?\ を付けて
 // FILE_FLAG_BACKUP_SEMANTICS の CreateFileW と GetFileInformationByHandle。要求するアクセスは 0、
-// 共有は読み取り・書き込み・削除の全て）。
+// 共有は読み取り・書き込み・削除の全て）。open も path の問い合わせに使用する。
 Probe probeParent(const std::string &path);
+
+// identify はパスのファイルの同一性を、probeParent と同じ開き方で（リンクをたどって）
+// 読む（Windows は GetFileInformationByHandleEx の FileIdInfo）。読めなければ無い。
+std::optional<FileId> identify(const std::string &path);
 
 // Checks は状態の検証に使用する関数。
 struct Checks {

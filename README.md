@@ -90,9 +90,9 @@ vw2026 call layer_objects '{"layer":"1F","limit":10}'
 # {"layer":"1F","unit":"mm","objects":[{"index":0,"type":3,"type_name":"box","pio_name":null,"name":"","class":"…","bounds":{…}},…],"returned":10,"total":13}
 ```
 
-### 図面の保存・終了と Vectorworks の終了
+### 図面を開く・保存する・閉じると Vectorworks の終了
 
-Vectorworks に指示する操作（`save`・`close`・`export_pdf`・`quit`・[`run_script`](docs/plugin/tools.md#スクリプトの実行run_script)）は、他のプログラムの操作と混在しないように、
+Vectorworks に指示する操作（[`open`・`activate`](docs/plugin/tools.md#図面を開く前面にするツールopenactivate)・`save`・`close`・`export_pdf`・`quit`・[`run_script`](docs/plugin/tools.md#スクリプトの実行run_script)）は、他のプログラムの操作と混在しないように、
 **セッションによって占有した状態でのみ**実行できます（占有していない場合・他が占有している場合は、標準出力に何も返さず、終了コード 23 で拒否されます。理由は標準エラーに出力されます）。
 
 ```bash
@@ -103,7 +103,11 @@ vw2026 session start
 # 以後の呼び出しにセッション ID を付与する（呼び出しごとに --session <ID> を指定してもよい）
 export VW2026_SESSION=<ID>
 
-# documents が返した path の図面を、新しいファイルへ保存する
+# 図面を開いて前面にする（.sta を渡すと、それを元にした無題の図面が開く）
+vw2026 call open '{"path":"/Users/me/plan.vwx"}'
+# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true}
+
+# documents（または open）が返した path の図面を、新しいファイルへ保存する
 vw2026 call save '{"document":"/Users/me/plan.vwx","to":"/Users/me/plan-2.vwx"}'
 # {"document":"/Users/me/plan.vwx","path":"/Users/me/plan-2.vwx"}
 

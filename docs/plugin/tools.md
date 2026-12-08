@@ -1,7 +1,7 @@
 # ツール
 
 プラグインが提供するツールの仕様です。版と状態を返す `ping`、図面を**読み取るのみ**のツール（`layers`・`classes`・
-`layer_objects`・`object_counts`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、シートレイヤを PDF に書き出す `export_pdf`、任意の Python を実行する
+`layer_objects`・`object_counts`）、図面を開いて前面にするツール（`open`・`activate`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、シートレイヤを PDF に書き出す `export_pdf`、任意の Python を実行する
 `run_script`、Vectorworks を終了させる `quit` があります。他のプラグインのツール（`<提供者>.<名前>`）は[他のプラグインのツール](interop.md)にあります。
 更新はツールではなく CLI の `vw2026 install` で行います
 （[インストール](install-and-update.md#インストールと更新vw2026-install)）。
@@ -20,7 +20,9 @@
 | `layer_objects` | read | `layer`（必須）・`limit`（既定 50）・`offset`（既定 0）・`type`（種別の番号。省略＝全ての種別） | `{"layer","unit":"mm","objects":[{"index","type","type_name","pio_name","name","class","bounds":{"left","right","top","bottom"}}],"returned","total"}`（同上） |
 | `object_counts` | read | `layer`（省略＝図面全体） | `{"layer"?,"types":[{"type","type_name","count"}],"total"}`（種別番号の昇順。同上） |
 | `documents` | read | なし | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
-| `save` | app | `document`（必須）・`to`（必須） | 同上 |
+| `open` | app | `path`（省略＝空の無題の図面） | `{"name","path","untitled","active"}`（[図面を開く・前面にするツール](#図面を開く前面にするツールopenactivate)） |
+| `activate` | app | `document`（必須） | `{"document"}`（同上） |
+| `save` | app | `document`（必須）・`to`（必須） | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
 | `close` | app | `document`（必須） | 同上 |
 | `export_pdf` | app（mac のみ） | `document`（必須）・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
 | `run_script` | write | `document`（必須）・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
@@ -64,7 +66,7 @@
 1. 引数の形式（未知の引数・型・値の範囲・必須の欠落・`save`・`export_pdf` の `to` の形式。[保存先の検証](save-target.md#to-の形式)）→ `invalid_args`。
 2. 図面が無い → `internal`（`no_document`）。**「図面が無い」は、ツールが使用するものの有無で判定します。** 前面の図面を読み取る
    ツール（`layers`・`classes`・`layer_objects`・`object_counts`）は `GetCurrentLayer()` が `nullptr` か否か（`ping` の
-   `document_open` と同じ基準）、図面を指定するツール（`save`・`close`・`export_pdf`）は `GetOpenFilesList` の件数が 0 か否か（指定する図面を
+   `document_open` と同じ基準）、図面を指定するツール（`activate`・`save`・`close`・`export_pdf`）は `GetOpenFilesList` の件数が 0 か否か（指定する図面を
    検索する一覧と同じもの。`run_script` も同じ）で判定します。2 つが一致することを確認したのは、起動の直後と全て閉じた後のみです（mac / Windows）（[Findings「Timers and Notifications」の 4 の 8](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Timers%20and%20Notifications.md)）。件数が 1 以上でも前面の
    図面が無い状態があれば、読み取りツールは `no_document` で拒否し、`save`・`close`・`export_pdf` は指定した図面に作用します（いずれもツールが
    使用するものに適合している）。`documents` は失敗にせず空の一覧を返し、`ping` は失敗せずに `document_open` を偽にします。
@@ -77,15 +79,16 @@
 **ツールが返す失敗の `invalid_args` と `internal` は、次のように区別します**（[通信規則「応答」](../protocol.md#応答idresjson)）。
 
 - **`invalid_args`** は、引数そのものが誤っている場合: 未知の引数・型や値の誤り・必須の欠落、引数が指定するもの
-  （`document` の図面・`layer` のレイヤ・`sheets` のシートレイヤ）が実在しない、
+  （`document` の図面・`layer` のレイヤ・`sheets` のシートレイヤ・`open` の `path` のファイル）が実在しない
+  （`open` の `path` がフォルダである場合も）、
   `save`・`export_pdf` の `to` の形式（拡張子・使用できない文字など）。
 - **`internal`** は、引数は正しく、指定するものも実在するが、それ以外の状態のために実行できない場合: 図面が無い
-  （`no_document`）・指定するものが 1 つに定まらない（`save`・`close`・`export_pdf`・`run_script` の `document_ambiguous`、`layer_objects`・
+  （`no_document`）・指定するものが 1 つに定まらない（`activate`・`save`・`close`・`export_pdf`・`run_script` の `document_ambiguous`、`layer_objects`・
   `object_counts`・`export_pdf` の `layer_ambiguous`）・
   図面が開いている（`quit` の `documents_open`）・保存先が既に使用されている（`save` の `to_is_open`・
   `file_exists`。`to` は新規に作成するファイルを指定するので、既に存在することは状態に該当する）・保存先の親のフォルダが無い
-  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
-  `undo_event_open`）・図面が閉じなかった（`close` の `not_closed`）・SDK の失敗（`save` の `save_failed`・`export_pdf` の `export_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・ツール内部の例外。
+  （`parent_missing`）・保存先を検証できない（`to_check_failed`）・開くファイルを検証できない（`open` の `path_check_failed`）・図面に undo イベントが開いている（`export_pdf` の
+  `undo_event_open`）・図面が閉じなかった（`close` の `not_closed`）・図面が既に開いている（`open` の `already_open`）・開いていられる図面の数に達している（`open` の `too_many_documents`）・図面が開かなかった（`open` の `not_opened`）・SDK の失敗（`save` の `save_failed`・`export_pdf` の `export_failed`）・スクリプトの失敗（`run_script` の `script_error`・`script_not_run`）・ツール内部の例外。
 
 呼び出し元が理由で分岐する場合は、`code` ではなく `detail` の `reason` を参照します（`reason` を返す失敗のみ）。
 
@@ -523,6 +526,87 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
 - **Windows も同様に後処理を行います**（Vectorworks 2025 の Windows でも図面が残存し、この後処理で確認が表示されなくなる。同じ節。
   Vectorworks 2026 の Windows は計測していない。[#323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323)）。
 
+## 図面を開く・前面にするツール（`open`・`activate`）
+
+閉じている図面を開く `open` と、開いている図面を前面にする `activate` です。前面の図面は、読み取りツール（`layers` など）が
+読み取る図面で、利用者が画面で見ている図面です。図面を指定するツール（`save`・`close`・`export_pdf`・`run_script`）は
+前面に依存しないので、それらのために `activate` を呼び出す必要はありません。使用する SDK 呼び出しは SDK リファレンスで確認済みです
+（[Findings「Documents」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md)。
+[SDK の調査 3](../sdk-research.md)）。いずれも種類は `app` で（図面の内容は変更しない）、undo の記録を開きません
+（[Findings「文書を開く・切り替える操作は undo イベントを開かない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#文書を開く切り替える操作は-undo-イベントを開かない開いているイベントも壊さない)）。
+
+```sh
+vw2026 call --session "$S" open '{"path":"/Users/me/plan.vwx"}'
+# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true}
+# テンプレート（.sta）からは無題の図面が開く
+vw2026 call --session "$S" open '{"path":"/Users/me/template.sta"}'
+# {"name":"名称未設定 2","path":"/Applications/Vectorworks 2026/名称未設定 2","untitled":true,"active":true}
+vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
+# {"document":"/Users/me/plan.vwx"}
+```
+
+### `open`
+
+`path` の図面を開き、前面にします（`OpenDocumentPath(path, false)`。前面は戻しません）。`path` を省略すると、空の無題の図面を
+開きます（`OpenDocumentPath(nullptr, false)`。テンプレートの資源（図面ラベルのスタイルなど）を持たない。
+[Findings「調査の作法」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Investigation%20Techniques.md)）。
+
+- **結果は開いた図面の項目です**（`documents` の項目と同じ `name`・`path`・`untitled`・`active`）。開いた後の `GetOpenFilesList` に
+  新たに現れた図面で、`path` を `save`・`close`・`run_script` などの `document` に渡します。`path` は引数の `path` と同じとは
+  限りません（下記）。
+- **`.sta` を渡すと、そのファイルではなく、それを元にした無題の図面が開きます**（`untitled` が真。内容はテンプレートを引き継ぐ。
+  [Findings「`.sta` を渡すとテンプレートとして扱われる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#sta-を渡すとテンプレートとして扱われる無題の新規文書が開く)）。
+  図面を作成する場合は、テンプレートから開いて作図し、`save` で新しいパスへ保存します。
+- **古い版・読み取り専用・他の Vectorworks が使用中のファイルは、確認なしに元のファイルに結び付かないコピーとして開きます**
+  （`untitled` が真。`path` は「アプリケーションのフォルダ＋名前」。[`documents` の `untitled`](#図面を操作するツールdocumentssaveclose)）。
+  元のファイルは変更されません。
+- **`path` の検証**（開く前に、次の順に検証します）:
+  1. 形式（`invalid_args`）: `save` の `to` と同じ規則（[保存先の検証「`to` の形式」](save-target.md#to-の形式)）で、拡張子は `.vwx` か `.sta`
+     （大文字と小文字を区別しない）。
+  2. 実在（`invalid_args`）: ファイルが無い・フォルダである（リンクは参照先で判定する。参照先の無いリンクは「無い」）。OS の
+     呼び出しが「無い」以外の理由で失敗したら `internal`（`{"reason":"path_check_failed","os_error":<OS のエラーの番号>}`）。
+  3. `already_open`（`internal`）: `path` が開いている図面のパスと一致する（`save` の `to_is_open` と同じ比較。NFC に正規化し、
+     大文字と小文字を区別しない）か、同じファイルを指す（リンク・Windows の短い名前など。mac はデバイスと i ノードの番号、
+     Windows はボリュームのシリアル番号と 128 ビットのファイルの ID で判定する。ID を返さない共有の
+     ファイルは文字列の比較のみ）。`detail` は `{"reason":"already_open","document":<一致した図面のパス>}` で、`document` を
+     `activate` に渡せば前面にできます。開いている図面のファイルを同じ文字列で渡すと Vectorworks は開かずに拒否しますが、
+     大文字と小文字などが異なる文字列で渡すと、確認なしにコピーとして開くため、比較して拒否します
+     （[Findings「既に開いているファイルは、もう一度は開けない」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#既に開いているファイルはもう一度は開けない)）。
+     文字列が一致しない場合は、開いている図面のファイルも OS に問い合わせるので、到達できないネットワークの共有にある図面が
+     開いていると、その問い合わせが OS の時間切れまで戻らず、その間 Vectorworks は応答しません（`open` の待機の上限を
+     過ぎうる。その図面を閉じれば解消する）。コピーとして開いた図面（`untitled` が真）は元のファイルとパスが異なるので、
+     一致しません（同じファイルを再度 `open` すると、別のコピーが開く）。
+  4. `too_many_documents`（`internal`。Windows のみ）: 図面が 8 枚開いている（`{"reason":"too_many_documents","limit":8}`）。
+     Windows の Vectorworks は 9 枚目を開くと、`OpenDocumentPath(..., false)` でも OK のみの警告を表示して停止するためです
+     （[Findings「開いていられる図面は 8 枚まで」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#開いていられる図面は-8-枚まで9-枚目はダイアログで止まりopendocumentpathnullptr-は-true-を返す)）。
+     `path` を省略した場合も検証します。mac の上限は計測されていないので、mac では検証しません。
+- **開いたか否かは、戻り値ではなく、開いた後の一覧で判定します。** 開く前に無かった図面が一覧に無ければ `internal` で失敗し、
+  `detail` に `{"reason":"not_opened","open_returned":<OpenDocumentPath の戻り値>}` を付与します（開けないのに `true` を返す
+  場面がある。同上）。Vectorworks が読み取れないファイル（壊れたファイル・Windows のファイルのシンボリックリンクなど）は、
+  ダイアログを表示せずに `false` を返します（[Findings「リンクを指す図面・削除を拒む ACE の上書き保存（Windows）」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#リンクを指す図面削除を拒む-ace-の上書き保存windows298)）。
+  mac のファイルのシンボリックリンクは、リンクの先のパスで開きます（[同「（mac）」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#リンクを指す図面の上書き保存mac298)）。
+- **開いた後、最初の描画が完了するまで、Vectorworks は次の要求に応答しません**（`open` 自身は開いた直後に応答する）。大きな図面では
+  数十秒以上を要し、上限はありません（[Findings「大きな図面でも、呼び出しの中で終わる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#大きな図面でも呼び出しの中で終わる290macwindows-は下の節実務の図面は測っていない)・
+  [通信規則「予約ツール」](../protocol.md#予約ツール)）。`open` の次の呼び出しには長い `--timeout` を付け、待機の上限を過ぎても
+  失敗と解釈しません（終了コード 3 は実行されていない。再度呼び出す）。
+- **開く途中に Vectorworks 自身がダイアログを表示することがあります**（テンプレートが使用するフォントが無い場合のフォントの置き換えなど）。
+  表示されている間は人が応答するまで戻りません（[`save` の `VW Backup` の警告](#図面を操作するツールdocumentssaveclose)と同じ）。
+  設定で抑止できるものは[推奨設定](../recommended-settings.md)にあります。
+- **開いた図面は、残す場合は `save` で新しいパスへ保存してから `close` します。** `OpenDocumentPath` で開いた図面は、何もしなくても
+  「変更あり」になります（`close` は確認を表示せずに閉じる。[Findings「「閉じる」」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#閉じるdomenunameclose-0保存した直後なら確認なしに閉じる確認の有無は保存済みかでは決まらない)）。
+
+### `activate`
+
+`document`（`documents` の `path`）の図面を前面にします（`SwitchToOpenFile`。前面は戻しません）。カレントレイヤは、その図面の
+カレントレイヤになります。
+
+- 検証の順と失敗は `save`・`close` の `document` と同じです（図面が無ければ `no_document`、一致する図面が無ければ `invalid_args`、
+  2 枚以上ならば `document_ambiguous`）。
+- 既に前面ならば、切り替えずに成功します。
+- `SwitchToOpenFile` の戻り値のみを信頼せず、切り替えた後の一覧で前面になったことを確認し、前面にならなければ `internal`
+  （`reason` なし）で失敗します。
+- **利用者が前面に開いている図面も切り替わります**（呼び出し元が指定した操作なので許容する。CLAUDE.md の 5）。
+
 ## `export_pdf`
 
 シートレイヤを PDF に書き出すツールです。利用者が GUI のパブリッシュで作成する PDF を CLI からも作成し、仕上がりを
@@ -646,7 +730,7 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
 上は `import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))` の結果、下は `vs.*` に NIL のハンドルを渡した
 スクリプトの結果です（`error_output` の内容は Vectorworks が書き込んだもので、書式は Vectorworks に依存します）。
 
-`vw2026` からは、セッションによって占有した状態で次のように呼び出します（[README「図面の保存・終了と Vectorworks の終了」](../../README.md#図面の保存終了と-vectorworks-の終了)）。
+`vw2026` からは、セッションによって占有した状態で次のように呼び出します（[README「図面を開く・保存する・閉じると Vectorworks の終了」](../../README.md#図面を開く保存する閉じると-vectorworks-の終了)）。
 
 ```bash
 # documents が返した path の図面で実行する（vs.* が作用するのはその図面）
