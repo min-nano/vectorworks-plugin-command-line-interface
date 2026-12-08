@@ -120,10 +120,9 @@ std::optional<FileId> identify(const std::string &path) {
 	static_assert(sizeof(info.FileId.Identifier) == sizeof(high) + sizeof(low));
 	std::memcpy(&low, info.FileId.Identifier, sizeof(low));
 	std::memcpy(&high, info.FileId.Identifier + sizeof(low), sizeof(high));
-	if (!read || (high == 0 && low == 0)) {
-		return std::nullopt;
-	}
-	return FileId{info.VolumeSerialNumber, high, low};
+	bool usable = read != 0 && (high != 0 || low != 0);
+	return usable ? std::optional<FileId>(FileId{info.VolumeSerialNumber, high, low})
+	              : std::nullopt;
 }
 
 }
