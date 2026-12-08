@@ -219,6 +219,20 @@ func TestCallArgsFromStdin(t *testing.T) {
 	}
 }
 
+// 標準入力の先頭の UTF-8 の BOM と末尾の CRLF（Windows PowerShell 5.1 がパイプで渡すもの。#194）は読み飛ばす。
+// BOM は先頭の 1 つのみを読み飛ばし、2 つ目は JSON の誤りとする。
+func TestCallArgsFromStdinWithBOM(t *testing.T) {
+	dir := echoBridge(t)
+	r := invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF{\"b\":\"図 面\"}\r\n")}, "call", "x", "-")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"b":"図 面"`) {
+		t.Fatalf("%+v", r)
+	}
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{}")}, "call", "x", "-")
+	if r.code != exitUsage || !strings.Contains(r.stderr, "args must be a JSON object") {
+		t.Fatalf("%+v", r)
+	}
+}
+
 // 標準入力を読み取れなければ、要求を配置せずに 1 で終了する。応答する擬似プラグインは使用せず、
 // ロックのみを保持しておき、終了後に要求も待機標識も残存していないことを確認する。
 func TestCallArgsFromUnreadableStdin(t *testing.T) {
