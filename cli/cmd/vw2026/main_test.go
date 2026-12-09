@@ -230,15 +230,20 @@ func TestCallArgsFromStdin(t *testing.T) {
 }
 
 // 標準入力の先頭の UTF-8 の BOM と末尾の CRLF（Windows PowerShell 5.1 がパイプで渡すもの。#194）は読み飛ばす。
-// BOM は先頭の 1 つのみを読み飛ばし、2 つ目は JSON の誤りとする。
+// BOM は連続する限り読み飛ばす（$OutputEncoding を BOM 付きの UTF-8 にすると 2 つ付く。#202）。
+// 空白を挟んだ 2 つ目の BOM は読み飛ばさず、JSON の誤りとする。
 func TestCallArgsFromStdinWithBOM(t *testing.T) {
 	dir := echoBridge(t)
 	r := invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF{\"b\":\"図 面\"}\r\n")}, "call", "x", "-")
 	if r.code != exitOK || !strings.Contains(r.stdout, `"b":"図 面"`) {
 		t.Fatalf("%+v", r)
 	}
-	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{}")}, "call", "x", "-")
-	if r.code != exitUsage || !strings.Contains(r.stderr, "args must be a JSON object") {
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{\"b\":3}\r\n")}, "call", "x", "-")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"b":3`) {
+		t.Fatalf("%+v", r)
+	}
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF \uFEFF{}")}, "call", "x", "-")
+	if r.code != exitUsage || !strings.Contains(r.stderr, "args is not valid JSON (at byte 2:") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -300,6 +305,25 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
+// detailsFailingWriter は、概要の残り（コマンドの一覧の後）を書き込もうとすると失敗する。
+type detailsFailingWriter struct{ strings.Builder }
+
+func (w *detailsFailingWriter) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "It is a primitive") {
+		return 0, errors.New("no space left on device")
+	}
+	return w.Builder.Write(p)
+}
+
+// ヘルプを書き込めなければ、0 ではなく失敗で終了する（コマンドの一覧の前でも後でも）。
+func TestHelpWriteFailure(t *testing.T) {
+	for _, stdout := range []io.Writer{failingWriter{}, &detailsFailingWriter{}} {
+		if r := invoke(t, opts{stdout: stdout}, "--help"); r.code == exitOK {
+			t.Errorf("%T: %+v", stdout, r)
+		}
+	}
+}
+
 // 成功したツールの結果を書き込めなければ、0 ではなく失敗で終了する。ツールが失敗した場合は、
 // detail を書き込めなくてもツールの終了コードを保持する（書き込めなかったことと、ツールの失敗の
 // 理由は標準エラーに書き込む）。
@@ -320,6 +344,21 @@ func TestCallCannotWriteOutput(t *testing.T) {
 		if r.code != c.code || !strings.Contains(r.stderr, "write output: no space left on device") ||
 			!strings.Contains(r.stderr, c.stderr) {
 			t.Errorf("%v: %+v", c.args, r)
+		}
+	}
+}
+
+// JSON として読めない引数は位置を示し、オブジェクトでない JSON とは別の文言とする。
+func TestCallArgsErrorMessages(t *testing.T) {
+	for args, want := range map[string]string{
+		"{bad":     "args is not valid JSON (at byte 2: invalid character 'b'",
+		`{"a":1e}`: "args is not valid JSON (at byte 8:",
+		"[1]":      "args must be a JSON object",
+		"null":     "args must be a JSON object",
+	} {
+		r := invoke(t, opts{}, "call", "x", args)
+		if r.code != exitUsage || !strings.Contains(r.stderr, want) {
+			t.Errorf("%q: %+v", args, r)
 		}
 	}
 }
@@ -451,6 +490,15 @@ func TestHelp(t *testing.T) {
 		if r.code != exitOK || !strings.Contains(r.stdout, "call") || !strings.Contains(r.stdout, "exit with") {
 			t.Fatalf("%v: %+v", args, r)
 		}
+		// 一覧は短い概要の直後に置き、概要の残り（設計の説明・終了コード）は一覧の後に置く。
+		commands, details := strings.Index(r.stdout, "Commands:"), strings.Index(r.stdout, "It is a primitive")
+		if commands < 0 || details < commands || strings.Count(r.stdout, "It is a primitive") != 1 {
+			t.Fatalf("%v: the commands should come before the details: %s", args, r.stdout)
+		}
+	}
+	// 概要の残りはコマンドのヘルプには付けない。
+	if r := invoke(t, opts{}, "help", "status"); strings.Contains(r.stdout, "It is a primitive") {
+		t.Fatalf("%+v", r)
 	}
 	for _, args := range [][]string{{"help", "call"}, {"call", "--help"}, {"call", "x", "-h"}} {
 		r := invoke(t, opts{}, args...)
@@ -622,8 +670,12 @@ func TestSpoolFlagIsUsageError(t *testing.T) {
 
 // 停止していると応答する場合、導出したスプールの場所を標準エラーに示す（フォルダの外で実行した
 // vw2026 が、場所の取り違えと区別できるように）。status は標準出力の JSON の spool にも示す。
+// 文言は全てのコマンドで同一とし、利用者の知らない語（bridge・spool）ではなく、次に行うこと（Vectorworks の
+// 起動）を示す。
 func TestNotRunningShowsTheSpool(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "spool")
+	want := edition.Command + ": the cli plug-in is not running in Vectorworks (start Vectorworks with the plug-in, " +
+		"for example with `" + edition.Command + " launch`; spool: " + dir + ")\n"
 	for _, args := range [][]string{
 		{"call", "ping"},
 		{"tools"},
@@ -631,14 +683,13 @@ func TestNotRunningShowsTheSpool(t *testing.T) {
 		{"session", "end", "--session", "x"},
 	} {
 		r := invoke(t, opts{dir: dir}, args...)
-		if r.code != exitDown || r.stdout != "" || !strings.Contains(r.stderr, dir) {
+		if r.code != exitDown || r.stdout != "" || r.stderr != want {
 			t.Errorf("%v: %+v", args, r)
 		}
 	}
 	quoted, _ := json.Marshal(dir)
 	r := invoke(t, opts{dir: dir}, "status")
-	if r.code != exitDown || !strings.Contains(r.stdout, `"spool":`+string(quoted)) ||
-		!strings.Contains(r.stderr, dir) {
+	if r.code != exitDown || !strings.Contains(r.stdout, `"spool":`+string(quoted)) || r.stderr != want {
 		t.Errorf("status: %+v", r)
 	}
 }

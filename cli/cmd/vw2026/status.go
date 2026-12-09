@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/spool"
 )
@@ -77,8 +75,7 @@ func (statusCmd) run(e *env) int {
 	}
 	code := emit(e, bridgeJSON(bridge))
 	if !bridge.Running {
-		fmt.Fprintf(e.stderr, edition.Command+": the bridge is not running (is Vectorworks started with the plug-in? spool: %s)\n", bridge.Dir)
-		return exitDown
+		return notRunning(e, bridge, spool.ErrNotRunning)
 	}
 	return code
 }
