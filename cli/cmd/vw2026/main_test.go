@@ -230,14 +230,19 @@ func TestCallArgsFromStdin(t *testing.T) {
 }
 
 // 標準入力の先頭の UTF-8 の BOM と末尾の CRLF（Windows PowerShell 5.1 がパイプで渡すもの。#194）は読み飛ばす。
-// BOM は先頭の 1 つのみを読み飛ばし、2 つ目は JSON の誤りとする。
+// BOM は連続する限り読み飛ばす（$OutputEncoding を BOM 付きの UTF-8 にすると 2 つ付く。#202）。
+// 空白を挟んだ 2 つ目の BOM は読み飛ばさず、JSON の誤りとする。
 func TestCallArgsFromStdinWithBOM(t *testing.T) {
 	dir := echoBridge(t)
 	r := invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF{\"b\":\"図 面\"}\r\n")}, "call", "x", "-")
 	if r.code != exitOK || !strings.Contains(r.stdout, `"b":"図 面"`) {
 		t.Fatalf("%+v", r)
 	}
-	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{}")}, "call", "x", "-")
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF\uFEFF{\"b\":3}\r\n")}, "call", "x", "-")
+	if r.code != exitOK || !strings.Contains(r.stdout, `"b":3`) {
+		t.Fatalf("%+v", r)
+	}
+	r = invoke(t, opts{dir: dir, stdin: strings.NewReader("\uFEFF \uFEFF{}")}, "call", "x", "-")
 	if r.code != exitUsage || !strings.Contains(r.stderr, "args must be a JSON object") {
 		t.Fatalf("%+v", r)
 	}

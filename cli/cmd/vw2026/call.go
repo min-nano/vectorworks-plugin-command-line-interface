@@ -46,7 +46,7 @@ that the plug-in would not read: the whole request (the tool, the arguments
 and the session, with the spaces and line breaks outside the JSON strings
 removed) over 1 MiB, or nested deeper than 64. It exits with 2 for it, before
 it looks at the bridge. It reads at most 16 MiB of the standard input. The
-standard input is UTF-8; call skips a UTF-8 byte order mark at its start.
+standard input is UTF-8; call skips the UTF-8 byte order marks at its start.
 
 	${cmd} call layers '{"include_sheets":false}'
 	echo '{"layer":"1F"}' | ${cmd} call layer_objects -
@@ -161,10 +161,14 @@ func (c *callCmd) run(e *env) int {
 					spool.ErrRequestTooLarge, maxStdinBytes)
 				return exitUsage
 			}
-			// 先頭の UTF-8 の BOM は読み飛ばす。Windows PowerShell 5.1 は外部のプログラムへパイプで渡す文字列に
-			// BOM を付けることがあり、JSON は BOM を許さないため（#194）。入力の符号化の扱いであり、引数の内容は
-			// 解釈しない。
-			text = string(bytes.TrimPrefix(data, utf8BOM))
+			// 先頭の UTF-8 の BOM は、連続する限り読み飛ばす。Windows PowerShell 5.1 は外部のプログラムへパイプで
+			// 渡す文字列に BOM を付けることがあり、JSON は BOM を許さないため（#194）。$OutputEncoding を BOM 付きの
+			// UTF-8 にすると BOM が 2 つ付く（#202）。引数の JSON の先頭に BOM が現れる正当な場合は無い。
+			// 入力の符号化の扱いであり、引数の内容は解釈しない。
+			for bytes.HasPrefix(data, utf8BOM) {
+				data = data[len(utf8BOM):]
+			}
+			text = string(data)
 		}
 		// 内容はツールごとに解釈しない（プラグイン側の責務）。オブジェクトであることのみを
 		// 検証する。値は RawMessage のまま受け取り、数値に変換しない（float64 に収まらない
