@@ -20,7 +20,8 @@ permissions:
 
 # mac と Windows のプラグインのビルドと梱包（docs/plugin/build-and-release.md）。zip を成果物として
 # アップロードし、公開と公開した資産の検証は release.yml が行う。
-# タグはビルドごとに新しく付与し、再利用しない。main は 0.0.0-<短い sha> に（latest）、
+# タグはビルドごとに新しく付与し、再利用しない。main は VERSION を基にした版（例 0.1.0-alpha.3。
+# scripts/main-tag.sh）に（latest）、
 # 同じリポジトリの PR はブランチの head でビルドしたものを dev-<slug>-<PR 番号>-<短い sha> に
 # プレリリースする。fork の PR・マージキュー・main 以外の手動の実行はビルドのみを行い、公開しない
 # （publish が false）。
@@ -45,6 +46,9 @@ jobs:
           # 「リリースの構成」）。
           # fork の head は信頼できないため、マージのためのコミットをビルドするのみとする。
           ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
+          # main のタグの番号は VERSION を変更してからのコミットの数で、履歴の全体が必要
+          # （scripts/main-tag.sh）。
+          fetch-depth: 0
       - id: meta
         env:
           EVENT: ${{ github.event_name }}
@@ -66,8 +70,8 @@ jobs:
               title="Dev: $branch (${sha:0:7})"
             fi
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
-            tag="0.0.0-${sha:0:7}"
-            title="0.0.0 (${sha:0:7})"
+            tag="$(scripts/main-tag.sh)"
+            title="$tag (${sha:0:7})"
           fi
           version="${sha:0:7}"
           jq -nc --arg version "$version" --arg branch "$branch" '{version: $version, branch: $branch}' > build.json

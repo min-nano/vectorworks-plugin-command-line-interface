@@ -182,10 +182,10 @@ vw2026 install my-plugin@latest
 ```json
 {
   "manifest_version": 1,
-  "tag": "0.0.0-a1b2c3d",
+  "tag": "0.1.0-alpha.3",
   "targets": {
     "macos-arm64": {
-      "asset": "https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.0.0-a1b2c3d/cli-macos-arm64.zip",
+      "asset": "https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.1.0-alpha.3/cli-macos-arm64.zip",
       "sha256": "…",
       "hooks": {
         "install": ["sh", "hooks/install.sh"],
@@ -193,7 +193,7 @@ vw2026 install my-plugin@latest
       }
     },
     "windows-x64": {
-      "asset": "https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.0.0-a1b2c3d/cli-windows-x64.zip",
+      "asset": "https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.1.0-alpha.3/cli-windows-x64.zip",
       "sha256": "…",
       "hooks": {
         "install": ["powershell", "hooks/install.ps1"],
@@ -398,7 +398,7 @@ MyPlugin.catalog.txt          … live.paths[1]（索引。本体の後に載せ
   "record_version": 1,
   "name": "cli",
   "registry": "default",
-  "tag": "0.0.0-a1b2c3d",
+  "tag": "0.1.0-alpha.3",
   "target": "macos-arm64",
   "module": "cli.vwlibrary",
   "hooks": { "install": ["sh", "hooks/install.sh"], "uninstall": ["sh", "hooks/uninstall.sh"] }

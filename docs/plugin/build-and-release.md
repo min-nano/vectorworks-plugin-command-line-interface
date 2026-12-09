@@ -130,7 +130,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 | ジョブ | 内容 |
 | --- | --- |
-| `meta` | ビルドする sha・刻印・公開先のタグ（`0.0.0-<短い sha>` / `dev-<slug>-<PR 番号>-<短い sha>` / 公開しない）を決定し、`build.json` を書き出す（mac と Windows の zip に同じものを格納する） |
+| `meta` | ビルドする sha・刻印・公開先のタグ（`<VERSION>.<N>`（例 `0.1.0-alpha.3`） / `dev-<slug>-<PR 番号>-<短い sha>` / 公開しない）を決定し、`build.json` を書き出す（mac と Windows の zip に同じものを格納する） |
 | `build-mac` | `macos-15`・Xcode 16.2（SDK リファレンスの `plugin/` と同じ）。プラグインのビルドとアドホック署名、Go の arm64 と amd64 を `lipo` で universal に統合、zip。版の行列で実行する（ジョブの名前と版ごとの違いは[版「ビルド」](editions.md#ビルド)） |
 | `build-windows` | `windows-latest`・MSVC。プラグインのビルド、Go の amd64、zip。版の行列で実行する（同上） |
 
@@ -200,7 +200,8 @@ PATH のみを設定します（[インストール「CLI とスプールの配�
 初回スクリプトは同じ形式の URL で zip を取得します。**この URL の形式と資産名（`vw2026.json`・
 `cli-<target>.zip`・`get-vw2026.{sh,ps1}`）は変更しません。**
 
-- main: main への push ごとに `0.0.0-<短い sha>` のリリースを作成します。タイトルは `0.0.0 (<sha>)` です。
+- main: main への push ごとに `VERSION` を基にした版（例 `0.1.0-alpha.3`。`scripts/main-tag.sh`）のリリースを作成します。
+  タイトルは `<タグ> (<短い sha>)` です。
   `latest`（`cli@latest`）はこれを指します。`--latest` を付けるのは、ビルドしたコミットが公開する時点の
   `main` の先頭である場合のみです（理由は `release.yml` の注釈）。タグの形式は[名前と識別子](identifiers.md)にあります。
   `install` はタグの大小を比較しない（異なればインストールする）ので、版の付け方を変更しても `install` は変わりません。
