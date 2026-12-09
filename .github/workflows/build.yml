@@ -46,8 +46,8 @@ jobs:
           # 「リリースの構成」）。
           # fork の head は信頼できないため、マージのためのコミットをビルドするのみとする。
           ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
-          # main のタグの番号は VERSION を変更してからのコミットの数で、履歴の全体が必要
-          # （scripts/main-tag.sh）。
+          # main のタグの番号は VERSION が現在の値になってからのコミットの数で、履歴の全体と、
+          # 既存のタグとの重複の確認のためにタグが必要（scripts/main-tag.sh）。
           fetch-depth: 0
       - id: meta
         env:
@@ -72,6 +72,11 @@ jobs:
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
             tag="$(scripts/main-tag.sh)"
             title="$tag (${sha:0:7})"
+          elif [ "$EVENT" = merge_group ]; then
+            # マージの後の main のビルドがタグを生成できるかを、マージの前に確かめる（VERSION の形式の
+            # 誤り・リリース済みの正式な版・既存のタグとの重複でマージキューを停止する）。公開はしない。
+            next="$(scripts/main-tag.sh)"
+            echo "the main build after this merge will be tagged $next"
           fi
           version="${sha:0:7}"
           jq -nc --arg version "$version" --arg branch "$branch" '{version: $version, branch: $branch}' > build.json
