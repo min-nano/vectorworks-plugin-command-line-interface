@@ -49,6 +49,8 @@ jobs:
           # main のタグの番号は VERSION が現在の値になってからのコミットの数で、履歴の全体と、
           # 既存のタグとの重複の確認のためにタグが必要（scripts/main-tag.sh）。
           fetch-depth: 0
+      # main のタグを生成する手順のテスト（全ての実行で行う。PR とマージキューで、マージの前に失敗させる）。
+      - run: sh scripts/main-tag_test.sh
       - id: meta
         env:
           EVENT: ${{ github.event_name }}

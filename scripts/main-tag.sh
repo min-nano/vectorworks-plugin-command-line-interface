@@ -7,15 +7,20 @@
 #   マージキューの squash でのみ更新されるため、main のコミットごとに 1 ずつ増え、VERSION を別の値に変更
 #   すると 1 に戻る。値を変更しないコミット（空白のみの変更など）は起点にしない。セマンティック
 #   バージョニングでは数字の識別子を数値で比較するため、alpha.10 は alpha.9 より新しい。
-# - VERSION がプレリリースでない（例 0.1.0）ならば、VERSION がその値になったコミット（N が 1）のみ VERSION を
-#   そのまま付与する。それ以降のコミットは同じタグを付与できない（タグは再利用しない。docs/registry.md
-#   「名前・タグ・ターゲット」）ため停止する。次の版のプレリリース（例 0.1.1-alpha）へ VERSION を変更する。
-# - 生成したタグが別のコミットに既に存在する場合（以前に使用した値へ VERSION を戻した場合など）は停止する。
+#   main の待機中の実行は後の push に置き換えられる（ci.yml の concurrency）ため、番号は飛ぶことがある。
+# - VERSION がプレリリースでない（例 0.1.0）ならば VERSION をそのまま付与する。そのタグがまだ無ければ、
+#   VERSION がその値である間の最初に実行された main のビルドが付与する（VERSION を変更したコミットの実行が
+#   置き換えられても、正式な版を失わない）。タグが別のコミットに既に存在すれば停止する（タグは再利用
+#   しない。docs/registry.md「名前・タグ・ターゲット」）。次の版のプレリリース（例 0.1.1-alpha）へ VERSION を
+#   変更する。
+# - プレリリースでも、生成したタグか、同じ VERSION のより大きな番号のタグが別のコミットに既に存在する
+#   場合（以前に使用した値へ VERSION を戻した場合など）は停止する。
+# - タグはレジストリの上限の 128 文字以内とする（docs/registry.md「名前・タグ・ターゲット」）。
 #
 # main の push のビルドがタグを生成し、マージキューのビルドは同じ手順で検査のみを行う（マージの後に main の
 # ビルドが停止する変更を、マージの前に止めるため）。N の算出に履歴とタグが必要なため、全てを取得した
 # checkout で実行する（fetch-depth: 0）。同じコミットからは同じタグを生成する（ビルドの再実行は同じタグを
-# 指す）。
+# 指す）。テストは scripts/main-tag_test.sh（build.yml の meta が実行する）。
 #
 #   scripts/main-tag.sh
 set -eu
@@ -24,9 +29,9 @@ if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
 	echo "main-tag.sh: the checkout is shallow; fetch the full history (fetch-depth: 0)" >&2
 	exit 1
 fi
-# value は、コミット $1 の VERSION の値（CR と末尾の改行を除く）。
+# value は、コミット $1 の VERSION の値（行末の CR と末尾の改行を除く）。
 value() {
-	git show "$1:VERSION" 2>/dev/null | tr -d '\r' || true
+	git show "$1:VERSION" 2>/dev/null | sed 's/\r$//' || true
 }
 version="$(value HEAD)"
 # 版は <major>.<minor>.<patch> と、任意のプレリリースの識別子（. で区切った英数字と -。数字のみの識別子は
@@ -53,23 +58,39 @@ if [ -z "$since" ]; then
 	exit 1
 fi
 n=$(($(git rev-list --count --first-parent "$since..HEAD") + 1))
+head="$(git rev-parse HEAD)"
+# elsewhere は、タグ $1 が HEAD 以外のコミットに存在すれば、その短い sha を出力して成功する。
+elsewhere() {
+	existing="$(git rev-parse -q --verify "refs/tags/$1^{commit}")" || return 1
+	[ "$existing" != "$head" ] || return 1
+	git rev-parse --short=7 "$existing"
+}
 case "$version" in
 *-*)
 	tag="$version.$n"
+	for other in $(git tag -l "$version.*"); do
+		m="${other#"$version."}"
+		case "$m" in
+		'' | *[!0-9]*) continue ;;
+		esac
+		if [ "$m" -ge "$n" ] && at="$(elsewhere "$other")"; then
+			echo "main-tag.sh: the tag $other already points at $at, so $tag would not be the newest;" \
+				"change VERSION to a value not used before" >&2
+			exit 1
+		fi
+	done
 	;;
 *)
-	if [ "$n" -ne 1 ]; then
-		echo "main-tag.sh: VERSION $version was released at $(git rev-parse --short=7 "$since");" \
+	tag="$version"
+	if at="$(elsewhere "$tag")"; then
+		echo "main-tag.sh: VERSION $version was released at $at;" \
 			"change VERSION to the next prerelease (for example 0.1.1-alpha)" >&2
 		exit 1
 	fi
-	tag="$version"
 	;;
 esac
-if existing="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
-	[ "$existing" != "$(git rev-parse HEAD)" ]; then
-	echo "main-tag.sh: the tag $tag already points at $(git rev-parse --short=7 "$existing");" \
-		"change VERSION to a value not used before" >&2
+if [ "${#tag}" -gt 128 ]; then
+	echo "main-tag.sh: the tag $tag is longer than 128 characters; shorten VERSION" >&2
 	exit 1
 fi
 printf '%s\n' "$tag"
