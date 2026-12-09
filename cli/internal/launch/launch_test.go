@@ -198,19 +198,25 @@ func TestStartWaitsForOpen(t *testing.T) {
 }
 
 // open の終了を待機するのは open のみで、open の標準エラーを受け継いだ子のプロセスが残っていても戻る。
+//
+// 子は orphan の間残り、戻るまでの時間が limit を超えれば待機したとみなす。limit は orphan より短く、
+// 起動の遅さより長くとる（Windows の CI では、複製した直後の実行ファイルの起動に 2〜4 秒かかることがあり、
+// 子が 3 秒・上限が 2 秒では、待機していなくても失敗した）。orphan は removeWhenReleased の 10 秒より短くする
+// （Windows では子が終了するまで実行ファイルを削除できないため）。
 func TestStartDoesNotWaitForTheChildrenOfOpen(t *testing.T) {
+	const orphan, limit = 8 * time.Second, 6 * time.Second
 	fake := copyTestBinary(t, filepath.Join(t.TempDir(), "open"+exeSuffix()))
 	t.Cleanup(func() { removeWhenReleased(t, fake) })
 	original := macOpen
 	macOpen = fake
 	t.Cleanup(func() { macOpen = original })
 	t.Setenv(helperEnv, filepath.Join(t.TempDir(), "started"))
-	t.Setenv(helperOrphanEnv, "3s")
+	t.Setenv(helperOrphanEnv, orphan.String())
 	start := time.Now()
 	if err := Start([]string{fake, "-a", "Vectorworks"}); err != nil {
 		t.Fatal(err)
 	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	if elapsed := time.Since(start); elapsed > limit {
 		t.Fatalf("waited for the child of open: %s", elapsed)
 	}
 }
