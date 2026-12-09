@@ -305,6 +305,25 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
+// detailsFailingWriter は、概要の残り（コマンドの一覧の後）を書き込もうとすると失敗する。
+type detailsFailingWriter struct{ strings.Builder }
+
+func (w *detailsFailingWriter) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "It is a primitive") {
+		return 0, errors.New("no space left on device")
+	}
+	return w.Builder.Write(p)
+}
+
+// ヘルプを書き込めなければ、0 ではなく失敗で終了する（コマンドの一覧の前でも後でも）。
+func TestHelpWriteFailure(t *testing.T) {
+	for _, stdout := range []io.Writer{failingWriter{}, &detailsFailingWriter{}} {
+		if r := invoke(t, opts{stdout: stdout}, "--help"); r.code == exitOK {
+			t.Errorf("%T: %+v", stdout, r)
+		}
+	}
+}
+
 // 成功したツールの結果を書き込めなければ、0 ではなく失敗で終了する。ツールが失敗した場合は、
 // detail を書き込めなくてもツールの終了コードを保持する（書き込めなかったことと、ツールの失敗の
 // 理由は標準エラーに書き込む）。

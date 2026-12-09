@@ -313,15 +313,13 @@ const helpWidth = 80
 // the rest of the overview after the list of commands (cliDetails), wrapped in
 // the same way as kong wraps the summary.
 func helpPrinter(options kong.HelpOptions, ctx *kong.Context) error {
-	if err := kong.DefaultHelpPrinter(options, ctx); err != nil {
+	err := kong.DefaultHelpPrinter(options, ctx)
+	if err != nil || ctx.Selected() != nil {
 		return err
-	}
-	if ctx.Selected() != nil {
-		return nil
 	}
 	printer := comment.Printer{TextCodePrefix: "    ", TextWidth: helpWidth}
 	text := printer.Text(new(comment.Parser).Parse(strings.TrimSpace(cliDetails())))
-	_, err := fmt.Fprintf(ctx.Stdout, "\n%s", text)
+	_, err = fmt.Fprintf(ctx.Stdout, "\n%s", text)
 	return err
 }
 
