@@ -17,9 +17,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/doc/comment"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -156,11 +158,25 @@ type cli struct {
 	Version   versionCmd   `cmd:"" help:"Print the versions of the CLI and the protocol."`
 }
 
+// Help is the summary printed above the list of commands. It is kept short so
+// that the commands come right after it, as in most CLIs; the rest of the
+// overview (cliDetails) is printed after the list.
 func (cli) Help() string {
 	return edition.Expand(`
 ${Cmd} sends tool calls, one at a time, to the bridge that the cli plug-in
-runs inside ${product}.
+runs inside ${product}, and installs and updates the plug-ins. The bridge is
+the part of the plug-in that answers ${cmd}: it runs while ${product} runs
+with the plug-in.
 
+	${cmd} status
+	${cmd} call layers
+`)
+}
+
+// cliDetails is the rest of the overview of "${cmd} --help", printed after the
+// list of commands (helpPrinter).
+func cliDetails() string {
+	return edition.Expand(`
 It is a primitive: each run does exactly what it is told once. It does not
 retry, wait for a session to be free, or interpret the tools; the caller
 does those (docs/design.md). Exclusive use of the bridge is the plug-in's:
@@ -290,6 +306,25 @@ func grammarOptions() []kong.Option {
 	return []kong.Option{kong.Name(edition.Command), kong.Vars(edition.Vars())}
 }
 
+// helpWidth is the width that the help is wrapped to.
+const helpWidth = 80
+
+// helpPrinter prints the help as kong does and, for "${cmd} --help" alone,
+// the rest of the overview after the list of commands (cliDetails), wrapped in
+// the same way as kong wraps the summary.
+func helpPrinter(options kong.HelpOptions, ctx *kong.Context) error {
+	if err := kong.DefaultHelpPrinter(options, ctx); err != nil {
+		return err
+	}
+	if ctx.Selected() != nil {
+		return nil
+	}
+	printer := comment.Printer{TextCodePrefix: "    ", TextWidth: helpWidth}
+	text := printer.Text(new(comment.Parser).Parse(strings.TrimSpace(cliDetails())))
+	_, err := fmt.Fprintf(ctx.Stdout, "\n%s", text)
+	return err
+}
+
 // command is what every command struct implements. kong's own Run convention
 // returns only an error, so the commands use this instead and return the exit
 // code directly.
@@ -318,7 +353,8 @@ func run(args []string, e env) int {
 	parser, err := kong.New(&grammar, append(grammarOptions(),
 		kong.Writers(e.stdout, e.stderr),
 		kong.Exit(func(code int) { exited = code }),
-		kong.ConfigureHelp(kong.HelpOptions{WrapUpperBound: 80}),
+		kong.ConfigureHelp(kong.HelpOptions{WrapUpperBound: helpWidth}),
+		kong.Help(helpPrinter),
 	)...)
 	if err != nil {
 		fmt.Fprintf(e.stderr, edition.Command+": %v\n", err)

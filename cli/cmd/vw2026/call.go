@@ -173,8 +173,15 @@ func (c *callCmd) run(e *env) int {
 		// 内容はツールごとに解釈しない（プラグイン側の責務）。オブジェクトであることのみを
 		// 検証する。値は RawMessage のまま受け取り、数値に変換しない（float64 に収まらない
 		// 1e400 のような正しい JSON もプラグインへ渡し、プラグインが引数の誤りとして拒否する）。
+		// JSON として読めない場合は、オブジェクトでない場合と区別し、誤りの位置を示す（引用符が失われた
+		// 引数などの原因に気付けるように）。
 		var probe map[string]json.RawMessage
-		if json.Unmarshal([]byte(text), &probe) != nil || probe == nil {
+		err := json.Unmarshal([]byte(text), &probe)
+		if syntax := (*json.SyntaxError)(nil); errors.As(err, &syntax) {
+			fmt.Fprintf(e.stderr, edition.Command+": args is not valid JSON (at byte %d: %v)\n", syntax.Offset, err)
+			return exitUsage
+		}
+		if err != nil || probe == nil {
 			fmt.Fprint(e.stderr, edition.Command+": args must be a JSON object\n")
 			return exitUsage
 		}
@@ -236,11 +243,18 @@ func (c *callCmd) run(e *env) int {
 func failed(e *env, bridge *spool.Bridge, err error) int {
 	code := codeFor(err)
 	if code == exitDown {
-		fmt.Fprintf(e.stderr, edition.Command+": %v (spool: %s; try `"+edition.Command+" status`)\n", err, bridge.Dir)
-	} else {
-		fmt.Fprintf(e.stderr, edition.Command+": %v\n", err)
+		return notRunning(e, bridge, err)
 	}
+	fmt.Fprintf(e.stderr, edition.Command+": %v\n", err)
 	return code
+}
+
+// notRunning は、ブリッジが停止していること（err）を、全てのコマンドで同一の文言で標準エラーに書き込み、5 を
+// 返す。利用者が次に行うこと（Vectorworks の起動）と、導出したスプールの場所を添える。
+func notRunning(e *env, bridge *spool.Bridge, err error) int {
+	fmt.Fprintf(e.stderr, edition.Command+": %v (start Vectorworks with the plug-in, for example with `"+
+		edition.Command+" launch`; spool: %s)\n", err, bridge.Dir)
+	return exitDown
 }
 
 // toolCodeFor はツールの失敗の code を終了コードに変換する。

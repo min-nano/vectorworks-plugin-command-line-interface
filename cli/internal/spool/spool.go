@@ -108,7 +108,7 @@ var ErrBusy = errors.New("the bridge is busy")
 
 // ErrNotRunning はブリッジが見つからない（Vectorworks が起動していない・プラグインが
 // 読み込まれていない・場所に齟齬がある）。
-var ErrNotRunning = errors.New("bridge is not running")
+var ErrNotRunning = errors.New("the cli plug-in is not running in Vectorworks")
 
 // ErrTimeout は、Vectorworks は動作している（ロックが取得されている）が期限までに応答が
 // 無かった。Vectorworks が周期処理を配信しない（重い処理・一部のダイアログの最中）ことが多い。
