@@ -68,8 +68,12 @@ git -C "$work/repo" checkout -q -
 git -C "$work/repo" merge -q --no-ff -m merge feature
 expect "first-parent のみを数える" 0.1.0-alpha.5
 tag 0.1.0-alpha.5
+tag later HEAD
 git -C "$work/repo" checkout -q HEAD~1
 expect "古いコミットの再実行は後のタグと重複としない" 0.1.0-alpha.4
+tag 0.1.0-alpha.4 later
+expect "同じ番号のタグが子孫にあれば停止する" error
+git -C "$work/repo" tag -d 0.1.0-alpha.4 later >/dev/null
 git -C "$work/repo" checkout -q -
 commit '0.2.0-alpha'
 expect "別の値に変更すると 1 に戻る" 0.2.0-alpha.1
@@ -81,11 +85,14 @@ expect "正式な版を設定したコミットはマージキューの検査を
 commit ''
 expect "正式な版のタグがまだ無ければ後のコミットが付与する" 0.1.0
 expect "正式な版の後のコミットはマージキューの検査で停止する" error --check
+commit '0.1.1-alpha'
+expect "正式な版のタグが無いまま VERSION を変更するとマージキューの検査で停止する" error --check
+git -C "$work/repo" reset -q --hard HEAD~1
 tag 0.1.0 HEAD~1
 expect "正式な版のタグが別のコミットにあれば停止する" error
 commit '0.1.1-alpha'
 expect "次のプレリリース" 0.1.1-alpha.1
-expect "プレリリースはマージキューの検査を通過する" 0.1.1-alpha.1 --check
+expect "正式な版のタグの後は VERSION を変更できる" 0.1.1-alpha.1 --check
 expect "不明な引数" error --tag
 commit '0.1.1-alpha.01'
 expect "先頭が 0 の数字の識別子" error

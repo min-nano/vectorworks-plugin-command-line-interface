@@ -130,7 +130,7 @@ cmake --preset vw2026 && cmake --build --preset vw2026 --target VwCli
 
 | ジョブ | 内容 |
 | --- | --- |
-| `meta` | ビルドする sha・刻印・公開先のタグ（`<VERSION>.<N>`（例 `0.1.0-alpha.3`） / `dev-<slug>-<PR 番号>-<短い sha>` / 公開しない）を決定し、`build.json` を書き出す（mac と Windows の zip に同じものを格納する） |
+| `meta` | ビルドする sha・刻印・公開先のタグ（`<VERSION>.<N>`（例 `0.1.0-alpha.3`）か、プレリリースでない `VERSION` ならば `<VERSION>` / `dev-<slug>-<PR 番号>-<短い sha>` / 公開しない）を決定し、`build.json` を書き出す（mac と Windows の zip に同じものを格納する） |
 | `build-mac` | `macos-15`・Xcode 16.2（SDK リファレンスの `plugin/` と同じ）。プラグインのビルドとアドホック署名、Go の arm64 と amd64 を `lipo` で universal に統合、zip。版の行列で実行する（ジョブの名前と版ごとの違いは[版「ビルド」](editions.md#ビルド)） |
 | `build-windows` | `windows-latest`・MSVC。プラグインのビルド、Go の amd64、zip。版の行列で実行する（同上） |
 
