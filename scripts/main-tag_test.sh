@@ -11,16 +11,19 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-# expect は、作業中のリポジトリで main-tag.sh を実行し、出力（成功した場合）か "error"（失敗した場合）が
-# $2 と一致しなければ $1 の名前で失敗を計数する。
+# expect は、作業中のリポジトリで main-tag.sh を実行し（$3 以降は引数）、出力（成功した場合）か "error"
+# （失敗した場合）が $2 と一致しなければ $1 の名前で失敗を計数する。
 expect() {
-	if got="$(cd "$work/repo" && sh "$script" 2>/dev/null)"; then
+	name="$1"
+	want="$2"
+	shift 2
+	if got="$(cd "$work/repo" && sh "$script" "$@" 2>/dev/null)"; then
 		:
 	else
 		got=error
 	fi
-	if [ "$got" != "$2" ]; then
-		printf 'FAIL: %s: got [%s], want [%s]\n' "$1" "$got" "$2" >&2
+	if [ "$got" != "$want" ]; then
+		printf 'FAIL: %s: got [%s], want [%s]\n' "$name" "$got" "$want" >&2
 		failures=$((failures + 1))
 	fi
 }
@@ -65,18 +68,25 @@ git -C "$work/repo" checkout -q -
 git -C "$work/repo" merge -q --no-ff -m merge feature
 expect "first-parent のみを数える" 0.1.0-alpha.5
 tag 0.1.0-alpha.5
+git -C "$work/repo" checkout -q HEAD~1
+expect "古いコミットの再実行は後のタグと重複としない" 0.1.0-alpha.4
+git -C "$work/repo" checkout -q -
 commit '0.2.0-alpha'
 expect "別の値に変更すると 1 に戻る" 0.2.0-alpha.1
 commit '0.1.0-alpha'
 expect "以前の値に戻すと既存のタグと重複する" error
 commit '0.1.0'
 expect "正式な版" 0.1.0
+expect "正式な版を設定したコミットはマージキューの検査を通過する" 0.1.0 --check
 commit ''
 expect "正式な版のタグがまだ無ければ後のコミットが付与する" 0.1.0
+expect "正式な版の後のコミットはマージキューの検査で停止する" error --check
 tag 0.1.0 HEAD~1
 expect "正式な版のタグが別のコミットにあれば停止する" error
 commit '0.1.1-alpha'
 expect "次のプレリリース" 0.1.1-alpha.1
+expect "プレリリースはマージキューの検査を通過する" 0.1.1-alpha.1 --check
+expect "不明な引数" error --tag
 commit '0.1.1-alpha.01'
 expect "先頭が 0 の数字の識別子" error
 commit 'v1.0.0'
