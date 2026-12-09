@@ -20,7 +20,8 @@ updates:
   # clang-format と clang-tidy は同じ版に統一する（docs/lint.md）ため、1 つの PR で更新する。2 つは
   # PyPI の別のパッケージで版の公開される時期が異なり、片方のみを更新した PR も作成されうる。
   # その PR は format.sh・lint.sh が停止させる（scripts/common.sh）ため、もう片方の版が公開され、
-  # この PR が両方を更新する形になるまでマージしない。
+  # この PR が両方を更新する形になるまでマージしない。tools/requirements.txt のハッシュ（--require-hashes）も
+  # Dependabot が版と併せて書き換える。
   - package-ecosystem: pip
     directory: /tools
     schedule:

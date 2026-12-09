@@ -42,6 +42,6 @@ Go の他に次のものが必要です。版は CI のものに合わせます�
 
 | 必要なもの | 導入方法 |
 | --- | --- |
-| clang-format・clang-tidy・shellcheck・ruff | `pip install -r tools/requirements.txt`（venv の中など。PATH に配置する） |
+| clang-format・clang-tidy・shellcheck・ruff | `pip install --require-hashes -r tools/requirements.txt`（venv の中など。PATH に配置する。配布物は `tools/requirements.txt` に記述した SHA256 で照合する） |
 | CMake と C++ のコンパイラー | clang-tidy がコンパイルの指定を読み込むため |
 | PowerShell（`pwsh`）と PSScriptAnalyzer | `pwsh` をインストールしてから `pwsh scripts/powershell.ps1 -Mode Install`（フックのテストに使用する Pester もインストールされる） |

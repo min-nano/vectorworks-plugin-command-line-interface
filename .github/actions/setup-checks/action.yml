@@ -13,12 +13,12 @@ runs:
           tools/go.sum
           cli/go.sum
     # clang-format・clang-tidy・shellcheck・ruff は tools/requirements.txt の版を pip でインストールする
-    # （ランナーの版は定まらない）。
+    # （ランナーの版は定まらない）。配布物は tools/requirements.txt のハッシュで照合する。
     - name: pip
       shell: bash
       run: |
         python3 -m venv "$RUNNER_TEMP/venv"
-        "$RUNNER_TEMP/venv/bin/pip" install -r tools/requirements.txt
+        "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r tools/requirements.txt
         echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
     # PSScriptAnalyzer は scripts/powershell.ps1 が固定した版をインストールする（pwsh はランナーに
     # 存在する）。整形と検査は Pester を使用しないため、インストールしない。
