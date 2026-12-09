@@ -142,7 +142,24 @@ vw2026 install cli@latest
 # {"outcome":"installed","name":"cli","requested":"latest","tag":"…",…}（新しい版が存在しない場合は "outcome":"up_to_date"）
 ```
 
-アンインストールは、インストールに使用したスクリプトに `uninstall` を渡して行います。インストールされている版に
+アンインストールは、Vectorworks を終了してから、インストールに使用したスクリプトに `uninstall` を渡して行います。
+最新の版（`vw2026 install cli@latest` で更新した版）をインストールしている場合は、次の 1 行で足ります。
+
+```bash
+# mac
+curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/latest/download/get-vw2026.sh | sh -s -- uninstall
+# {"outcome":"uninstalled","name":"cli","hook":{…},"remaining":[],"left":[]}
+```
+
+```powershell
+# Windows
+& ([scriptblock]::Create((irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/latest/download/get-vw2026.ps1))) uninstall
+# {"outcome":"uninstalled","name":"cli","hook":{…},"remaining":[],"left":[]}
+```
+
+最新でない版をインストールしている場合は、インストールされている版のスクリプトを使用します。以下はその手順です。
+
+インストールされている版に
 対応するスクリプトのコマンドは、`vw2026 uninstall cli` が表示します（このコマンド自体は何も変更しません）。
 表示された 1 つ目のコマンド（インストールされているタグのスクリプト）を、**表示された通りに**複製して
 実行します。下の出力のタグ `0.0.0-1a2b3c4` は例であり、実際には、インストールされている版のタグが表示されます。
@@ -192,7 +209,14 @@ vw2026 uninstall cli
 ## 他のプラグインのインストール
 
 min-nano の他のプラグインは、[min-nano のレジストリ](docs/registry.md#min-nano-のレジストリ)から、Vectorworks を終了してからインストールします。
-レジストリの URL は毎回同じものを渡す必要があるので、環境変数に設定しておきます。
+`vw2026` に組み込まれたレジストリには `cli` のみが含まれるため、他のプラグインをインストールする場合は、
+min-nano のレジストリの URL を環境変数 `VW2026_REGISTRY` に設定しておきます（`cli` の更新には不要です）。
+
+現在インストールできるプラグインは次の通りです（追加の予定は [#135](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/135)）。
+
+| 名前（`<名前>`） | 内容 | 対応する版 |
+| --- | --- | --- |
+| `sdk-probes` | [SDK リファレンス](https://github.com/min-nano/vectorworks-developer-sdk-reference)の実機確認プラグイン（SDK の挙動の調査用） | 2026 |
 
 mac（ターミナル。`~/.zshrc` などに記述しておく）:
 
@@ -215,17 +239,24 @@ Vectorworks 2025 では、`VW2026_REGISTRY` を `VW2025_REGISTRY`、URL の `vw2
 
 ## 関連文書
 
+利用者向けの文書です。
+
+| ファイル | 内容 |
+| --- | --- |
+| [docs/recommended-settings.md](docs/recommended-settings.md) | Vectorworks の推奨設定（設定で抑止できるダイアログと、抑止できないダイアログの扱い） |
+| [docs/plugin/tools.md](docs/plugin/tools.md) | ツールごとの引数・結果・失敗 |
+| `vw2026 --help` | `vw2026` のコマンド・指定・終了コード（`vw2026 help <command>` で各コマンド） |
+
 開発者向けの文書です。
 
 | ファイル | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 目的・決定事項・構成・安全性の前提 |
-| [docs/recommended-settings.md](docs/recommended-settings.md) | Vectorworks の推奨設定（設定で抑止できるダイアログと、抑止できないダイアログの扱い） |
 | [docs/plugin/](docs/plugin/README.md) | プラグインの設計（構成・ブリッジ・ツール・識別子・ビルド・配布・実機での検証方法・根拠） |
 | [docs/protocol.md](docs/protocol.md) | 通信規則（プラグインと呼び出し元の取り決め。真実は本文書） |
 | [docs/fixtures.md](docs/fixtures.md) | 通信規則のフィクスチャ（`protocol/fixtures`。C++ と Go のテストが同一のものを読み込む） |
 | [docs/registry.md](docs/registry.md) | `vw2026 install` が読み込むレジストリとマニフェストの記法・フック・プラグインの提供側への要件 |
-| `vw2026 --help` | `vw2026` のコマンド・指定・終了コード（定義は [cli/cmd/vw2026/](cli/cmd/vw2026/)。`vw2026 help <command>` で各コマンド） |
+| [cli/cmd/vw2026/](cli/cmd/vw2026/) | `vw2026 --help` の定義（1 コマンド 1 ファイル） |
 | [docs/format.md](docs/format.md) | 整形規則と整形ツール（`scripts/format.sh`） |
 | [docs/lint.md](docs/lint.md) | 検査ツール（`scripts/lint.sh`） |
 | [docs/review.md](docs/review.md) | PR の自動レビュー（`review.yml`）の動作と初回の設定 |
