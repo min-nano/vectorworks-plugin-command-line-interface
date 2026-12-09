@@ -5,7 +5,7 @@
 # - VERSION がプレリリース（例 0.1.0-alpha）ならば <VERSION>.<N>（例 0.1.0-alpha.3）。N は VERSION が現在の
 #   値になったコミットから HEAD までの、first-parent のコミットの数（そのコミットを含む）。main は
 #   マージキューの squash でのみ更新されるため、main のコミットごとに 1 ずつ増え、VERSION を別の値に変更
-#   すると 1 に戻る。値を変更しないコミット（空白のみの変更など）は起点にしない。セマンティック
+#   すると 1 に戻る。値を変更しないコミット（改行のみの変更）は起点にしない。セマンティック
 #   バージョニングでは数字の識別子を数値で比較するため、alpha.10 は alpha.9 より新しい。
 #   main の待機中の実行は後の push に置き換えられる（ci.yml の concurrency）ため、番号は飛ぶことがある。
 # - VERSION がプレリリースでない（例 0.1.0）ならば VERSION をそのまま付与する。タグが別のコミットに既に
@@ -19,10 +19,11 @@
 # main の push のビルドがタグを生成し、マージキューのビルドは引数 --check で検査のみを行う（マージの後に
 # main のビルドが停止する変更を、マージの前に止めるため）。--check では、正式な版の VERSION がそのコミット
 # より前に既に存在すれば（その版のタグがまだ公開されていなくても）停止する（正式な版は VERSION をその値に
-# 変更したコミットのみが持ち、後続の PR は VERSION を次の版のプレリリースへ変更する）。正式な版から VERSION を
-# 変更するコミットも、その版のタグがまだ無ければ停止する（正式な版を公開しないまま先へ進まないため）。N の算出に履歴とタグが必要なため、全てを取得した
-# checkout で実行する（fetch-depth: 0）。同じコミットからは同じタグを生成する（ビルドの再実行は同じタグを
-# 指す）。テストは scripts/main-tag_test.sh（build.yml の meta が実行する）。
+# 変更したコミットのみが持ち、後続の PR は VERSION を次の版のプレリリースへ変更する）。正式な版から
+# VERSION を変更するコミットも、その版のタグがまだ無ければ停止する（正式な版を公開しないまま先へ進まない
+# ため）。N の算出に履歴とタグが必要なため、全てを取得した checkout で実行する（fetch-depth: 0）。同じ
+# コミットからは同じタグを生成する（ビルドの再実行は同じタグを指す）。テストは scripts/main-tag_test.sh
+# （build.yml の meta が PR とマージキューで実行する）。
 #
 #   scripts/main-tag.sh [--check]
 set -eu
@@ -41,9 +42,10 @@ if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
 	echo "main-tag.sh: the checkout is shallow; fetch the full history (fetch-depth: 0)" >&2
 	exit 1
 fi
-# value は、コミット $1 の VERSION の値（行末の CR と末尾の改行を除く）。
+# value は、コミット $1 の VERSION の値（CR と末尾の改行を除く。BSD の sed は \r を解釈しないため、
+# tr で除く）。
 value() {
-	git show "$1:VERSION" 2>/dev/null | sed 's/\r$//' || true
+	git show "$1:VERSION" 2>/dev/null | tr -d '\r' || true
 }
 version="$(value HEAD)"
 # 版は <major>.<minor>.<patch> と、任意のプレリリースの識別子（. で区切った英数字と -。数字のみの識別子は
