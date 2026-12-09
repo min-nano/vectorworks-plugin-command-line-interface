@@ -2,9 +2,11 @@
 # 統一する。
 # ローカル環境: pip install --require-hashes -r tools/requirements.txt（venv の中など）。
 # 各版には、PyPI がその版に公開している全てのファイル（全 OS の wheel と sdist）の SHA256 を記述し、
-# --require-hashes で照合する（PyPI と再梱包した者が配布物を差し替えた場合に、インストールを停止させるため）。
-# 版とハッシュは Dependabot が併せて更新する。手で版を変更する場合は、
-# https://pypi.org/pypi/<名前>/<版>/json の urls[].digests.sha256 を全て記述する。
+# --require-hashes で照合する（取得した配布物が記録した時点のものと異なる場合（索引・ミラー・経路での
+# 改ざん）に、インストールを停止させるため）。版とハッシュは Dependabot が併せて更新する。手で版を変更する
+# 場合は、https://pypi.org/pypi/<名前>/<版>/json の urls[].digests.sha256 を全て記述する。版を変更して
+# いないのに照合に失敗した場合は、同じ版に後から追加された wheel が選ばれたことがある（PyPI は既存の版への
+# ファイルの追加を許す）。同じ URL で追加されたファイルを確かめてから、そのハッシュを追記する。
 clang-format==23.1.4 \
     --hash=sha256:056a857eecd849c9ebf5ceab3145bc07dccd6afc73c32999f31e5a2c1f916457 \
     --hash=sha256:064e8478b9a1d46144ee5fe646f56c4c023cccbfa32fbfc6a4776bdaab7ecf51 \

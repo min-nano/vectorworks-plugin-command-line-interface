@@ -85,7 +85,7 @@ requirements_pin() {
 		echo "tools/requirements.txt does not pin $1 with ==" >&2
 	else
 		echo "tools/requirements.txt pins $1 as \"$common_line\";" \
-			"write it as $1==<version> (digits and dots), followed only by a backslash before its hashes" >&2
+			"write it as $1==<version> (digits and dots), optionally followed by \" \\\" (one space and a backslash) before its hashes" >&2
 	fi
 	exit 1
 }
