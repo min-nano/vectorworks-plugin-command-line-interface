@@ -30,7 +30,7 @@ require_clang() {
 		sed -n 's/.*version \([0-9][0-9.]*\).*/\1/p' | head -n 1)"
 	if [ "$common_found" != "$common_format" ]; then
 		echo "$1 $common_format is required (found ${common_found:-none}):" \
-			"pip install -r tools/requirements.txt" >&2
+			"pip install --require-hashes -r tools/requirements.txt" >&2
 		exit 1
 	fi
 }
@@ -52,7 +52,7 @@ require_shellcheck() {
 		sed -n 's/^version: \([0-9][0-9.]*\)$/\1/p' | head -n 1)"
 	if [ "$common_found" != "$common_want" ]; then
 		echo "shellcheck $common_want is required (found ${common_found:-none}):" \
-			"pip install -r tools/requirements.txt" >&2
+			"pip install --require-hashes -r tools/requirements.txt" >&2
 		exit 1
 	fi
 }
@@ -65,18 +65,19 @@ require_ruff() {
 		sed -n 's/^ruff \([0-9][0-9.]*\)$/\1/p' | head -n 1)"
 	if [ "$common_found" != "$common_pin" ]; then
 		echo "ruff $common_pin is required (found ${common_found:-none}):" \
-			"pip install -r tools/requirements.txt" >&2
+			"pip install --require-hashes -r tools/requirements.txt" >&2
 		exit 1
 	fi
 }
 
 # requirements_pin は、tools/requirements.txt の $1（パッケージの名前）を固定した版を common_pin に
-# 格納する。行末の CR は除去する（Windows で autocrlf の checkout）。== の行が無い場合と、== の
-# 行から版（数字とドット）を読み取れない場合（接尾辞の付いた版・行末のコメント）は停止し、
-# 読み取れなかった場合はその行を示す（固定していないと誤って伝えない）。
+# 格納する。行末の CR は除去する（Windows で autocrlf の checkout）。== の行は、版の後にハッシュの
+# 行へ続ける ` \` のみを許容する（--require-hashes で照合するため、各パッケージの後にハッシュの行が続く）。
+# == の行が無い場合と、== の行から版（数字とドット）を読み取れない場合（接尾辞の付いた版・行末の
+# コメント）は停止し、読み取れなかった場合はその行を示す（固定していないと誤って伝えない）。
 requirements_pin() {
 	common_line="$(tr -d '\r' <tools/requirements.txt | grep "^$1==" || true)"
-	common_pin="$(printf '%s\n' "$common_line" | sed -n "s/^$1==\([0-9][0-9.]*\)\$/\1/p")"
+	common_pin="$(printf '%s\n' "$common_line" | sed -n "s/^$1==\([0-9][0-9.]*\)\( \\\\\)\{0,1\}\$/\1/p")"
 	if [ -n "$common_pin" ]; then
 		return
 	fi
@@ -84,7 +85,7 @@ requirements_pin() {
 		echo "tools/requirements.txt does not pin $1 with ==" >&2
 	else
 		echo "tools/requirements.txt pins $1 as \"$common_line\";" \
-			"write it as $1==<version> (digits and dots) alone on the line" >&2
+			"write it as $1==<version> (digits and dots), optionally followed by \" \\\" (one space and a backslash) before its hashes" >&2
 	fi
 	exit 1
 }
