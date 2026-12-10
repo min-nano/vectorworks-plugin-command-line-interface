@@ -167,6 +167,12 @@ public:
 		VectorWorks::Filing::SExportPDFOptions options = saved_;
 		options.fOpenInViewer = false;
 		options.fExportRangeKind = VectorWorks::Filing::SExportPDFOptions::eWholeAreaAsOnePage;
+		// 書き出しは現在のレイヤを書き出したシートに変える（Windows の
+		// VW 2025）ため、書き出す前の現在のレイヤを覚え、finish で戻す
+		// （Findings「PDF Export」の「Windows（VW 2025）での違い」。現在の
+		// レイヤがシートのまま前面の図面を切り替えると、Vectorworks ごと
+		// 落ちた）。
+		layer_ = gSDK->GetCurrentLayer();
 		// SetOptions を呼び出す前に記録する（SetOptions が例外を送出した場合も戻す）。
 		changed_ = true;
 		bool undoOpened = false;
@@ -226,6 +232,7 @@ private:
 	// 送出しても、書き出す図面が前面にある間に設定を戻してから送出する。
 	void finish() {
 		try {
+			restoreLayer();
 			removeUndo();
 		} catch (...) {
 			restoreQuietly();
@@ -234,13 +241,23 @@ private:
 		restore();
 	}
 
+	// restoreLayer は書き出す前の現在のレイヤに戻す（変わっていなければ
+	// 何もしない）。undo イベントを閉じる前に呼び出し、戻す操作も同じ
+	// イベントごと破棄する。
+	void restoreLayer() {
+		if (layer_ != nullptr && gSDK->GetCurrentLayer() != layer_) {
+			gSDK->SetCurrentLayer(layer_);
+		}
+	}
+
 	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。
 	static void removeUndo() { (void)gSDK->EndAndRemoveUndoEvent(); }
 
 	// removeUndoQuietly は例外を送出している途中で undo イベントを閉じる。閉じる処理の例外は、
 	// 抜ける理由の例外を差し替えないように破棄する（FrontGuard と同じ）。
-	static void removeUndoQuietly() {
+	void removeUndoQuietly() {
 		try {
+			restoreLayer();
 			removeUndo();
 		} catch (...) {
 			return;
@@ -270,6 +287,8 @@ private:
 		}
 	}
 
+	// open の時点の現在のレイヤ（finish で戻す）。
+	MCObjectHandle layer_ = nullptr;
 	// open で作る（page・close・restore は open が作った後にのみ呼び出される）。
 	std::optional<VectorWorks::Filing::IExportPDFPtr> pdf_;
 	VectorWorks::Filing::SExportPDFOptions saved_;

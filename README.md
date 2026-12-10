@@ -111,7 +111,7 @@ vw2026 call open '{"path":"/Users/me/plan.vwx"}'
 vw2026 call save '{"document":"/Users/me/plan.vwx","to":"/Users/me/plan-2.vwx"}'
 # {"document":"/Users/me/plan.vwx","path":"/Users/me/plan-2.vwx"}
 
-# シートレイヤ（layers の kind が sheet）を、この順に 1 枚 1 頁で PDF へ書き出す（mac のみ）
+# シートレイヤ（layers の kind が sheet）を、この順に 1 枚 1 頁で PDF へ書き出す
 vw2026 call export_pdf '{"document":"/Users/me/plan-2.vwx","sheets":["S-1","S-2"],"to":"/Users/me/plan-2.pdf"}'
 # {"document":"/Users/me/plan-2.vwx","path":"/Users/me/plan-2.pdf","pages":2}
 
