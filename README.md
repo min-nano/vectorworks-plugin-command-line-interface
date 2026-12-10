@@ -162,7 +162,7 @@ curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface
 インストールされている版に
 対応するスクリプトのコマンドは、`vw2026 uninstall cli` が表示します（このコマンド自体は何も変更しません）。
 表示された 1 つ目のコマンド（インストールされているタグのスクリプト）を、**表示された通りに**複製して
-実行します。下の出力のタグ `0.0.0-1a2b3c4` は例であり、実際には、インストールされている版のタグが表示されます。
+実行します。下の出力のタグ `0.1.0-alpha.3` は例であり、実際には、インストールされている版のタグが表示されます。
 実行するコマンドの `<タグ>` は、表示されたタグに置き換えます（そのままでは実行できません）。
 既定とは異なるプラグインのフォルダにインストールした場合は、コマンドに `--plugins-dir` も付加されて表示されます。
 出力の `<Plug-Ins>` には、実際のプラグインのフォルダの絶対パスが表示されます。コマンドの行の字下げは、実際の
@@ -178,11 +178,11 @@ mac:
 vw2026 uninstall cli
 # 標準エラー:
 # vw2026: vw2026 runs from the folder it would uninstall, <Plug-Ins>/cli; nothing is removed. vw2026 is not used once cli is uninstalled; run the first-time script of the installed tag instead:
-#     curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.0.0-1a2b3c4/get-vw2026.sh | sh -s -- uninstall
+#     curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.1.0-alpha.3/get-vw2026.sh | sh -s -- uninstall
 # If that release no longer exists (a prerelease is deleted when its pull request closes), use latest:
 #     curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/latest/download/get-vw2026.sh | sh -s -- uninstall
 # 標準出力:
-# {"outcome":"failed","name":"cli","message":"…","command":"curl -fsSL …/download/0.0.0-1a2b3c4/get-vw2026.sh | sh -s -- uninstall"}
+# {"outcome":"failed","name":"cli","message":"…","command":"curl -fsSL …/download/0.1.0-alpha.3/get-vw2026.sh | sh -s -- uninstall"}
 
 # 表示された 1 つ目のコマンドを、表示された通りに実行する（<タグ> は表示されたタグ。このままでは実行できない）
 curl -fsSL https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/<タグ>/get-vw2026.sh | sh -s -- uninstall
@@ -195,11 +195,11 @@ Windows:
 vw2026 uninstall cli
 # 標準エラー:
 # vw2026: vw2026 runs from the folder it would uninstall, <Plug-Ins>\cli; nothing is removed. vw2026 is not used once cli is uninstalled; run the first-time script of the installed tag instead:
-#     & ([scriptblock]::Create((irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.0.0-1a2b3c4/get-vw2026.ps1))) uninstall
+#     & ([scriptblock]::Create((irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/0.1.0-alpha.3/get-vw2026.ps1))) uninstall
 # If that release no longer exists (a prerelease is deleted when its pull request closes), use latest:
 #     & ([scriptblock]::Create((irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/latest/download/get-vw2026.ps1))) uninstall
 # 標準出力:
-# {"outcome":"failed","name":"cli","message":"…","command":"& ([scriptblock]::Create((irm …/download/0.0.0-1a2b3c4/get-vw2026.ps1))) uninstall"}
+# {"outcome":"failed","name":"cli","message":"…","command":"& ([scriptblock]::Create((irm …/download/0.1.0-alpha.3/get-vw2026.ps1))) uninstall"}
 
 # 表示された 1 つ目のコマンドを、表示された通りに実行する（<タグ> は表示されたタグ。このままでは実行できない）
 & ([scriptblock]::Create((irm https://github.com/min-nano/vectorworks-plugin-command-line-interface/releases/download/<タグ>/get-vw2026.ps1))) uninstall

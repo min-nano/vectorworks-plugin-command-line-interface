@@ -137,7 +137,7 @@ jobs:
           if [ "$published" -gt 0 ] || [ "$tagged" = true ]; then
             commit="$(gh api "$api/commits/$TAG" --jq .sha)"
             if [ "$commit" != "$SHA" ]; then
-              echo "::error::the tag $TAG already points at $commit, not $SHA; lengthen the sha in the tag"
+              echo "::error::the tag $TAG already points at $commit, not $SHA; for a PR tag, lengthen the sha in it; for a main tag, change VERSION (scripts/main-tag.sh)"
               exit 1
             fi
             if [ "$published" -gt 0 ]; then
