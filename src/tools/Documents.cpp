@@ -232,7 +232,7 @@ private:
 	// 送出しても、書き出す図面が前面にある間に設定を戻してから送出する。
 	void finish() {
 		try {
-			restoreLayer();
+			restoreLayerQuietly();
 			removeUndo();
 		} catch (...) {
 			restoreQuietly();
@@ -250,14 +250,24 @@ private:
 		}
 	}
 
+	// restoreLayerQuietly は現在のレイヤを戻す。戻せなくても undo イベントは閉じるため、戻す処理の
+	// 例外は破棄する（イベントが開いたまま残ると、利用者の以後の操作がそのイベントに入る）。
+	void restoreLayerQuietly() {
+		try {
+			restoreLayer();
+		} catch (...) {
+			return;
+		}
+	}
+
 	// removeUndo は open で開いた undo イベントを、取り消しの履歴に残さずに閉じる。
 	static void removeUndo() { (void)gSDK->EndAndRemoveUndoEvent(); }
 
 	// removeUndoQuietly は例外を送出している途中で undo イベントを閉じる。閉じる処理の例外は、
 	// 抜ける理由の例外を差し替えないように破棄する（FrontGuard と同じ）。
 	void removeUndoQuietly() {
+		restoreLayerQuietly();
 		try {
-			restoreLayer();
 			removeUndo();
 		} catch (...) {
 			return;

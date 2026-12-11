@@ -698,6 +698,8 @@ Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://gith
 - **書き出しの失敗は `internal` であり、`detail` に `{"reason":"export_failed","step":<段階>}` を付与します。**
   `vcom_error` は SDK の戻り値（`VCOMError`）であり、値ごとの意味は SDK に記述されていないため、そのまま記載します。
   - `open`: `OpenPDFDocument` が 0 以外を返した（書き込めないフォルダなど）。`vcom_error` を付与する。ファイルは作成されません。
+    GPU の無い Windows の仮想環境の Vectorworks 2025 では、書き込めないフォルダでも 0 が返り、`file` で失敗しました
+    （[Findings「Windows（VW 2025）での違い」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#windowsvw-2025での違い)）。
   - `page`: `ExportPDFPages` が 0 以外を返した。`sheet`（失敗したシートの名前）と `vcom_error` を付与する。残りのシートは
     書き出さずに PDF を閉じます。閉じることにも失敗した場合は、`ClosePDFDocument` の戻り値を `close_vcom_error` に付与します。**`to` に書き込みの途中の PDF が残る場合があり、プラグインは削除しません**（CLAUDE.md の 9）。
     名前は事前に検証しているため、通常は発生しません。
