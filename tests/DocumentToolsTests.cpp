@@ -499,7 +499,8 @@ TEST(SaveAndCloseNameADocumentByRef) {
 		FakeDocuments docs = twins();
 		Fs fs;
 		ToolStatus status;
-		Json args = saveArgs("/Applications/Vectorworks 2026/plan v2026.vwx", "/Users/me/tmp/a.vwx");
+		Json args =
+		    saveArgs("/Applications/Vectorworks 2026/plan v2026.vwx", "/Users/me/tmp/a.vwx");
 		args.set("ref", Json::integer(1));
 		VwCli::core::save(args, docs, fs.environment(), status);
 		CHECK(status.code == ErrorCode::None);
@@ -525,12 +526,10 @@ TEST(CloseNamesADocumentWithoutAPathByRef) {
 TEST(SaveAndCloseRejectAMismatchedRef) {
 	for (const char *args :
 	     {R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx","ref":9})",
-	      R"({"document":"/Users/me/x.vwx","ref":3})",
-	      R"({"document":"","ref":1})",
+	      R"({"document":"/Users/me/x.vwx","ref":3})", R"({"document":"","ref":1})",
 	      R"({"document":"/Users/me/x.vwx","ref":"2"})",
 	      R"({"document":"/Users/me/x.vwx","ref":-2})",
-	      R"({"document":"/Users/me/x.vwx","ref":2.5})",
-	      R"({"ref":2})"}) {
+	      R"({"document":"/Users/me/x.vwx","ref":2.5})", R"({"ref":2})"}) {
 		FakeDocuments docs = twins();
 		ToolStatus status;
 		VwCli::core::close(must(args), docs, status);
@@ -542,8 +541,9 @@ TEST(SaveAndCloseRejectAMismatchedRef) {
 	FakeDocuments docs = twins();
 	ToolStatus status;
 	VwCli::core::close(must(R"({"document":"/Users/me/x.vwx","ref":3})"), docs, status);
-	CHECK(status.message.find("ref 3 の図面のパスは /Applications/Vectorworks 2026/plan v2026.vwx") !=
-	      std::string::npos);
+	CHECK(
+	    status.message.find("ref 3 の図面のパスは /Applications/Vectorworks 2026/plan v2026.vwx") !=
+	    std::string::npos);
 }
 
 // 閉じたか否かは ref で判定する。もう一方が同じ path で残っても閉じたとし
@@ -1337,7 +1337,8 @@ TEST(OpenOpensTheFileAndReportsTheNewDocument) {
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(
 	    result,
-	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":true})"));
+	    must(
+	        R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":true})"));
 	CHECK(docs.actions() == calls({"open /Users/me/new.vwx"}));
 	CHECK(docs.open.back().active);
 	CHECK(!docs.open.front().active);
@@ -1356,7 +1357,8 @@ TEST(OpenReportsANewDocumentThatIsNotActive) {
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(
 	    result,
-	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":false})"));
+	    must(
+	        R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":false})"));
 }
 
 // path を省略すると、図面が 1 枚も無くても空の無題の図面を開く

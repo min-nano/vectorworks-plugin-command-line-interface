@@ -41,7 +41,8 @@ Target findTarget(const std::vector<OpenDocument> &list, const DocumentSpec &spe
 		    list, [&](const OpenDocument &open) { return open.ref == ref; }, tool,
 		    [&] {
 			    return "開いている図面に ref " + std::to_string(ref) +
-				       " がありません（閉じたか、別の起動の値です。documents の ref を渡してください）";
+				       " がありません（閉じたか、別の起動の値です。documents の ref "
+				       "を渡してください）";
 		    },
 		    kDocumentAmbiguous,
 		    [&](int matches) {
