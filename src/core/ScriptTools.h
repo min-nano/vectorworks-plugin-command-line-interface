@@ -45,6 +45,9 @@ inline constexpr std::string_view kScriptNotRun = "script_not_run";
 #error "VWCLI_EDITION is not defined (CMakeLists.txt defines it from VW_EDITION)"
 #endif
 inline constexpr std::string_view kRunScriptUndoName = "vw" VWCLI_EDITION ": run_script";
+// 版の値の誤り（引用符の欠落など）を、テストを実行しない 2025 のプラグインのビルドでも検出する。
+static_assert(kRunScriptUndoName == "vw2026: run_script" ||
+              kRunScriptUndoName == "vw2025: run_script");
 
 // kResultMarker は包みが結果の JSON の行の先頭に付ける印。
 inline constexpr std::string_view kResultMarker = "VW2026_RUN_SCRIPT_RESULT ";

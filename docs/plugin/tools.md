@@ -764,8 +764,8 @@ vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\npr
   できなければ実行せずに `internal`（`reason` なし）で失敗します。検証の順序は[共通の規則](#共通の規則)の通りです
   （引数の形式 → `no_document` → `document` が実在しない・`document_ambiguous`）。
 - **実行した変更は、取り消し 1 回で全て戻ります**（要求 1 件で undo 1 つ。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。前面に
-  した図面に undo の記録を開き（`SetUndoMethod(kUndoSwapObjects)` と `NameUndoEvent`。名前は `vw2026: run_script` で、ステータスバーに
-  「取り消し: vw2026: run_script」と表示される）、実行した後に記録が開いていれば `EndUndoEvent` で閉じてから前面を戻します。途中で
+  した図面に undo の記録を開き（`SetUndoMethod(kUndoSwapObjects)` と `NameUndoEvent`。名前は `vw2026: run_script`（2025 では `vw2025: run_script`。
+  [版](editions.md#名前と配置場所)）で、ステータスバーに「取り消し: vw2026: run_script」と表示される）、実行した後に記録が開いていれば `EndUndoEvent` で閉じてから前面を戻します。途中で
   例外になったスクリプトも、それまでに作成したものが 1 回で戻ります（[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)）。スクリプトが取り消しを実行すると記録は既に閉じているため、開いている場合のみ
   閉じます（[Findings「Undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Undo.md)の
   「取り消しを実行すると、開きかけのイベントごと終わる」）。

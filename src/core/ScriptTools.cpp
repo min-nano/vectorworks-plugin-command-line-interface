@@ -101,17 +101,27 @@ _vw_run(')";
 constexpr std::string_view kWrapperTail = "')\n";
 
 // lineOf は包みのモジュールの中で needle を含む行の番号（1 から数える）。包みを書き換えても
-// 行番号を手で直さずに済むように、kWrapperHead から数える。
-std::size_t lineOf(std::string_view needle) {
-	std::string_view head = kWrapperHead.substr(0, kWrapperHead.find(needle));
+// 行番号を手で直さずに済むように、kWrapperHead から数える。needle が無ければ 0 を返し、下の
+// static_assert でビルドを失敗させる（除く枠が黙って一致しなくなることを防ぐ）。
+constexpr std::size_t lineOf(std::string_view needle) {
+	const std::size_t at = kWrapperHead.find(needle);
+	if (at == std::string_view::npos) {
+		return 0;
+	}
 	std::size_t line = 1;
-	for (char c : head) {
-		if (c == '\n') {
+	for (std::size_t i = 0; i < at; ++i) {
+		if (kWrapperHead[i] == '\n') {
 			++line;
 		}
 	}
 	return line;
 }
+
+// 包みの _vw_run の呼び出し（最後の行）と、その中の exec の行。
+constexpr std::size_t kWrapperCallLine = lineOf("_vw_run('");
+constexpr std::size_t kWrapperExecLine = lineOf("exec(code");
+static_assert(kWrapperCallLine != 0 && kWrapperExecLine != 0,
+              "stripWrapperFrames: the wrapper no longer contains the call or the exec");
 
 // kMaxResultDepth は結果の JSON の入れ子の深さの上限（包みが書き出すのはオブジェクト 1 段のみ）。
 constexpr int kMaxResultDepth = 4;
@@ -295,9 +305,9 @@ std::string wrapScript(std::string_view source) {
 std::string stripWrapperFrames(std::string_view text) {
 	// 包みのモジュールは Vectorworks が "<string>" の名前で実行する。_vw_run の呼び出しは
 	// kWrapperHead の最後の行、exec は _vw_run の中の行。
-	const std::string frames = "  File \"<string>\", line " + std::to_string(lineOf("_vw_run('")) +
+	const std::string frames = "  File \"<string>\", line " + std::to_string(kWrapperCallLine) +
 	                           ", in <module>\n  File \"<string>\", line " +
-	                           std::to_string(lineOf("exec(code")) + ", in _vw_run\n";
+	                           std::to_string(kWrapperExecLine) + ", in _vw_run\n";
 	std::string out;
 	out.reserve(text.size());
 	std::size_t from = 0;
