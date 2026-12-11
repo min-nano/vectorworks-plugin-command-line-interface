@@ -1,6 +1,18 @@
 {
 	"registry_version": 1,
 	"plugins": {
+		"min-nano-ifc-import": {
+			"manifests": [
+				{
+					"match": "latest",
+					"path": "https://github.com/min-nano/vectorworks-plugin-import-ifc-homeskz/releases/latest/download/vw2026.json"
+				},
+				{
+					"match": "*",
+					"path": "https://github.com/min-nano/vectorworks-plugin-import-ifc-homeskz/releases/download/{tag}/vw2026.json"
+				}
+			]
+		},
 		"sdk-probes": {
 			"manifests": [
 				{
