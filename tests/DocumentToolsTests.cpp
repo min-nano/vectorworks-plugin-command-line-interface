@@ -170,9 +170,9 @@ TEST(DocumentsListsOpenDocumentsInListOrder) {
 	    result.dump(),
 	    std::string(
 	        R"({"documents":[)"
-	        R"({"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true},)"
-	        R"({"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true,"active":false},)"
-	        R"({"name":"plan.vwx","path":"/Users/me/old/plan.vwx","untitled":false,"active":false}],"count":3})"));
+	        R"({"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":11,"active":true},)"
+	        R"({"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true,"ref":22,"active":false},)"
+	        R"({"name":"plan.vwx","path":"/Users/me/old/plan.vwx","untitled":false,"ref":33,"active":false}],"count":3})"));
 }
 
 // 図面が無くても失敗とせず、空の一覧を返す。
@@ -469,6 +469,93 @@ TEST(SaveAndCloseDoNotMatchDocumentsWithoutAPath) {
 		CHECK(saveStatus.code == ErrorCode::InvalidArgs);
 		CHECK_EQ(docs.open.size(), std::size_t{3} + static_cast<std::size_t>(unreadable));
 	}
+}
+
+// twins は path が重複する 2 枚（古い版のコピー。ref 1 と 3）と、前面の別の図面（ref 2）。
+FakeDocuments twins() {
+	FakeDocuments docs;
+	docs.open = {{"/Applications/Vectorworks 2026/plan v2026.vwx", true, false, 1},
+	             {"/Users/me/x.vwx", false, true, 2},
+	             {"/Applications/Vectorworks 2026/plan v2026.vwx", true, false, 3}};
+	return docs;
+}
+
+// ref を併せて渡せば、path が重複する図面の一方を指定して保存・閉じることができる（#138）。
+TEST(SaveAndCloseNameADocumentByRef) {
+	{
+		FakeDocuments docs = twins();
+		ToolStatus status;
+		Json result = VwCli::core::close(
+		    must(R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx","ref":3})"), docs,
+		    status);
+		CHECK(status.code == ErrorCode::None);
+		CHECK_EQ(result, must(R"({"closed":true})"));
+		CHECK(docs.calls == calls({"list", "switch 3", "list", "close", "list", "switch 2"}));
+		REQUIRE(docs.open.size() == 2);
+		CHECK_EQ(docs.open[0].ref, 1);
+		CHECK(docs.open[1].active);
+	}
+	{
+		FakeDocuments docs = twins();
+		Fs fs;
+		ToolStatus status;
+		Json args = saveArgs("/Applications/Vectorworks 2026/plan v2026.vwx", "/Users/me/tmp/a.vwx");
+		args.set("ref", Json::integer(1));
+		VwCli::core::save(args, docs, fs.environment(), status);
+		CHECK(status.code == ErrorCode::None);
+		CHECK(docs.actions() == calls({"switch 1", "save /Users/me/tmp/a.vwx", "switch 2"}));
+	}
+}
+
+// path が空の図面（パスを読み取れなかった図面）も、ref を併せて渡せば指定できる。
+TEST(CloseNamesADocumentWithoutAPathByRef) {
+	FakeDocuments docs = sample();
+	docs.open.push_back({"", true, false, 40});
+	docs.open.push_back({"", true, false, 41});
+	ToolStatus status;
+	VwCli::core::close(must(R"({"document":"","ref":41})"), docs, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK(docs.actions() == calls({"switch 41", "close", "switch 11"}));
+	REQUIRE(docs.open.size() == 4);
+	CHECK_EQ(docs.open[3].ref, 40);
+}
+
+// ref の図面が無い（閉じた・別の起動の値）・ref の図面の path が document と一致しない・ref の
+// 形式が誤っている場合は、invalid_args で拒否し、前面を切り替えない。
+TEST(SaveAndCloseRejectAMismatchedRef) {
+	for (const char *args :
+	     {R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx","ref":9})",
+	      R"({"document":"/Users/me/x.vwx","ref":3})",
+	      R"({"document":"","ref":1})",
+	      R"({"document":"/Users/me/x.vwx","ref":"2"})",
+	      R"({"document":"/Users/me/x.vwx","ref":-2})",
+	      R"({"document":"/Users/me/x.vwx","ref":2.5})",
+	      R"({"ref":2})"}) {
+		FakeDocuments docs = twins();
+		ToolStatus status;
+		VwCli::core::close(must(args), docs, status);
+		CHECK(status.code == ErrorCode::InvalidArgs);
+		CHECK(status.detail.isNull());
+		CHECK(docs.actions().empty());
+		CHECK_EQ(docs.open.size(), std::size_t{3});
+	}
+	FakeDocuments docs = twins();
+	ToolStatus status;
+	VwCli::core::close(must(R"({"document":"/Users/me/x.vwx","ref":3})"), docs, status);
+	CHECK(status.message.find("ref 3 の図面のパスは /Applications/Vectorworks 2026/plan v2026.vwx") !=
+	      std::string::npos);
+}
+
+// 閉じたか否かは ref で判定する。もう一方が同じ path で残っても閉じたとし
+// （SaveAndCloseNameADocumentByRef）、指定した図面が残れば not_closed にする。
+TEST(CloseJudgesClosingByRef) {
+	FakeDocuments docs = twins();
+	docs.closeKeeps = true;
+	ToolStatus status;
+	VwCli::core::close(
+	    must(R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx","ref":1})"), docs,
+	    status);
+	CHECK_EQ(status.detail, must(R"({"reason":"not_closed"})"));
 }
 
 TEST(SaveFailsWhenTheFrontIsNotListed) {
@@ -1250,7 +1337,7 @@ TEST(OpenOpensTheFileAndReportsTheNewDocument) {
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(
 	    result,
-	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"active":true})"));
+	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":true})"));
 	CHECK(docs.actions() == calls({"open /Users/me/new.vwx"}));
 	CHECK(docs.open.back().active);
 	CHECK(!docs.open.front().active);
@@ -1269,7 +1356,7 @@ TEST(OpenReportsANewDocumentThatIsNotActive) {
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(
 	    result,
-	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"active":false})"));
+	    must(R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44,"active":false})"));
 }
 
 // path を省略すると、図面が 1 枚も無くても空の無題の図面を開く
@@ -1488,6 +1575,18 @@ TEST(ActivateBringsTheDocumentToTheFront) {
 	VwCli::core::activate(must(R"({"document":"/Users/me/old/plan.vwx"})"), docs, again);
 	CHECK(again.code == ErrorCode::None);
 	CHECK(docs.actions() == calls({"switch 33"}));
+}
+
+TEST(ActivateNamesADocumentByRef) {
+	FakeDocuments docs = twins();
+	ToolStatus status;
+	Json result = VwCli::core::activate(
+	    must(R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx","ref":3})"), docs,
+	    status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, must(R"({"document":"/Applications/Vectorworks 2026/plan v2026.vwx"})"));
+	CHECK(docs.actions() == calls({"switch 3"}));
+	CHECK(docs.open[2].active);
 }
 
 // activate の失敗: 図面が無い（no_document）・無い図面（invalid_args）・2 枚が一致する

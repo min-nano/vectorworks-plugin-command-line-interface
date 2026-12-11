@@ -30,6 +30,7 @@ inline constexpr ToolSpec kRunScriptSpec{
     "（図面を変更しなければ取り消しの段を積まない）",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
+    R"("ref":{"type":"integer","minimum":0,"description":"図面の識別子（documents の ref）。指定すると document と ref が共に一致する図面に作用する（path が他の図面と重複する図面・path が空の図面も指定できる）"},)"
     R"("source":{"type":"string","description":"Python のソース（UTF-8）"}},)"
     R"("required":["document","source"],"additionalProperties":false})",
     ToolKind::Write};
