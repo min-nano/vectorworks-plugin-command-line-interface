@@ -46,8 +46,10 @@ inline constexpr std::string_view kScriptNotRun = "script_not_run";
 #endif
 inline constexpr std::string_view kRunScriptUndoName = "vw" VWCLI_EDITION ": run_script";
 // 版の値の誤り（引用符の欠落など）を、テストを実行しない 2025 のプラグインのビルドでも検出する。
-static_assert(kRunScriptUndoName == "vw2026: run_script" ||
-              kRunScriptUndoName == "vw2025: run_script");
+// 比較には compare を使用する（SDK のヘッダが const char* との等号を多重定義しており、
+// プラグインのビルドでは == が曖昧になる）。
+static_assert(kRunScriptUndoName.compare("vw2026: run_script") == 0 ||
+              kRunScriptUndoName.compare("vw2025: run_script") == 0);
 
 // kResultMarker は包みが結果の JSON の行の先頭に付ける印。
 inline constexpr std::string_view kResultMarker = "VW2026_RUN_SCRIPT_RESULT ";
