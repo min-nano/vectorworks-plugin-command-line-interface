@@ -546,6 +546,19 @@ TEST(SaveAndCloseRejectAMismatchedRef) {
 	    std::string::npos);
 }
 
+// ref は図面ごとに異なるが、万一 2 枚に同じ ref が付いても、暗黙にいずれかに作用せず
+// document_ambiguous で拒否する。
+TEST(CloseRejectsADuplicatedRef) {
+	FakeDocuments docs;
+	docs.open = {{"/Users/me/a.vwx", true, false, 4}, {"/Users/me/a.vwx", false, false, 4}};
+	ToolStatus status;
+	VwCli::core::close(must(R"({"document":"/Users/me/a.vwx","ref":4})"), docs, status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"document_ambiguous"})"));
+	CHECK(status.message.find("ref が 4 の図面が 2 枚") != std::string::npos);
+	CHECK(docs.actions().empty());
+}
+
 // 閉じたか否かは ref で判定する。もう一方が同じ path で残っても閉じたとし
 // （SaveAndCloseNameADocumentByRef）、指定した図面が残れば not_closed にする。
 TEST(CloseJudgesClosingByRef) {
