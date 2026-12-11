@@ -666,8 +666,9 @@ Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://gith
     `error` に戻せなかったことを記述します。PDF は書き出されている場合があります。設定は GUI の「PDF の取り出し」のダイアログで確認します。
 - **ダイアログは表示しません。現在のレイヤも変化しません。** Windows の Vectorworks 2025 では書き出したシートが現在のレイヤになるため、
   書き出す前の現在のレイヤを覚えて、書き終えたら（失敗した場合も）戻します（[Findings「Windows（VW 2025）での違い」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#windowsvw-2025での違い)。
-  現在のレイヤがシートレイヤのまま前面の図面を切り替えると、Vectorworks が異常終了したため、前面を戻す前に戻す）。戻す操作は書き出しの
-  undo イベントの中で行い、取り消しの履歴に残しません。但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
+  GPU の無い仮想環境では、書き出しでシートレイヤになったまま前面の図面を切り替えると Vectorworks が異常終了したため、前面を戻す前に戻す）。
+  戻す操作は書き出しの undo イベントの中で行います（2025 の実機で、書き出しの直後の取り消しが書き出しの前の操作を戻し、現在のレイヤが
+  動かないことを確認した）。但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
   「オブジェクトの設定」のダイアログを表示しないことは、SDK リファレンスの調査の条件（`DefineCustomObject` で設定を定めた種類）でのみ
   確認しています（定めずに作成した種類は、`ResetObject` でダイアログを表示した。
   [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)）。
@@ -698,7 +699,7 @@ Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://gith
 - **書き出しの失敗は `internal` であり、`detail` に `{"reason":"export_failed","step":<段階>}` を付与します。**
   `vcom_error` は SDK の戻り値（`VCOMError`）であり、値ごとの意味は SDK に記述されていないため、そのまま記載します。
   - `open`: `OpenPDFDocument` が 0 以外を返した（書き込めないフォルダなど）。`vcom_error` を付与する。ファイルは作成されません。
-    GPU の無い Windows の仮想環境の Vectorworks 2025 では、書き込めないフォルダでも 0 が返り、`file` で失敗しました
+    GPU の無い Windows の仮想環境の Vectorworks 2025 では、書き込めないフォルダでも 0 が返ったので、その場合は `file` で失敗します
     （[Findings「Windows（VW 2025）での違い」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#windowsvw-2025での違い)）。
   - `page`: `ExportPDFPages` が 0 以外を返した。`sheet`（失敗したシートの名前）と `vcom_error` を付与する。残りのシートは
     書き出さずに PDF を閉じます。閉じることにも失敗した場合は、`ClosePDFDocument` の戻り値を `close_vcom_error` に付与します。**`to` に書き込みの途中の PDF が残る場合があり、プラグインは削除しません**（CLAUDE.md の 9）。
