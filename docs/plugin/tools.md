@@ -24,7 +24,7 @@
 | `activate` | app | `document`（必須） | `{"document"}`（同上） |
 | `save` | app | `document`（必須）・`to`（必須） | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
 | `close` | app | `document`（必須） | 同上 |
-| `export_pdf` | app（mac のみ） | `document`（必須）・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
+| `export_pdf` | app | `document`（必須）・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
 | `run_script` | write | `document`（必須）・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
 | `quit` | app | なし | `{"quitting":true}`。図面が開いていれば `internal` で失敗し、`detail` に一覧（下記） |
 
@@ -613,12 +613,10 @@ vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
 
 シートレイヤを PDF に書き出すツールです。利用者が GUI のパブリッシュで作成する PDF を CLI からも作成し、仕上がりを
 確認できるようにします。使用する SDK 呼び出しは SDK リファレンスで確認済みです
-（[Findings「PDF Export」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md)。Vectorworks 2026 / mac。
-[SDK リファレンス #332](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/332)）。
-**mac にのみ登録します。** Windows での挙動を確認するまで（[SDK リファレンス #334](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/334)）、
-Windows のプラグインの `@tools` には含まれず、呼び出すと `unknown_tool` になります（CLAUDE.md の 7）。
-SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 のプラグインにも同一のソースで含まれます（[版](editions.md)。2025 の
-挙動は実機での確認で検証する）。
+（[Findings「PDF Export」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md)。mac の Vectorworks 2026 と、
+Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/332)・
+[#334](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/334)）。mac と Windows の両方に登録します。2025 のプラグインにも
+同一のソースで含まれます（[版](editions.md)。mac の 2025 の挙動は実機での確認で検証する）。
 
 | ツール | 種類 | 引数 | 結果 |
 | --- | --- | --- | --- |
@@ -666,7 +664,11 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
   - 他の設定（解像度・PDF/A・書体の埋め込み・ビューポートの更新など）は利用者の設定のままです。設定を変更する引数は設けません。
   - 元に戻せなかった場合（`SetOptions` が 0 以外を返した場合）は、書き出しの成否に関わらず `internal`（`reason` なし）で失敗し、
     `error` に戻せなかったことを記述します。PDF は書き出されている場合があります。設定は GUI の「PDF の取り出し」のダイアログで確認します。
-- **ダイアログは表示しません。現在のレイヤも変化しません。** 但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
+- **ダイアログは表示しません。現在のレイヤも変化しません。** Windows の Vectorworks 2025 では書き出したシートが現在のレイヤになるため、
+  書き出す前の現在のレイヤを覚えて、書き終えたら（失敗した場合も）戻します（[Findings「Windows（VW 2025）での違い」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#windowsvw-2025での違い)。
+  GPU の無い仮想環境では、書き出しでシートレイヤになったまま前面の図面を切り替えると Vectorworks が異常終了したため、前面を戻す前に戻す）。
+  戻す操作は書き出しの undo イベントの中で行います（2025 の実機で、書き出しの直後の取り消しが書き出しの前の操作を戻し、現在のレイヤが
+  動かないことを確認した）。但し、書き出しの際に作り直すプラグインオブジェクト（下記）が
   「オブジェクトの設定」のダイアログを表示しないことは、SDK リファレンスの調査の条件（`DefineCustomObject` で設定を定めた種類）でのみ
   確認しています（定めずに作成した種類は、`ResetObject` でダイアログを表示した。
   [Findings「図面の中身の更新」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#図面の中身の更新)）。
@@ -679,7 +681,7 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
     これらの設定は変更しません。
   - **この更新は取り消しの対象になりません**（取り消しの段階にならず、取り消しても戻らない。GUI も同様）。下記の undo イベントの破棄に
     よって取り消せなくなる変更はありません。
-  - **書き出しの後、図面は保存が必要な状態（ウインドウの編集済みの印）になります。** ビューポートが古くない場合も同様です（どの呼び出しで
+  - **書き出しの後、図面は保存が必要な状態（mac はウインドウの編集済みの印。Windows の 2026 には印が無い）になります。** ビューポートが古くない場合も同様です（どの呼び出しで
     この状態になるかは SDK リファレンスでも切り分けていない）。保存が必要であれば、呼び出し元が `save` で保存します。`close` は保存の確認を
     表示せずに閉じます。
 - **取り消しの履歴に段階を残しません。** `ExportPDFPages` は、現在のレイヤと異なるシートを書き出す度に「画面移動」の段階を取り消しの
@@ -697,6 +699,8 @@ SDK リファレンスで確認したのは Vectorworks 2026 であり、2025 �
 - **書き出しの失敗は `internal` であり、`detail` に `{"reason":"export_failed","step":<段階>}` を付与します。**
   `vcom_error` は SDK の戻り値（`VCOMError`）であり、値ごとの意味は SDK に記述されていないため、そのまま記載します。
   - `open`: `OpenPDFDocument` が 0 以外を返した（書き込めないフォルダなど）。`vcom_error` を付与する。ファイルは作成されません。
+    GPU の無い Windows の仮想環境の Vectorworks 2025 では、書き込めないフォルダでも 0 が返ったので、その場合は `file` で失敗します
+    （[Findings「Windows（VW 2025）での違い」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#windowsvw-2025での違い)）。
   - `page`: `ExportPDFPages` が 0 以外を返した。`sheet`（失敗したシートの名前）と `vcom_error` を付与する。残りのシートは
     書き出さずに PDF を閉じます。閉じることにも失敗した場合は、`ClosePDFDocument` の戻り値を `close_vcom_error` に付与します。**`to` に書き込みの途中の PDF が残る場合があり、プラグインは削除しません**（CLAUDE.md の 9）。
     名前は事前に検証しているため、通常は発生しません。
