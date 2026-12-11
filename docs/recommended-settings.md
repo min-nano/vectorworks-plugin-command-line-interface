@@ -12,7 +12,8 @@ CLI は、人が画面を見ていない状態で Vectorworks を操作する前
   作用するので、各項目に作用を記述します。
 - 項目の名前は日本語の画面のものです（公式のヘルプ（英語）の名称を併記）。各項目の効き方は、SDK リファレンスの
   [Findings「Preferences」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md)（mac と Windows の Vectorworks 2026・日本語で確認。片方の OS でのみ確認した項目は Findings に記載）に依拠します。
-- 対象は Vectorworks 2026 です。2025（`vw2025`）にも同名の項目があると想定していますが、確認していません。
+- 対象は Vectorworks 2026 と 2025（`vw2025`）です。2025 も項目の名前と効き方が 2026 と同じでした（mac と Windows。2025 には「ワークシート」の
+  区画が無い。[Findings「Preferences」「VW 2025」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md#vw-2025)）。
 
 ## 環境設定を開く手順
 
@@ -25,10 +26,11 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
 | ダイアログ | 推奨設定 | 利用者の作業への作用 |
 | --- | --- | --- |
 | フォントの置き換え（Font Mapping） | 使用する図面とテンプレートを**一度 GUI で開き、ダイアログを OK で閉じて対応を記憶させ、図面を閉じる**（不足するフォントをインストールしてもよい） | なし（記憶した対応は「画面」の「フォントの置き換え...」で変更できる） |
-| 自動保存の確認・バックアップのフォルダを作成できない警告 | 「自動保存」の「確認ダイアログボックスを表示」（Confirm before save）を**切**にし、「コピーを保存:」を選び、「任意の場所に設定:」で**書き込める固定のフォルダ**を指定する（`VW Backup` の警告が表示されないことは Windows で確認。mac で `VW Backup` を作成できないフォルダへ保存しうる場合は、そのフォルダに `VW Backup` フォルダを前もって作成する） | 自動保存は元のファイルを書き換えず、コピーを指定したフォルダに保存する |
+| 自動保存の確認・バックアップのフォルダを作成できない警告 | 「自動保存」の「確認ダイアログボックスを表示」（Confirm before save）を**切**にし、「コピーを保存:」を選び、「任意の場所に設定:」で**書き込める固定のフォルダ**を指定する（`VW Backup` の警告が表示されないことは mac と Windows で確認） | 自動保存は元のファイルを書き換えず、コピーを指定したフォルダに保存する |
 | 自動保存（無題の図面） | 呼び出し元が、無題の図面を**自動保存の間隔より前に `save` するか `close` する**。それを守れない無人の計算機では「自動保存設定 [N] 分毎」を**切**にし、`save` の保存先とする全てのフォルダに `VW Backup` フォルダを前もって作成する | 自動保存を切にした場合は、利用者が手動で保存する |
 | 軽微な警告 | 「その他」の「重要でない警告をステータスバーで代替」（Display minor alerts on status bar）を**入**にする | 軽微な警告がダイアログではなくステータスバーに表示される |
 | アップデートの確認 | 「その他」の「アップデータを確認」（Check for Updates）を**「しない」**にする（選択時に 1 度だけ通知が表示される） | 更新は利用者が「ヘルプ」メニューから手動で確認する |
+| ファイルの関連付け（Windows で 2025 と 2026 を併用する場合） | 2025 を起動したときに表示される「Vectorworks ファイルの関連付け」で、**一度 GUI で「いいえ、そのままにしておきます」と「このアラートを再表示せずに、常に選択した動作を実行する」を選ぶ** | `.vwx` の関連付けは変わらない（2026 のまま） |
 
 各項目の補足です（根拠は特記の無い限り [Findings「Preferences」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md)）。
 
@@ -42,7 +44,7 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
   利用者の元のファイルへ確認なしに保存されうる（`save` が上書き保存をせず、`close` が変更を破棄する設計と矛盾する）ので、
   「コピーを保存:」にします。保存先を「フォルダを元のファイルと同じ場所に設定」のままにすると、`save` の保存先に `VW Backup` を
   作成できない場合に OK のみの警告が保存の度に表示されます（[ツール「`save`」](plugin/tools.md#図面を操作するツールdocumentssaveclose)）。
-  「任意の場所に設定:」ではこの警告は表示されません（Windows で確認。mac では確認していない。
+  「任意の場所に設定:」ではこの警告は表示されません（mac と Windows で確認。
   [Findings「Preferences」「自動保存」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md#自動保存確認を切りコピーを固定のフォルダへ無題の図面は確認を切っても毎回モーダルが出る)）。
 - **無題の図面**（テンプレート（`.sta`）から開いた図面など、一度も保存していない図面。`documents` の `untitled` が真）は、
   確認を切にしても自動保存の間隔ごとにモーダルのダイアログが表示されます。利用者の GUI での作業のために自動保存を維持する場合、
@@ -54,6 +56,11 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
   モーダルのダイアログで表示されます。
 - **アップデートの確認**は、更新のサーバーに接続できない場合にダイアログを表示するとされます（公式のヘルプ）が、「しない」の
   効果は観測できていません（[Findings「Preferences」「その他の項目」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md#その他の項目)）。害は無いので推奨設定とします。
+- **ファイルの関連付け**のダイアログは、2026 に関連付けられた計算機で 2025 を起動すると表示されるモーダルのダイアログです（Windows）。
+  選択はレジストリ（`HKCU\Software\Nemetschek\Vectorworks 30` の `File Associations Ask`）に記憶されるとみられ、2026 の起動では
+  表示されませんでした（[Findings「Preferences」「その他の項目」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Preferences.md#その他の項目)）。
+- 「その他」の**「取り消し不可の警告を表示」**（既定は入）は変更しません。不要情報消去・クラスとレイヤの削除・単位の変更のいずれでも、
+  この設定による警告は表示されず、抑止の対象となるダイアログが見つかっていないためです（同じ節）。
 - 環境設定の「保存された設定をリセット」（Reset Saved Settings）は、ダイアログの位置や「今後表示しない」の選択を既定に戻します。
   推奨設定を適用した後は使用しません。
 
