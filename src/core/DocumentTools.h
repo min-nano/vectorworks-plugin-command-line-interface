@@ -27,7 +27,8 @@ namespace VwCli::core {
 // 保存・閉じることができる）。
 inline constexpr ToolSpec kDocumentsSpec{
     "documents",
-    "開いている図面の一覧（名前・パス・ディスクのファイルに結び付いていないか・前面か）を返す",
+    "開いている図面の一覧（名前・パス・ディスクのファイルに結び付いていないか・識別子 "
+    "ref・前面か）を返す",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 inline constexpr ToolSpec kSaveSpec{
@@ -230,7 +231,7 @@ bool clearClosedDocuments(Documents &docs);
 // documentName は path の最後の区切り文字より後方（documents の name）。
 std::string documentName(std::string_view path);
 
-// documentJson は図面の項目 {"name","path","untitled"}（documents の結果の項目と、quit の
+// documentJson は図面の項目 {"name","path","untitled","ref"}（documents の結果の項目と、quit の
 // documents_open の detail の項目に共通の部分）。
 Json documentJson(const OpenDocument &open);
 

@@ -23,6 +23,12 @@ struct Target {
 	std::int32_t front = 0;
 };
 
+// documentLabel は失敗の文言で図面を示す文字列（パスと ref）。パスが重複する図面・パスが空の図面も
+// 識別できるように ref を併記する。
+std::string documentLabel(const OpenDocument &open) {
+	return open.path + "（ref " + std::to_string(open.ref) + "）";
+}
+
 // findTarget は document に一致する図面を 1 つ探索する。ref を指定しなければ、path が document に
 // 完全に一致する図面を探索し、存在しなければ invalid_args、2 枚以上ならば internal
 // （document_ambiguous）で失敗する。undone は失敗の文言の動詞（「保存し」「閉じ」）。パスを
@@ -150,7 +156,8 @@ bool bringForward(Documents &docs, const Target &target, FrontGuard &guard, Tool
 	}
 	guard.restore(after);
 	args::fail(status, ErrorCode::Internal,
-	           "図面 " + target.document.path + " を前面にできませんでした（SwitchToOpenFile）");
+	           "図面 " + documentLabel(target.document) +
+	               " を前面にできませんでした（SwitchToOpenFile）");
 	return false;
 }
 
@@ -406,7 +413,6 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	args::Reader reader(args, kCloseSpec.name, status);
 	reader.onlyKnown({"document", "ref"});
 	DocumentSpec spec = readDocument(reader);
-	const std::string &document = spec.path;
 	if (!reader.ok()) {
 		return Json();
 	}
@@ -430,7 +436,8 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	guard.restore(after);
 	// 閉じたか否かは ref で判定する（path が重複する図面の一方を閉じた場合も判定できるように）。
 	if (std::ranges::find(after, target.document.ref, &OpenDocument::ref) != after.end()) {
-		args::failWithReason(status, kNotClosed, "図面 " + document + " が閉じませんでした");
+		args::failWithReason(status, kNotClosed,
+		                     "図面 " + documentLabel(target.document) + " が閉じませんでした");
 		return Json();
 	}
 	// 最後の図面を閉じた場合は、閉じた順序に起因して内部に残存した図面を後処理する（残置すると、
@@ -617,7 +624,8 @@ Json activate(const Json &args, Documents &docs, ToolStatus &status) {
 	             });
 	if (!front) {
 		args::fail(status, ErrorCode::Internal,
-		           "図面 " + document + " を前面にできませんでした（SwitchToOpenFile）");
+		           "図面 " + documentLabel(target.document) +
+		               " を前面にできませんでした（SwitchToOpenFile）");
 		return Json();
 	}
 	return result;
