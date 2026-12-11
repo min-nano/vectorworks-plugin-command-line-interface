@@ -146,7 +146,8 @@ jobs:
         run: |
           set -eu
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVW_SDK_DIR="$VW_SDK_DIR" \
-            -DVW_BUILD_VERSION="$VERSION" -DVW_BUILD_BRANCH="$BRANCH"
+            -DVW_BUILD_VERSION="$VERSION" -DVW_BUILD_BRANCH="$BRANCH" \
+            -DVW_EDITION="$YEAR"
           cmake --build build --target VwCli --parallel "$(sysctl -n hw.ncpu)"
           # アドホック署名（Developer ID と公証は行わない）。.vwr を格納した後に署名し、リソースまで
           # 封印する。
@@ -241,7 +242,8 @@ jobs:
         run: |
           set -eu
           cmake -S . -B build -A x64 -DVW_SDK_DIR="$VW_SDK_DIR" \
-            -DVW_BUILD_VERSION="$VERSION" -DVW_BUILD_BRANCH="$BRANCH"
+            -DVW_BUILD_VERSION="$VERSION" -DVW_BUILD_BRANCH="$BRANCH" \
+            -DVW_EDITION="$YEAR"
           cmake --build build --config Release --target VwCli --parallel
           cp build/Release/cli.vlb build/Release/cli.vwr stage/
       - name: cli

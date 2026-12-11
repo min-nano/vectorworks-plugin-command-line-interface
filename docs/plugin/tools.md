@@ -778,8 +778,10 @@ vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\npr
 - **出力。** `stdout`・`stderr` は、スクリプトが `sys.stdout`・`sys.stderr` に書き込んだ内容（`print` など）です。それぞれ
   1 MiB（UTF-8 の文字の境界）で切り詰め、切り詰めたら `stdout_truncated`・`stderr_truncated` を `true` で追加します
   （`error_output`・`traceback` も同じ）。`sys.stdin` は空で、`input()` は待機せずに `EOFError` になります。
-  `vs.*` が失敗した場合に Vectorworks が `stderr` へ書き込む枠には、包みの枠（`File "<string>"`・`_vw_run`）も含まれます。利用者の
-  ソースの枠は `<script>` で区別します（包みの枠を除外するかは [#179](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/179)）。
+  `vs.*` に型の合わない引数（ハンドルの代わりに整数など）を渡すと、Vectorworks は例外を送出せずに、その時点の呼び出しの履歴を
+  `stderr` へ書き込みます。履歴の内、包みの枠（`File "<string>"` の `<module>` と `_vw_run` の 2 行）は除き、利用者のソースの枠
+  （`<script>`）から返します。末尾の `File "<string>", line 1, in <module>` は包みのものではない（Vectorworks の内部の枠と見込まれる）ため、
+  そのまま返します（[#179](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/179)）。
 
 ### 実行の方法
 
