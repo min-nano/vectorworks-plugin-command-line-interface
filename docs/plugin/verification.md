@@ -165,7 +165,9 @@ mac でも Windows でも、起動の途中に「開発元不明のプラグイ�
 - 図面を 2 枚開き、裏の図面の `path` を `document` に渡して `import vs` と `vs.Rect(0, 0, 100, 100)`・`print(vs.NumObj(vs.ActLayer()))`
   を実行すると、矩形が指定した図面のみに作成され、`stdout` に数が返り、前面の図面とそのカレントレイヤが実行の前後で変わらない。
 - その図面で取り消しを 1 回押すと、スクリプトが作成したもの（レイヤ 2 枚と矩形など）が全て戻る。途中で例外になったスクリプトも、
-  それまでに作成したものが 1 回で戻る。ステータスバーに「取り消し: vw2026: run_script」と表示される。
+  それまでに作成したものが 1 回で戻る。ステータスバーに「取り消し: vw2026: run_script」（2025 では「vw2025: run_script」）と表示される。
+- `import vs` と `vs.HMove(0, 1, 1)`（ハンドルの代わりに整数）を実行すると、`ok` が真で、`stderr` が `File "<script>", line 2` から
+  始まり、包みの枠（`File "<string>", line 68, in <module>`・`line 26, in _vw_run`）を含まない。
 - 図面を変更しないスクリプト（`print` のみ）は取り消しの段を積まず（その後の取り消しは利用者の直前の操作を戻す）、図面を破損しない。
 - 既存の図形を変更するスクリプト（`vs.HMove`・`vs.SetName` など）の後の取り消しで、変更が 1 回で戻り、図面を破損しない
   （[Findings「undo」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#undo)の

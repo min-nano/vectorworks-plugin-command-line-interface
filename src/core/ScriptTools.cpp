@@ -3,6 +3,7 @@
 #include "core/Args.h"
 #include "core/Files.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -99,6 +100,22 @@ def _vw_run(encoded):
 
 _vw_run(')";
 constexpr std::string_view kWrapperTail = "')\n";
+
+// 包みの _vw_run の呼び出し（最後の行）と、その中の exec の印。
+constexpr std::string_view kWrapperCall = "_vw_run('";
+constexpr std::string_view kWrapperExec = "exec(code";
+// 印が包みから無くなったらビルドを失敗させる（除く枠が黙って一致しなくなることを防ぐ）。
+static_assert(kWrapperHead.find(kWrapperCall) != std::string_view::npos &&
+                  kWrapperHead.find(kWrapperExec) != std::string_view::npos,
+              "stripWrapperFrames: the wrapper no longer contains the call or the exec");
+// 印のある行の番号（1 から数える）。包みを書き換えても行番号を手で直さずに済むように、
+// kWrapperHead から数える（コンパイル時に決まる）。
+constexpr std::size_t kWrapperCallLine =
+    1 + static_cast<std::size_t>(std::count(
+            kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(kWrapperCall), '\n'));
+constexpr std::size_t kWrapperExecLine =
+    1 + static_cast<std::size_t>(std::count(
+            kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(kWrapperExec), '\n'));
 
 // kMaxResultDepth は結果の JSON の入れ子の深さの上限（包みが書き出すのはオブジェクト 1 段のみ）。
 constexpr int kMaxResultDepth = 4;
@@ -279,6 +296,27 @@ std::string wrapScript(std::string_view source) {
 	return out;
 }
 
+std::string stripWrapperFrames(std::string_view text) {
+	// 包みのモジュールは Vectorworks が "<string>" の名前で実行する。_vw_run の呼び出しは
+	// kWrapperHead の最後の行、exec は _vw_run の中の行。
+	const std::string frames = "  File \"<string>\", line " + std::to_string(kWrapperCallLine) +
+	                           ", in <module>\n  File \"<string>\", line " +
+	                           std::to_string(kWrapperExecLine) + ", in _vw_run\n";
+	std::string out;
+	out.reserve(text.size());
+	std::size_t from = 0;
+	for (std::size_t at = text.find(frames); at != std::string_view::npos;
+	     at = text.find(frames, at + 1)) {
+		if (at < from || (at != 0 && text[at - 1] != '\n')) {
+			continue;
+		}
+		out.append(text.substr(from, at - from));
+		from = at + frames.size();
+	}
+	out.append(text.substr(from));
+	return out;
+}
+
 bool truncateUtf8(std::string &text, std::size_t max) {
 	if (text.size() <= max) {
 		return false;
@@ -375,7 +413,7 @@ Json runScript(const Json &args, Documents &docs, ScriptEngine &engine, ToolStat
 		}
 	}
 	putOutput(out, "stdout", stringField(parsed, "stdout"));
-	putOutput(out, "stderr", stringField(parsed, "stderr"));
+	putOutput(out, "stderr", stripWrapperFrames(stringField(parsed, "stderr")));
 	if (errorOutput) {
 		putOutput(out, "error_output", *errorOutput);
 	}

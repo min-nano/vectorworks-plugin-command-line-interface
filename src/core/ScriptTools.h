@@ -39,8 +39,17 @@ inline constexpr std::string_view kScriptError = "script_error";
 inline constexpr std::string_view kScriptNotRun = "script_not_run";
 
 // kRunScriptUndoName は run_script が開く undo の記録の名前（ステータスバーの「取り消し: <名前>」に
-// 表示される）。
-inline constexpr std::string_view kRunScriptUndoName = "vw2026: run_script";
+// 表示される）。CLI のコマンド名と揃えるため、版（VWCLI_EDITION。CMake の VW_EDITION）を含める
+// （2025 は vw2025: run_script。docs/plugin/editions.md）。
+#ifndef VWCLI_EDITION
+#error "VWCLI_EDITION is not defined (CMakeLists.txt defines it from VW_EDITION)"
+#endif
+inline constexpr std::string_view kRunScriptUndoName = "vw" VWCLI_EDITION ": run_script";
+// 版の値の誤り（引用符の欠落など）を、テストを実行しない 2025 のプラグインのビルドでも検出する。
+// 比較には compare を使用する（SDK のヘッダが const char* との等号を多重定義しており、
+// プラグインのビルドでは == が曖昧になる）。
+static_assert(kRunScriptUndoName.compare("vw2026: run_script") == 0 ||
+              kRunScriptUndoName.compare("vw2025: run_script") == 0);
 
 // kResultMarker は包みが結果の JSON の行の先頭に付ける印。
 inline constexpr std::string_view kResultMarker = "VW2026_RUN_SCRIPT_RESULT ";
@@ -93,6 +102,13 @@ std::string base64(std::string_view data);
 // 停止する）・その他の例外を捕捉する。sys.stdout・sys.stderr を差し替えて出力を集め、最後に
 // kResultMarker に続けて 1 行の JSON（ASCII）を元の stdout へ書き出す。
 std::string wrapScript(std::string_view source);
+
+// stripWrapperFrames は stderr から包みの枠（呼び出しの履歴の内、包みのモジュールの _vw_run の
+// 呼び出しと、その中の exec の 2 行）を除く。vs.* に型の合わない引数を渡すと、Vectorworks は
+// 例外を送出せずに、その時点の呼び出しの履歴を sys.stderr（包みの StringIO）へ書き込むため、
+// 利用者のソースの枠（<script>）の前に包みの枠が並ぶ（#179）。除くのは、行の先頭から始まり、
+// 包みの行番号と関数名が一致する 2 行の並びのみとする（利用者の出力を誤って除かないように）。
+std::string stripWrapperFrames(std::string_view text);
 
 // truncateUtf8 は text を max バイト以下に、UTF-8 の文字の境界で切り詰める。切り詰めたら真。
 bool truncateUtf8(std::string &text, std::size_t max);

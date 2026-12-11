@@ -41,6 +41,9 @@ FakeDocuments sample() {
 	return docs;
 }
 
+// undoAction は undo の記録を開いたことを表す擬似 ScriptEngine の記録（名前は版から定まる）。
+std::string undoAction() { return "undo " + std::string(VwCli::core::kRunScriptUndoName); }
+
 // resultOut は包みが元の stdout へ書き出す結果の行（ロガーの stdout）。
 std::string resultOut(std::string_view json) {
 	return "\n" + std::string(VwCli::core::kResultMarker) + std::string(json) + "\n";
@@ -147,6 +150,62 @@ TEST(TruncateUtf8BacksOffToACharacterBoundary) {
 	CHECK_EQ(text, std::string("ab"));
 }
 
+TEST(RunScriptUndoNameFollowsTheEdition) {
+	// CLI のコマンド名（vw2026・vw2025）と揃える（docs/plugin/editions.md）。
+	const std::string_view expected = std::string_view(VWCLI_EDITION) == "2025"
+	                                      ? std::string_view("vw2025: run_script")
+	                                      : std::string_view("vw2026: run_script");
+	CHECK_EQ(VwCli::core::kRunScriptUndoName, expected);
+}
+
+// kWrapperFrames は Windows・Vectorworks 2026 の実機で vs.HMove(0, 1, 1) が stderr に書き込んだ
+// 履歴の内、包みの枠の 2 行（#179。行番号は包みのモジュールの _vw_run の呼び出しと exec の行）。
+constexpr std::string_view kWrapperFrames =
+    "  File \"<string>\", line 68, in <module>\n  File \"<string>\", line 26, in _vw_run\n";
+
+TEST(StripWrapperFramesRemovesOnlyTheWrapperFrames) {
+	using VwCli::core::stripWrapperFrames;
+	const std::string user = "  File \"<script>\", line 4, in <module>\n    f()\n"
+	                         "  File \"<script>\", line 3, in f\n    vs.HMove(0,1,1)\n"
+	                         "  File \"<string>\", line 1, in <module>\n";
+	CHECK_EQ(stripWrapperFrames(std::string(kWrapperFrames) + user), user);
+	// 2 回書き込まれた場合は、いずれも除く。前後の利用者の出力は残す。
+	CHECK_EQ(stripWrapperFrames("warn\n" + std::string(kWrapperFrames) + user +
+	                            std::string(kWrapperFrames) + user + "end"),
+	         "warn\n" + user + user + "end");
+	CHECK_EQ(stripWrapperFrames(""), std::string());
+	CHECK_EQ(stripWrapperFrames("warn\n"), std::string("warn\n"));
+}
+
+TEST(StripWrapperFramesKeepsOtherFrames) {
+	using VwCli::core::stripWrapperFrames;
+	// 行の途中から始まるもの・片方の行のみ・行番号の異なるものは、包みの枠ではないため残す。
+	const std::string midLine = "x" + std::string(kWrapperFrames);
+	CHECK_EQ(stripWrapperFrames(midLine), midLine);
+	const std::string callOnly = "  File \"<string>\", line 68, in <module>\n";
+	CHECK_EQ(stripWrapperFrames(callOnly), callOnly);
+	const std::string other =
+	    "  File \"<string>\", line 69, in <module>\n  File \"<string>\", line 26, in _vw_run\n";
+	CHECK_EQ(stripWrapperFrames(other), other);
+}
+
+TEST(RunScriptStripsWrapperFramesFromStderr) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	const std::string user = R"(  File \"<script>\", line 2, in <module>\n    vs.HMove(0,1,1)\n)"
+	                         R"(  File \"<string>\", line 1, in <module>\n)";
+	const std::string wrapper = R"(  File \"<string>\", line 68, in <module>\n)"
+	                            R"(  File \"<string>\", line 26, in _vw_run\n)";
+	engine.output.out =
+	    resultOut(R"({"kind":"ok","stdout":"","stderr":")" + wrapper + user + R"("})");
+	ToolStatus status;
+	Json result = VwCli::core::runScript(args("/Users/me/plan.vwx", "import vs\nvs.HMove(0,1,1)"),
+	                                     docs, engine, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result,
+	         must(R"({"document":"/Users/me/plan.vwx","stdout":"","stderr":")" + user + R"("})"));
+}
+
 TEST(RunScriptRunsInTheNamedDocumentAndRestoresTheFront) {
 	FakeDocuments docs = sample();
 	FakeEngine engine(docs);
@@ -158,8 +217,8 @@ TEST(RunScriptRunsInTheNamedDocumentAndRestoresTheFront) {
 	CHECK_EQ(result,
 	         must(R"({"document":"/Users/me/other.vwx","stdout":"1\n","stderr":"warn\n"})"));
 	// 前面にしてから undo の記録を開き、閉じてから前面を戻す。
-	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "undo vw2026: run_script",
-	                                                   "run", "end undo", "switch 11"}));
+	CHECK_EQ(docs.actions(),
+	         (std::vector<std::string>{"switch 22", undoAction(), "run", "end undo", "switch 11"}));
 	CHECK_EQ(engine.wrapped, VwCli::core::wrapScript("print(1)"));
 }
 
@@ -171,8 +230,7 @@ TEST(RunScriptRunsInTheFrontDocumentWithoutSwitching) {
 	Json result = VwCli::core::runScript(args("/Users/me/plan.vwx", ""), docs, engine, status);
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(result, must(R"({"document":"/Users/me/plan.vwx","stdout":"","stderr":""})"));
-	CHECK_EQ(docs.actions(),
-	         (std::vector<std::string>{"undo vw2026: run_script", "run", "end undo"}));
+	CHECK_EQ(docs.actions(), (std::vector<std::string>{undoAction(), "run", "end undo"}));
 }
 
 TEST(RunScriptRejectsBadArguments) {
@@ -261,8 +319,8 @@ TEST(RunScriptReportsAnExceptionWithTheTraceback) {
 	         must(R"({"reason":"script_error","kind":"error","type":"RuntimeError",)"
 	              R"("message":"だめ","line":2,"traceback":"Traceback ...\nRuntimeError: だめ\n",)"
 	              R"("stdout":"1\n","stderr":""})"));
-	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "undo vw2026: run_script",
-	                                                   "run", "end undo", "switch 11"}));
+	CHECK_EQ(docs.actions(),
+	         (std::vector<std::string>{"switch 22", undoAction(), "run", "end undo", "switch 11"}));
 }
 
 TEST(RunScriptReportsAnExceptionWithoutALine) {
@@ -371,8 +429,8 @@ TEST(RunScriptClosesTheUndoAndRestoresTheFrontWhenRunningThrows) {
 		threw = true;
 	}
 	CHECK(threw);
-	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "undo vw2026: run_script",
-	                                                   "run", "end undo", "switch 11"}));
+	CHECK_EQ(docs.actions(),
+	         (std::vector<std::string>{"switch 22", undoAction(), "run", "end undo", "switch 11"}));
 }
 
 TEST(RunScriptReturnsTheErrorOutputOnlyWhenItChanged) {
@@ -544,6 +602,6 @@ TEST(RunScriptKeepsTheOriginalExceptionWhenTheUndoCannotBeClosed) {
 		original = false;
 	}
 	CHECK(original);
-	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "undo vw2026: run_script",
-	                                                   "run", "end undo", "switch 11"}));
+	CHECK_EQ(docs.actions(),
+	         (std::vector<std::string>{"switch 22", undoAction(), "run", "end undo", "switch 11"}));
 }

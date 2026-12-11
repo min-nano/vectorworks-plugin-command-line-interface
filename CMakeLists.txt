@@ -27,6 +27,12 @@ option(VW_BUILD_FUZZERS "Build the libFuzzer targets (clang only)" OFF)
 option(VW_ENABLE_SANITIZERS "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(VW_ENABLE_COVERAGE "Build for coverage (clang source-based coverage, or MSVC with /PROFILE)" OFF)
 option(VW_ENABLE_PCH "Precompile the SDK headers for the plug-in" ON)
+# Vectorworks の版（docs/plugin/editions.md）。プラグインのソースは版に依らず、版から定まる名前
+# （run_script の取り消しの名前）のみをこの値から決定する。CI はマトリクスの版を渡す。
+set(VW_EDITION "2026" CACHE STRING "Vectorworks edition the plug-in is built for (2026 or 2025)")
+if(NOT VW_EDITION MATCHES "^(2025|2026)$")
+	message(FATAL_ERROR "VW_EDITION must be 2025 or 2026 (got ${VW_EDITION})")
+endif()
 
 # mac のプラグインは arm64 のみ（SDK リファレンスの plugin/ が実機で読み込まれている構成）。
 # project() より前に決定する。テストのみのビルドはローカル環境のアーキテクチャのまま。
@@ -126,6 +132,7 @@ elseif(WIN32)
 	target_compile_definitions(VwCliCore PUBLIC VWCLI_HAS_PATH_COMPARE=1)
 endif()
 target_include_directories(VwCliCore PUBLIC src)
+target_compile_definitions(VwCliCore PUBLIC VWCLI_EDITION="${VW_EDITION}")
 vw_strict(VwCliCore)
 
 # --- プラグイン（SDK に依存する） -------------------------------------------------------------
