@@ -41,7 +41,8 @@ TEST(PingReportsTheCurrentLayer) {
 	Json result = VwCli::core::ping(Json::object(), ToolContext{false, {}}, facts("1F"), status);
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(result,
-	         must(pingText(R"("session":false,"document_open":true,"current_layer":"1F"})")));
+	         must(pingText(
+	             R"("session":false,"started":false,"document_open":true,"current_layer":"1F"})")));
 }
 
 TEST(PingWithoutADocumentHasNoLayer) {
@@ -50,7 +51,8 @@ TEST(PingWithoutADocumentHasNoLayer) {
 	    VwCli::core::ping(Json::object(), ToolContext{true, {}}, facts(std::nullopt), status);
 	CHECK(status.code == ErrorCode::None);
 	CHECK_EQ(result,
-	         must(pingText(R"("session":true,"document_open":false,"current_layer":null})")));
+	         must(pingText(
+	             R"("session":true,"started":false,"document_open":false,"current_layer":null})")));
 }
 
 // 名前の空のレイヤも図面が開いている（null ではなく空の文字列）。
@@ -66,8 +68,9 @@ TEST(PingKeepsAnEmptyLayerName) {
 TEST(PingWritesTheFieldsInTheDocumentedOrder) {
 	ToolStatus status;
 	Json result = VwCli::core::ping(Json::object(), ToolContext{false, {}}, facts("1F"), status);
-	CHECK_EQ(result.dump(),
-	         pingText(R"("session":false,"document_open":true,"current_layer":"1F"})"));
+	CHECK_EQ(
+	    result.dump(),
+	    pingText(R"("session":false,"started":false,"document_open":true,"current_layer":"1F"})"));
 }
 
 TEST(PingRejectsUnknownArguments) {
@@ -78,4 +81,19 @@ TEST(PingRejectsUnknownArguments) {
 	// 文言は他のツールと同じ args::Reader の形式（docs/plugin/tools.md「共通の規則」）。
 	CHECK_EQ(status.message, std::string("ping の引数が誤っています: 未知の引数 verbose"));
 	CHECK(result.isNull());
+}
+
+// started は起動を終えたか（最初の kNotifyBeforePendingUpdate。docs/plugin/tools.md「ping」）。
+// 起動の途中も応答し、呼び出し元は偽の間「開発元不明のプラグイン」のダイアログなどを待機する。
+TEST(PingReportsWhetherVectorworksHasStarted) {
+	ToolStatus status;
+	VwCli::core::Startup started{true, true};
+	Json result =
+	    VwCli::core::ping(Json::object(), ToolContext{false, started}, facts("1F"), status);
+	REQUIRE(result.isObject());
+	CHECK_EQ(*result.find("started"), Json::boolean(true));
+	VwCli::core::Startup starting{false, true};
+	result = VwCli::core::ping(Json::object(), ToolContext{false, starting}, facts("1F"), status);
+	REQUIRE(result.isObject());
+	CHECK_EQ(*result.find("started"), Json::boolean(false));
 }
