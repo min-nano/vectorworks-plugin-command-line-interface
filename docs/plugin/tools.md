@@ -95,7 +95,7 @@
 ## `ping`
 
 ```json
-{"version":"abc1234","branch":"main","protocol":7,"pid":4242,"session":false,"document_open":true,"current_layer":"1F"}
+{"version":"abc1234","branch":"main","protocol":7,"pid":4242,"session":false,"started":true,"document_open":true,"current_layer":"1F"}
 ```
 
 | フィールド | 値 |
@@ -105,13 +105,14 @@
 | `protocol` | 通信規則の版（[通信規則「版」](../protocol.md#版)） |
 | `pid` | 受付処理を行っている Vectorworks のプロセス ID（2 つ起動している場合にどちらが受け付けているかが判別できる） |
 | `session` | セッション ID を発行しているか（[通信規則「占有」](../protocol.md#占有セッション)）。`ping` は占有によらず全ての呼び出し元に応答する |
+| `started` | Vectorworks が起動を完了したか（最初の `kNotifyBeforePendingUpdate` を受け取ったか。`quit` の `starting` と同じ判定。[`quit`](#quit)）。起動画面・Cineware の起動の待機中は偽で応答し、「開発元不明のプラグイン」のダイアログの表示中は `busy` で拒否されます（Vectorworks 自身のモーダルのダイアログ）。呼び出し元が起動の完了を待機する手順は `vw2026 help launch`・[推奨設定「起動の手順」](../recommended-settings.md#起動の手順開発元不明のプラグイン) |
 | `document_open` | 図面が開いているか（`GetCurrentLayer()` が `nullptr` でないか。[共通の規則](#共通の規則)の検証の順の 2） |
 | `current_layer` | 現在のレイヤの名前。図面が開いていなければ `null` |
 
 図面が無い場合は次のように応答します（`GetCurrentLayer()` は異常終了せずに `nullptr` を返します）。
 
 ```json
-{"version":"abc1234","branch":"main","protocol":7,"pid":4242,"session":false,"document_open":false,"current_layer":null}
+{"version":"abc1234","branch":"main","protocol":7,"pid":4242,"session":false,"started":true,"document_open":false,"current_layer":null}
 ```
 
 例の `protocol` は記述した時点の版です（[通信規則「版」](../protocol.md#版)）。
