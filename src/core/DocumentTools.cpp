@@ -23,26 +23,63 @@ struct Target {
 	std::int32_t front = 0;
 };
 
-// findTarget は document に完全に一致する図面を 1 つ探索する。存在しなければ invalid_args、
-// 2 枚以上ならば internal（document_ambiguous）で失敗する。undone は失敗の文言の動詞（「保存し」
-// 「閉じ」）。パスを読み取れなかった図面（path が空）は指定できないため、一致の対象から除外する
-// （空の document でその図面を閉じられないように）。
-Target findTarget(const std::vector<OpenDocument> &list, const std::string &document,
+// documentLabel は失敗の文言で図面を示す文字列（パスと ref）。パスが重複する図面・パスが空の図面も
+// 識別できるように ref を併記する。
+std::string documentLabel(const OpenDocument &open) {
+	return open.path + "（ref " + std::to_string(open.ref) + "）";
+}
+
+// findTarget は document に一致する図面を 1 つ探索する。ref を指定しなければ、path が document に
+// 完全に一致する図面を探索し、存在しなければ invalid_args、2 枚以上ならば internal
+// （document_ambiguous）で失敗する。undone は失敗の文言の動詞（「保存し」「閉じ」）。パスを
+// 読み取れなかった図面（path が空）は ref なしでは指定できないため、一致の対象から除外する（空の
+// document でその図面を閉じられないように）。ref を指定すれば、ref の図面を探索し、存在しない場合と
+// path が document と一致しない場合に invalid_args で失敗する（ref は図面ごとに異なるため、2 枚以上
+// にはならない。path との照合は、起動をまたいで持ち回った ref が別の図面を指すことを防ぐ）。
+Target findTarget(const std::vector<OpenDocument> &list, const DocumentSpec &spec,
                   std::string_view tool, std::string_view undone, ToolStatus &status) {
 	Target target;
-	std::optional<std::size_t> at = args::findOne(
-	    list, [&](const OpenDocument &open) { return !open.path.empty() && open.path == document; },
-	    tool,
-	    [&] {
-		    return "開いている図面に " + document +
-			       " がありません（documents の path を渡してください）";
-	    },
-	    kDocumentAmbiguous,
-	    [&](int matches) {
-		    return "パスが " + document + " の図面が " + std::to_string(matches) +
-			       " 枚あるので、どれも" + std::string(undone) + "ませんでした";
-	    },
-	    status);
+	const std::string &document = spec.path;
+	std::optional<std::size_t> at;
+	if (spec.ref) {
+		std::int32_t ref = *spec.ref;
+		at = args::findOne(
+		    list, [&](const OpenDocument &open) { return open.ref == ref; }, tool,
+		    [&] {
+			    return "開いている図面に ref " + std::to_string(ref) +
+				       " がありません（閉じたか、別の起動の値です。documents の ref "
+				       "を渡してください）";
+		    },
+		    kDocumentAmbiguous,
+		    [&](int matches) {
+			    return "ref が " + std::to_string(ref) + " の図面が " + std::to_string(matches) +
+				       " 枚あるので、どれも" + std::string(undone) + "ませんでした";
+		    },
+		    status);
+		if (at && list[*at].path != document) {
+			args::fail(status, ErrorCode::InvalidArgs,
+			           std::string(tool) + " の引数が誤っています: ref " + std::to_string(ref) +
+			               " の図面のパスは " + list[*at].path + " で、document の " + document +
+			               " と一致しません（documents の path と ref を組で渡してください）");
+			at.reset();
+		}
+	} else {
+		at = args::findOne(
+		    list,
+		    [&](const OpenDocument &open) { return !open.path.empty() && open.path == document; },
+		    tool,
+		    [&] {
+			    return "開いている図面に " + document +
+				       " がありません（documents の path を渡してください）";
+		    },
+		    kDocumentAmbiguous,
+		    [&](int matches) {
+			    return "パスが " + document + " の図面が " + std::to_string(matches) +
+				       " 枚あるので、どれも" + std::string(undone) +
+				       "ませんでした（documents の ref を併せて渡すと指定できます）";
+		    },
+		    status);
+	}
 	if (!at) {
 		return target;
 	}
@@ -119,7 +156,8 @@ bool bringForward(Documents &docs, const Target &target, FrontGuard &guard, Tool
 	}
 	guard.restore(after);
 	args::fail(status, ErrorCode::Internal,
-	           "図面 " + target.document.path + " を前面にできませんでした（SwitchToOpenFile）");
+	           "図面 " + documentLabel(target.document) +
+	               " を前面にできませんでした（SwitchToOpenFile）");
 	return false;
 }
 
@@ -265,6 +303,16 @@ bool clearClosedDocuments(Documents &docs) {
 	}
 }
 
+DocumentSpec readDocument(args::Reader &reader) {
+	DocumentSpec spec;
+	spec.path = reader.requiredString("document");
+	std::optional<std::int64_t> ref = reader.integer("ref", 0, kMaxIntegerArg);
+	if (ref) {
+		spec.ref = static_cast<std::int32_t>(*ref);
+	}
+	return spec;
+}
+
 std::string documentName(std::string_view path) {
 	for (std::size_t at = path.size(); at > 0; --at) {
 		if (files::isSeparator(path[at - 1])) {
@@ -277,7 +325,8 @@ std::string documentName(std::string_view path) {
 Json documentJson(const OpenDocument &open) {
 	return Json::object({{"name", Json::string(documentName(open.path))},
 	                     {"path", Json::string(open.path)},
-	                     {"untitled", Json::boolean(open.untitled)}});
+	                     {"untitled", Json::boolean(open.untitled)},
+	                     {"ref", Json::integer(open.ref)}});
 }
 
 Json documents(const Json &args, Documents &docs, ToolStatus &status) {
@@ -299,8 +348,9 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
           ToolStatus &status) {
 	// 1. 引数の形式（to の形式を含む）。
 	args::Reader reader(args, kSaveSpec.name, status);
-	reader.onlyKnown({"document", "to"});
-	std::string document = reader.requiredString("document");
+	reader.onlyKnown({"document", "ref", "to"});
+	DocumentSpec spec = readDocument(reader);
+	const std::string &document = spec.path;
 	std::string to = reader.requiredString("to");
 	if (!reader.ok()) {
 		return Json();
@@ -319,7 +369,7 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
 		return Json();
 	}
 	// 3. 指定する図面。
-	Target target = findTarget(before, document, kSaveSpec.name, "保存し", status);
+	Target target = findTarget(before, spec, kSaveSpec.name, "保存し", status);
 	if (!target.found) {
 		return Json();
 	}
@@ -361,8 +411,8 @@ Json save(const Json &args, Documents &docs, const SaveEnvironment &environment,
 
 Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	args::Reader reader(args, kCloseSpec.name, status);
-	reader.onlyKnown({"document"});
-	std::string document = reader.requiredString("document");
+	reader.onlyKnown({"document", "ref"});
+	DocumentSpec spec = readDocument(reader);
 	if (!reader.ok()) {
 		return Json();
 	}
@@ -371,7 +421,7 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 		args::noDocument(status);
 		return Json();
 	}
-	Target target = findTarget(before, document, kCloseSpec.name, "閉じ", status);
+	Target target = findTarget(before, spec, kCloseSpec.name, "閉じ", status);
 	if (!target.found) {
 		return Json();
 	}
@@ -384,8 +434,10 @@ Json close(const Json &args, Documents &docs, ToolStatus &status) {
 	// 戻り値では成否が判明しないため、閉じた後の一覧で判定する。
 	std::vector<OpenDocument> after = docs.list();
 	guard.restore(after);
-	if (std::ranges::find(after, document, &OpenDocument::path) != after.end()) {
-		args::failWithReason(status, kNotClosed, "図面 " + document + " が閉じませんでした");
+	// 閉じたか否かは ref で判定する（path が重複する図面の一方を閉じた場合も判定できるように）。
+	if (std::ranges::find(after, target.document.ref, &OpenDocument::ref) != after.end()) {
+		args::failWithReason(status, kNotClosed,
+		                     "図面 " + documentLabel(target.document) + " が閉じませんでした");
 		return Json();
 	}
 	// 最後の図面を閉じた場合は、閉じた順序に起因して内部に残存した図面を後処理する（残置すると、
@@ -543,8 +595,9 @@ Json openDocument(const Json &args, Documents &docs, const OpenEnvironment &envi
 
 Json activate(const Json &args, Documents &docs, ToolStatus &status) {
 	args::Reader reader(args, kActivateSpec.name, status);
-	reader.onlyKnown({"document"});
-	std::string document = reader.requiredString("document");
+	reader.onlyKnown({"document", "ref"});
+	DocumentSpec spec = readDocument(reader);
+	const std::string &document = spec.path;
 	if (!reader.ok()) {
 		return Json();
 	}
@@ -553,7 +606,7 @@ Json activate(const Json &args, Documents &docs, ToolStatus &status) {
 		args::noDocument(status);
 		return Json();
 	}
-	Target target = findTarget(before, document, kActivateSpec.name, "前面にし", status);
+	Target target = findTarget(before, spec, kActivateSpec.name, "前面にし", status);
 	if (!target.found) {
 		return Json();
 	}
@@ -571,13 +624,14 @@ Json activate(const Json &args, Documents &docs, ToolStatus &status) {
 	             });
 	if (!front) {
 		args::fail(status, ErrorCode::Internal,
-		           "図面 " + document + " を前面にできませんでした（SwitchToOpenFile）");
+		           "図面 " + documentLabel(target.document) +
+		               " を前面にできませんでした（SwitchToOpenFile）");
 		return Json();
 	}
 	return result;
 }
 
-bool inFront(Documents &docs, const std::string &document, std::string_view tool,
+bool inFront(Documents &docs, const DocumentSpec &document, std::string_view tool,
              std::string_view undone, ToolStatus &status, const std::function<void()> &operate) {
 	std::vector<OpenDocument> before = docs.list();
 	if (before.empty()) {
@@ -602,8 +656,9 @@ Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvir
                ToolStatus &status) {
 	// 1. 引数の形式（to の形式を含む）。
 	args::Reader reader(args, kExportPdfSpec.name, status);
-	reader.onlyKnown({"document", "sheets", "to"});
-	std::string document = reader.requiredString("document");
+	reader.onlyKnown({"document", "ref", "sheets", "to"});
+	DocumentSpec spec = readDocument(reader);
+	const std::string &document = spec.path;
 	std::vector<std::string> sheets = reader.requiredStrings("sheets");
 	std::string to = reader.requiredString("to");
 	if (!reader.ok()) {
@@ -624,7 +679,7 @@ Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvir
 	}
 	// 3. 指定する図面。シートレイヤは前面の図面からのみ読み取れ、前面でない図面のシートは書き出せ
 	// ないため、前面にしてから検証する（Findings「PDF Export」）。
-	Target target = findTarget(before, document, kExportPdfSpec.name, "書き出し", status);
+	Target target = findTarget(before, spec, kExportPdfSpec.name, "書き出し", status);
 	if (!target.found) {
 		return Json();
 	}

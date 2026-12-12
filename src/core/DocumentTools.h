@@ -7,6 +7,7 @@
 // 配置し、SDK の呼び出しは Documents と SheetPdf（src/tools/Documents.cpp が SDK で実装する）から
 // 受け取るため、無 SDK でテストできる。
 
+#include "core/Args.h"
 #include "core/Json.h"
 #include "core/SaveTarget.h"
 #include "core/Serve.h"
@@ -26,7 +27,8 @@ namespace VwCli::core {
 // 保存・閉じることができる）。
 inline constexpr ToolSpec kDocumentsSpec{
     "documents",
-    "開いている図面の一覧（名前・パス・ディスクのファイルに結び付いていないか・前面か）を返す",
+    "開いている図面の一覧（名前・パス・ディスクのファイルに結び付いていないか・識別子 "
+    "ref・前面か）を返す",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 inline constexpr ToolSpec kSaveSpec{
@@ -36,6 +38,7 @@ inline constexpr ToolSpec kSaveSpec{
     "保存すると図面のパスは to へ移り、前面の図面は保存の前に戻す",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
+    R"("ref":{"type":"integer","minimum":0,"description":"図面の識別子（documents の ref）。指定すると document と ref が共に一致する図面に作用する（path が他の図面と重複する図面・path が空の図面も指定できる）"},)"
     R"("to":{"type":"string","description":"保存先の新しいパス（絶対パス。拡張子は .vwx）"}},)"
     R"("required":["document","to"],"additionalProperties":false})",
     ToolKind::App};
@@ -46,7 +49,8 @@ inline constexpr ToolSpec kCloseSpec{
     "図面を閉じたら、Vectorworks の中に残存した閉じた図面も破棄する（変更も破棄する。ファイルは"
     "削除しない）。破棄しきれなければ、成功のまま結果に closed_documents_remain:true を含める",
     R"({"type":"object","properties":{)"
-    R"("document":{"type":"string","description":"図面のパス（documents の path）"}},)"
+    R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
+    R"("ref":{"type":"integer","minimum":0,"description":"図面の識別子（documents の ref）。指定すると document と ref が共に一致する図面に作用する（path が他の図面と重複する図面・path が空の図面も指定できる）"}},)"
     R"("required":["document"],"additionalProperties":false})",
     ToolKind::App};
 
@@ -67,7 +71,8 @@ inline constexpr ToolSpec kOpenSpec{
 inline constexpr ToolSpec kActivateSpec{
     "activate", "指定した図面を前面にする（読み取りツールが読み取る図面になる）。前面は戻さない",
     R"({"type":"object","properties":{)"
-    R"("document":{"type":"string","description":"図面のパス（documents の path）"}},)"
+    R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
+    R"("ref":{"type":"integer","minimum":0,"description":"図面の識別子（documents の ref）。指定すると document と ref が共に一致する図面に作用する（path が他の図面と重複する図面・path が空の図面も指定できる）"}},)"
     R"("required":["document"],"additionalProperties":false})",
     ToolKind::App};
 
@@ -79,6 +84,7 @@ inline constexpr ToolSpec kExportPdfSpec{
     "（ダイアログを表示しない。既存のファイルは拒否する）。前面の図面は書き出した後に戻す",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
+    R"("ref":{"type":"integer","minimum":0,"description":"図面の識別子（documents の ref）。指定すると document と ref が共に一致する図面に作用する（path が他の図面と重複する図面・path が空の図面も指定できる）"},)"
     R"("sheets":{"type":"array","items":{"type":"string"},"minItems":1,)"
     R"("description":"シートレイヤの名前（layers の kind が sheet の name）。この順に頁が並ぶ"},)"
     R"("to":{"type":"string","description":"書き出す先の新しいパス（絶対パス。拡張子は .pdf）"}},)"
@@ -122,6 +128,19 @@ struct OpenDocument {
 	// fFileRef（SwitchToOpenFile のキー）。
 	std::int32_t ref = 0;
 };
+
+// DocumentSpec は図面を指定する引数: document（documents の path。必須）と ref（documents の
+// ref。省略できる）。ref を指定すると、ref と path が共に一致する図面のみを対象とする。ref は
+// 同一の起動の中で閉じた図面のものが使い直されないため、閉じた後に渡されても別の図面を指さない。
+// 起動をまたいだ値は別の図面に付きうるため、path と組で照合する（SDK リファレンス Findings
+// 「Documents」の「GetOpenFilesList と fileRef」）。
+struct DocumentSpec {
+	std::string path;
+	std::optional<std::int32_t> ref;
+};
+
+// readDocument は引数 document と ref を読み取る（誤りは reader に記録する）。
+DocumentSpec readDocument(args::Reader &reader);
 
 // Documents は開いている図面に作用するインターフェース。1 回のツールの実行の中でのみ使用する。
 class Documents {
@@ -212,7 +231,7 @@ bool clearClosedDocuments(Documents &docs);
 // documentName は path の最後の区切り文字より後方（documents の name）。
 std::string documentName(std::string_view path);
 
-// documentJson は図面の項目 {"name","path","untitled"}（documents の結果の項目と、quit の
+// documentJson は図面の項目 {"name","path","untitled","ref"}（documents の結果の項目と、quit の
 // documents_open の detail の項目に共通の部分）。
 Json documentJson(const OpenDocument &open);
 
@@ -228,11 +247,12 @@ Json exportPdf(const Json &args, Documents &docs, SheetPdf &pdf, const SaveEnvir
 
 // inFront は図面を指定して作用するツールの共通の手順（save・close
 // と同じ）。開いている図面が無ければ no_document、document に一致する図面が無ければ invalid_args、2
-// 枚以上ならば document_ambiguous で 失敗する。一致すれば前面にしてから operate
+// 枚以上ならば document_ambiguous で 失敗する（ref を指定すれば、ref の図面が無い・path が
+// 一致しない場合に invalid_args で失敗する）。一致すれば前面にしてから operate
 // を呼び出し、いずれの経路で抜けても（operate が例外を
 // 送出した場合も）前面を指定前の図面へ戻す。前面にできなければ operate を呼び出さずに internal で
 // 失敗する。undone は失敗の文言の動詞（「実行し」）。operate を呼び出したら真。
-bool inFront(Documents &docs, const std::string &document, std::string_view tool,
+bool inFront(Documents &docs, const DocumentSpec &document, std::string_view tool,
              std::string_view undone, ToolStatus &status, const std::function<void()> &operate);
 
 }

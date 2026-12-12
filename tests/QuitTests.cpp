@@ -128,9 +128,9 @@ TEST(QuitRefusesWithDocumentsOpen) {
 	      std::string::npos);
 	CHECK_EQ(status.detail,
 	         must(R"({"reason":"documents_open","documents":[)"
-	              R"({"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false},)"
+	              R"({"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":11},)"
 	              R"({"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1",)"
-	              R"("untitled":true}]})"));
+	              R"("untitled":true,"ref":22}]})"));
 	CHECK(docs.actions().empty());
 }
 
@@ -175,7 +175,7 @@ TEST(QuitRefusesADocumentOpenedWhileClearing) {
 	CHECK(result.isNull());
 	CHECK_EQ(status.detail,
 	         must(R"({"reason":"documents_open","documents":[)"
-	              R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false}]})"));
+	              R"({"name":"new.vwx","path":"/Users/me/new.vwx","untitled":false,"ref":44}]})"));
 	CHECK_EQ(docs.actions(), (std::vector<std::string>{"close"}));
 }
 

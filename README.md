@@ -79,7 +79,7 @@ vw2026 tools
 ```bash
 # 開いている図面の一覧を取得する
 vw2026 call documents
-# {"documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true}],"count":1}
+# {"documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":2,"active":true}],"count":1}
 
 # レイヤの一覧を取得する
 vw2026 call layers
@@ -105,7 +105,7 @@ export VW2026_SESSION=<ID>
 
 # 図面を開いて前面にする（.sta を渡すと、それを元にした無題の図面が開く）
 vw2026 call open '{"path":"/Users/me/plan.vwx"}'
-# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true}
+# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":2,"active":true}
 
 # documents（または open）が返した path の図面を、新しいファイルへ保存する
 vw2026 call save '{"document":"/Users/me/plan.vwx","to":"/Users/me/plan-2.vwx"}'

@@ -333,8 +333,9 @@ bool truncateUtf8(std::string &text, std::size_t max) {
 Json runScript(const Json &args, Documents &docs, ScriptEngine &engine, ToolStatus &status) {
 	// 1. 引数の形式。
 	args::Reader reader(args, kRunScriptSpec.name, status);
-	reader.onlyKnown({"document", "source"});
-	std::string document = reader.requiredString("document");
+	reader.onlyKnown({"document", "ref", "source"});
+	DocumentSpec spec = readDocument(reader);
+	const std::string &document = spec.path;
 	std::string source = reader.requiredString("source");
 	if (!reader.ok()) {
 		return Json();
@@ -342,7 +343,7 @@ Json runScript(const Json &args, Documents &docs, ScriptEngine &engine, ToolStat
 	// 2〜3. 図面が存在しない・指定する図面。前面にしてから実行し、前面を戻す。undo の記録は前面の
 	// 図面のもの（文書ごと）であるため、前面にした後に開き、前面を戻す前に閉じる。
 	Captured captured;
-	bool ran = inFront(docs, document, kRunScriptSpec.name, "実行し", status, [&] {
+	bool ran = inFront(docs, spec, kRunScriptSpec.name, "実行し", status, [&] {
 		std::string errorOutputPath = engine.errorOutputPath();
 		captured.before = readErrorOutput(errorOutputPath);
 		UndoGuard undo(engine, kRunScriptUndoName);

@@ -20,12 +20,12 @@
 | `layer_objects` | read | `layer`（必須）・`limit`（既定 50）・`offset`（既定 0）・`type`（種別の番号。省略＝全ての種別） | `{"layer","unit":"mm","objects":[{"index","type","type_name","pio_name","name","class","bounds":{"left","right","top","bottom"}}],"returned","total"}`（同上） |
 | `object_counts` | read | `layer`（省略＝図面全体） | `{"layer"?,"types":[{"type","type_name","count"}],"total"}`（種別番号の昇順。同上） |
 | `documents` | read | なし | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
-| `open` | app | `path`（省略＝空の無題の図面） | `{"name","path","untitled","active"}`（[図面を開く・前面にするツール](#図面を開く前面にするツールopenactivate)） |
-| `activate` | app | `document`（必須） | `{"document"}`（同上） |
-| `save` | app | `document`（必須）・`to`（必須） | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
-| `close` | app | `document`（必須） | 同上 |
-| `export_pdf` | app | `document`（必須）・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
-| `run_script` | write | `document`（必須）・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
+| `open` | app | `path`（省略＝空の無題の図面） | `{"name","path","untitled","ref","active"}`（[図面を開く・前面にするツール](#図面を開く前面にするツールopenactivate)） |
+| `activate` | app | `document`（必須）・`ref` | `{"document"}`（同上） |
+| `save` | app | `document`（必須）・`ref`・`to`（必須） | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
+| `close` | app | `document`（必須）・`ref` | 同上 |
+| `export_pdf` | app | `document`（必須）・`ref`・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
+| `run_script` | write | `document`（必須）・`ref`・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
 | `quit` | app | なし | `{"quitting":true}`。図面が開いていれば `internal` で失敗し、`detail` に一覧（下記） |
 
 ## 共通の規則
@@ -288,7 +288,7 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
   `detail`。呼び出し元が閉じるべき図面を把握するため）。
 
   ```json
-  {"ok":false,"code":"internal","error":"図面が開いているので終了しませんでした。先に図面を閉じてください","detail":{"reason":"documents_open","documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false},{"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true}]}}
+  {"ok":false,"code":"internal","error":"図面が開いているので終了しませんでした。先に図面を閉じてください","detail":{"reason":"documents_open","documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":2},{"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true,"ref":9}]}}
   ```
 
   | フィールド | 値 |
@@ -297,6 +297,7 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
   | `documents[].name` | 図面の名前 |
   | `documents[].path` | 図面のパス（`documents` と同じ。`untitled` が真の図面は「アプリケーションのフォルダ＋名前」（「名称未設定 N」・「<元の名前> コピー 1」など）でファイルとしては存在しない） |
   | `documents[].untitled` | ディスクのファイルに関連付けられていない図面か（`documents` の `untitled` と同じ） |
+  | `documents[].ref` | 図面の識別子（`documents` の `ref` と同じ。`close` に `path` と組で渡す） |
 - **一覧が空でも、`close` で閉じた図面が Vectorworks の内部に残っていれば、終了を要求する前に後処理を行います**
   （[閉じた図面の後処理](#閉じた図面の後処理)）。上限の回数までに後処理が完了しなければ、終了を要求せずに `internal` で失敗し、
   `detail` に `{"reason":"closed_documents_remain"}` を付与します。後処理の後に再度一覧を参照し、図面が開いていれば
@@ -311,10 +312,8 @@ CLI はプログラムやスクリプトから使用するので、**保存の�
 - **図面を保存して閉じるのは呼び出し元です。** 保存するか破棄するかも呼び出し元が決定します（`quit` に保存・破棄の指定は設けず、
   CLI にも追加しない。[設計](../design.md#cli-のプリミティブ性の維持)）。残したい図面（変更）は `save` で新しいパスへ保存してから、
   全ての図面を[下記の `close`](#図面を操作するツールdocumentssaveclose)で閉じます。`close` は保存の確認を表示せず、未保存の変更を破棄します。
-- **`close` で指定できない図面が開いていると、CLI のみでは終了できません。** パスを読み取れなかった図面（`path` が空）と、
-  `path` が他の図面と重複する図面（`document_ambiguous`。別々のフォルダにある同名の古い版のファイルを開いたものなど）は
-  `close` で閉じられないので、開いている間 `quit` は `documents_open` で拒否され続けます。その図面は利用者が Vectorworks で閉じます
-  （呼び出し元が人に依頼する）。
+- **パスを読み取れなかった図面（`path` が空）と、`path` が他の図面と重複する図面も、`close` で閉じられます。** `detail` の
+  `documents[]` の `path` と `ref` を組で `close` に渡します（[`documents` の `ref`](#図面を操作するツールdocumentssaveclose)）。
 - **占有の中でのみ呼び出せます**（[通信規則「占有」](../protocol.md#占有セッション)。占有していなければ
   `no_session`、他が占有していれば `occupied` で拒否される）。Vectorworks が終了すれば占有も消滅します。
 - **終了の要求の処理中は拒否されます**（`busy`。[通信規則「Vectorworks が処理中」](../protocol.md#vectorworks-が処理中)）。
@@ -345,12 +344,12 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
 
 | ツール | 種類 | 引数 | 結果 |
 | --- | --- | --- | --- |
-| `documents` | read | なし | `{"documents":[{"name","path","untitled","active"}],"count"}` |
-| `save` | app | `document`（必須）・`to`（必須） | `{"document","path"}`（下記） |
-| `close` | app | `document`（必須） | `{"closed":true}`（閉じた図面が内部に残って後処理できなければ `"closed_documents_remain":true` も） |
+| `documents` | read | なし | `{"documents":[{"name","path","untitled","ref","active"}],"count"}` |
+| `save` | app | `document`（必須）・`ref`・`to`（必須） | `{"document","path"}`（下記） |
+| `close` | app | `document`（必須）・`ref` | `{"closed":true}`（閉じた図面が内部に残って後処理できなければ `"closed_documents_remain":true` も） |
 
 ```json
-{"documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true},{"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true,"active":false}],"count":2}
+{"documents":[{"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":2,"active":true},{"name":"名称未設定 1","path":"/Applications/Vectorworks 2026/名称未設定 1","untitled":true,"ref":9,"active":false}],"count":2}
 {"document":"/Applications/Vectorworks 2026/名称未設定 1","path":"/Users/me/tmp/a.vwx"}
 {"closed":true}
 ```
@@ -378,23 +377,30 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
   保存せずに閉じるので、利用者の古い版のファイルが置き換わることはありません。
   **`untitled` が真の図面の `path` は「アプリケーションのフォルダ＋名前」**で、ファイルとしては存在しません（名前は
   「名称未設定 N」・「<元の名前> コピー 1」・「<元の名前> v2026.vwx」など。N はセッション全体の連番で、開いている間は
-  重複しない）。**`untitled` が真の図面は、`path` が他の図面と重複することがあります**（下記。その図面は `save`・
-  `close` で指定できない）。呼び出し元が `path` をキーにして一覧を扱うと項目を取りこぼします。
+  重複しない）。**`untitled` が真の図面は、`path` が他の図面と重複することがあります**（下記。その図面は `ref` を併せて
+  指定する）。呼び出し元が `path` をキーにして一覧を扱うと項目を取りこぼします。一覧の項目を識別するキーは `ref` です。
+- **`ref`** は図面の識別子（`GetOpenFilesList` の `fFileRef`。0 以上の整数）です。図面ごとに異なり、`path` が重複する図面同士も
+  異なります。**同じ起動の中では、閉じた図面の `ref` が後に開いた図面に付くことはありません**が、**起動をまたぐと別の図面に同じ値が
+  付きえます**（[Findings「`GetOpenFilesList` と `fileRef`」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#getopenfileslist-と-fileref)）。連番ではなく、値に意味はありません。
 - **`document`** は対象の図面のパスで、`documents` の `path` を渡します。ディスクのファイルに関連付けられた図面同士は、
   パスで一意に定まります（同じファイル名で別のフォルダに保存した 2 枚も識別できる）。`documents` が返した文字列と
   **完全に一致**する図面を検索し（呼び出し元は `documents` の結果をそのまま渡す）、一致しなければ `invalid_args` で拒否します。パスを読み取れなかった図面（`documents` の `path` が空）は指定できず、空の `document` は
-  `invalid_args` で拒否します（空の文字列でその図面を閉じない）。
+  `invalid_args` で拒否します（空の文字列でその図面を閉じない。`ref` を併せて渡せば指定できる。下記）。
   - **`untitled` が真の図面のパスは、一意とは限りません**（Findings も、無題の図面を指定するなら
     `fileRef` の方が確実であるとしている。[Findings「指定した図面を保存する・閉じる」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#指定した図面を保存する閉じる前面に依存せず)）。
     Vectorworks がアプリケーションのフォルダと名前から生成するので、別々のフォルダにある同名の古い版のファイルを開いた
-    2 枚は、同じ `<アプリ>/<名前> v2026.vwx` になりえます（「名称未設定 N」の N は重複しない）。SDK リファレンスでは
-    確認しておらず、本プラグインの mac の実機での確認で、古い版の 2 枚は重複し、読み取り専用のファイルを開いたコピー
-    （「コピー N」）は重複しないことを観察したのみです。利用者がアプリケーションの
+    2 枚は、同じ `<アプリ>/<名前> v2026.vwx` になります（「名称未設定 N」の N は重複しない。読み取り専用のファイルを開いた
+    コピー（「コピー N」）も重複しない。[Findings「同じ名前の 2 枚」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Documents.md#同じ名前の-2-枚パスが重なるのは古い版だけfileref-なら名指せる326)）。利用者がアプリケーションの
     フォルダに同名のファイルを保存して開いていれば、`untitled` が偽の図面とも重複しえます。**`untitled` によらず、
     一致する図面が 2 枚以上あれば、いずれも保存・閉じることをせずに `internal` で失敗し、`detail` に `{"reason":"document_ambiguous"}`
     を付与します**（指定するものは実在するので `invalid_args` にしない。[共通の規則](#共通の規則)の 3 で、指定するものの
     実在の直後に検証する）。暗黙にいずれか 1 枚に作用させると、呼び出し元の意図しない図面を閉じうるためです。
-    呼び出し元は、利用者に一方を閉じてもらうなどして識別できるようにします。
+    呼び出し元は `ref` を併せて渡します（下記）。
+  - **`ref`**（省略できる）を渡すと、`ref` が一致し、かつ `path` が `document` と完全に一致する図面に作用します。`path` が重複する
+    図面・`path` が空の図面（`document` に空の文字列を渡す）も指定できます。`ref` の図面が無ければ（閉じた図面・別の起動の値）
+    `invalid_args`、`ref` の図面の `path` が `document` と一致しなければ `invalid_args` で拒否します。`path` と組で照合するのは、
+    起動をまたいで持ち回った `ref` が別の図面を指して、意図しない図面を閉じることを防ぐためです（`ref` は起動をまたぐと
+    使い直されうる。上記）。`documents`・`open`・`quit` の `detail` の項目の `path` と `ref` をそのまま渡します。
   - **`path` は正規化しません。** SDK が返した文字列をそのまま返します。Windows では、保存時に渡された
     文字列がそのまま残り、区切りのみが `\` に統一されます（ドライブ文字の大小・名前の大小・8.3 の短い名前は修正されない）。
     同じファイルでも、保存時の渡し方次第で別の文字列になります。
@@ -539,10 +545,10 @@ Vectorworks 2026 / mac。Windows も挙動は同じで、異なるのはパス�
 
 ```sh
 vw2026 call --session "$S" open '{"path":"/Users/me/plan.vwx"}'
-# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"active":true}
+# {"name":"plan.vwx","path":"/Users/me/plan.vwx","untitled":false,"ref":2,"active":true}
 # テンプレート（.sta）からは無題の図面が開く
 vw2026 call --session "$S" open '{"path":"/Users/me/template.sta"}'
-# {"name":"名称未設定 2","path":"/Applications/Vectorworks 2026/名称未設定 2","untitled":true,"active":true}
+# {"name":"名称未設定 2","path":"/Applications/Vectorworks 2026/名称未設定 2","untitled":true,"ref":9,"active":true}
 vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
 # {"document":"/Users/me/plan.vwx"}
 ```
@@ -553,7 +559,7 @@ vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
 開きます（`OpenDocumentPath(nullptr, false)`。テンプレートの資源（図面ラベルのスタイルなど）を持たない。
 [Findings「調査の作法」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Investigation%20Techniques.md)）。
 
-- **結果は開いた図面の項目です**（`documents` の項目と同じ `name`・`path`・`untitled`・`active`）。開いた後の `GetOpenFilesList` に
+- **結果は開いた図面の項目です**（`documents` の項目と同じ `name`・`path`・`untitled`・`ref`・`active`）。開いた後の `GetOpenFilesList` に
   新たに現れた図面で、`path` を `save`・`close`・`run_script` などの `document` に渡します。`path` は引数の `path` と同じとは
   限りません（下記）。
 - **`.sta` を渡すと、そのファイルではなく、それを元にした無題の図面が開きます**（`untitled` が真。内容はテンプレートを引き継ぐ。
@@ -602,8 +608,8 @@ vw2026 call --session "$S" activate '{"document":"/Users/me/plan.vwx"}'
 `document`（`documents` の `path`）の図面を前面にします（`SwitchToOpenFile`。前面は戻しません）。カレントレイヤは、その図面の
 カレントレイヤになります。
 
-- 検証の順と失敗は `save`・`close` の `document` と同じです（図面が無ければ `no_document`、一致する図面が無ければ `invalid_args`、
-  2 枚以上ならば `document_ambiguous`）。
+- 検証の順と失敗は `save`・`close` の `document`・`ref` と同じです（図面が無ければ `no_document`、一致する図面が無ければ `invalid_args`、
+  2 枚以上ならば `document_ambiguous`。`ref` を渡せば重複しない）。
 - 既に前面ならば、切り替えずに成功します。
 - `SwitchToOpenFile` の戻り値のみを信頼せず、切り替えた後の一覧で前面になったことを確認し、前面にならなければ `internal`
   （`reason` なし）で失敗します。
@@ -632,8 +638,8 @@ Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://gith
 - 種類は `app` です（ファイルに書き込み、前面の図面を一時的に切り替える。[ブリッジ「ツールの一覧」](bridge.md#ツールの一覧)）。書き出しに
   伴う下記のシートの内容の更新は取り消しの対象にならないため、[通信規則「予約ツール」](../protocol.md#予約ツール)の `kind` の定義により、
   図面の内容の変更に含めません。やり直しの履歴の消去と、保存が必要な状態になることも同様です。
-- **`document`** は `save`・`close` と同じです（`documents` の `path` と完全に一致する図面。存在しなければ `invalid_args`、
-  2 枚以上ならば `document_ambiguous`。[図面を操作するツール](#図面を操作するツールdocumentssaveclose)）。
+- **`document`**・**`ref`** は `save`・`close` と同じです（`documents` の `path` と完全に一致する図面。存在しなければ `invalid_args`、
+  2 枚以上ならば `document_ambiguous`。`ref` を渡せば重複しない。[図面を操作するツール](#図面を操作するツールdocumentssaveclose)）。
 - **`sheets`** はシートレイヤの名前の配列であり、**この順に 1 枚 1 頁で並びます**。`layers` の `kind` が `sheet` の `name` を渡します。
   1 つ以上の要素が必要です（空の配列は `invalid_args`）。同じ名前を 2 度渡すと 2 頁になります（重複は拒否しない）。
   - **書き出す前に全ての名前を検証し、指定した図面のシートレイヤの名前と完全に一致しないもの（デザインレイヤの名前・
@@ -726,7 +732,7 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
 
 | ツール | 種類 | 引数 | 結果 |
 | --- | --- | --- | --- |
-| `run_script` | write | `document`（必須。`documents` の `path`）・`source`（必須。Python のソース） | `{"document","stdout","stderr"}`（Error Output が更新されれば `error_output` も） |
+| `run_script` | write | `document`（必須。`documents` の `path`）・`ref`（`documents` の `ref`。`save`・`close` と同じ）・`source`（必須。Python のソース） | `{"document","stdout","stderr"}`（Error Output が更新されれば `error_output` も） |
 
 ```json
 {"document":"/Users/me/plan.vwx","stdout":"1\n","stderr":""}
