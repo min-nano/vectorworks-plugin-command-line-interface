@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/edition"
 	"github.com/min-nano/vectorworks-plugin-command-line-interface/cli/internal/registry"
 )
 
@@ -58,9 +59,23 @@ func (o *Options) lookup(name string) (registry.Entry, string, error) {
 	}
 	// 参照したレジストリを示す（名前の誤りか、--registry・VW2026_REGISTRY の不足かを
 	// 区別できるように）。
-	return registry.Entry{}, "", fmt.Errorf("%s is in no registry (looked in: %s)", name,
-		strings.Join(append([]string{registry.DefaultName}, o.Registries...), " "))
+	looked := strings.Join(append([]string{registry.DefaultName}, o.Registries...), " ")
+	if len(o.Registries) == 0 {
+		// 既定のレジストリのみを参照した場合は、追加のレジストリの渡し方と min-nano の
+		// レジストリの場所を示す（既定のレジストリには cli のみが含まれ、他のプラグインの名前は
+		// 常にここへ至るため。利用者が README に戻らずに解決できるように）。
+		return registry.Entry{}, "", fmt.Errorf("%s is in no registry (looked in: %s); "+
+			"set %sREGISTRY (or --registry) to a registry that has it (for min-nano's plug-ins: %s)",
+			name, looked, edition.EnvPrefix, minNanoRegistry)
+	}
+	return registry.Entry{}, "", fmt.Errorf("%s is in no registry (looked in: %s)", name, looked)
 }
+
+// minNanoRegistry は、この版の min-nano のレジストリの URL（docs/registry.md
+// 「min-nano のレジストリ」）。既定のレジストリのみを参照して名前が見つからない場合に、
+// エラーで示す。
+const minNanoRegistry = "https://raw.githubusercontent.com/min-nano/" +
+	"vectorworks-plugin-command-line-interface/main/registry/" + edition.Manifest
 
 // CheckRegistries は、--registry に渡したもの全ての記法を検証する（checkRegistry。
 // 誤りは使用方法の誤り）。呼び出し元（cmd）は、場所を導出する前にこれで検証する（CheckRequest と
