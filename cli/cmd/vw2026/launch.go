@@ -63,11 +63,54 @@ with --app is started without checking whether Vectorworks is running.
 So {"launched":true,...} does not tell whether the bridge will start; run
 status in a loop. It turns to 0 when Vectorworks was still starting. If it
 stays at 5, either the plug-in is not loaded (for example, it is not
-installed, or it was not enabled in the dialog about plug-ins from
-unidentified developers), this ${cmd} runs from outside the folder of the
+installed, or it was not enabled in the dialog about plug-ins from an
+unknown developer), this ${cmd} runs from outside the folder of the
 plug-in and looks at another spool (status shows the spool it looks at; see
 "${cmd} --help"), or Vectorworks was quitting and has quit, and launch can be
 run again.
+
+Starting without a person. While Vectorworks starts, it may show the dialog
+about plug-ins from an unknown developer: on every start while one of them is
+disabled, and about once a day otherwise. No setting suppresses it
+(docs/recommended-settings.md), and Vectorworks does not finish starting until
+it is answered. The tools are refused with 23 (busy) meanwhile. ${Cmd} and the
+plug-in do not answer it by themselves; a caller that starts Vectorworks
+unattended (a script or an AI agent) follows these steps:
+
+	1. Run launch.
+	2. Run status in a loop until it exits with 0 ("${cmd} help status").
+	   If it stays at 5 for more than a minute and "${cmd} dialog list"
+	   shows the dialog about plug-ins from an unknown developer, cli
+	   itself is disabled: stop, and ask a person to enable cli in that
+	   dialog and to restart Vectorworks.
+	3. Run "${cmd} call ping" about once a second until its result has
+	   "started":true (Vectorworks has finished starting). Each time it
+	   answers "started":false, or exits with 23 or 3, run
+	   "${cmd} dialog list" and look at the topmost dialog
+	   ("pressable":true). If there is none, Vectorworks is still
+	   starting (the splash screen, or waiting for Cineware). If it is
+	   the dialog about plug-ins from an unknown developer, run
+	   "${cmd} dialog press default" (Continue). Any other dialog is not
+	   part of starting: decide from its text
+	   (docs/recommended-settings.md) or ask a person. Give up after
+	   about five minutes, and ask a person. (A plug-in that does not put
+	   "started" in the result of ping is older than this routine: update
+	   cli.)
+	4. Run "${cmd} tools" and check that the tools of every plug-in you
+	   need are listed.
+
+The dialog about plug-ins from an unknown developer is the one whose default
+button is Continue and that also has Quit and a disabled Enable button
+(docs/recommended-settings.md gives their Japanese titles). Continue only lets
+Vectorworks finish starting: it enables and disables nothing, so a plug-in
+that is disabled there stays unloaded and its tools are missing in step 4.
+Neither the names in the dialog nor whether they are enabled can be read, and
+Enable cannot be pressed (it is disabled until a row is selected), so a
+person enables the plug-in and restarts Vectorworks.
+
+On macOS, "${cmd} dialog" needs the Accessibility permission for the app that
+runs ${cmd}, once ("${cmd} help dialog"); it exits with 7 without it. Never
+close the dialog with the close button of its window: that quits Vectorworks.
 `)
 }
 
