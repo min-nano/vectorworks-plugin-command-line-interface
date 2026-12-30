@@ -162,7 +162,7 @@ TEST(RunScriptUndoNameFollowsTheEdition) {
 // 履歴の内、包みの枠の 2 行（#179。行番号は包みのモジュールの _vw_run の呼び出しと exec の行で、
 // 包みを書き換えたらここも更新する）。
 constexpr std::string_view kWrapperFrames =
-    "  File \"<string>\", line 164, in <module>\n  File \"<string>\", line 107, in _vw_run\n";
+    "  File \"<string>\", line 166, in <module>\n  File \"<string>\", line 109, in _vw_run\n";
 
 TEST(StripWrapperFramesRemovesOnlyTheWrapperFrames) {
 	using VwCli::core::stripWrapperFrames;
@@ -194,10 +194,10 @@ TEST(StripWrapperFramesKeepsOtherFrames) {
 	// 行の途中から始まるもの・片方の行のみ・行番号の異なるものは、包みの枠ではないため残す。
 	const std::string midLine = "x" + std::string(kWrapperFrames);
 	CHECK_EQ(stripWrapperFrames(midLine), midLine);
-	const std::string callOnly = "  File \"<string>\", line 164, in <module>\n";
+	const std::string callOnly = "  File \"<string>\", line 166, in <module>\n";
 	CHECK_EQ(stripWrapperFrames(callOnly), callOnly);
 	const std::string other =
-	    "  File \"<string>\", line 165, in <module>\n  File \"<string>\", line 107, in _vw_run\n";
+	    "  File \"<string>\", line 167, in <module>\n  File \"<string>\", line 109, in _vw_run\n";
 	CHECK_EQ(stripWrapperFrames(other), other);
 }
 
@@ -206,8 +206,8 @@ TEST(RunScriptStripsWrapperFramesFromStderr) {
 	FakeEngine engine(docs);
 	const std::string user = R"(  File \"<script>\", line 2, in <module>\n    vs.HMove(0,1,1)\n)"
 	                         R"(  File \"<string>\", line 1, in <module>\n)";
-	const std::string wrapper = R"(  File \"<string>\", line 164, in <module>\n)"
-	                            R"(  File \"<string>\", line 107, in _vw_run\n)";
+	const std::string wrapper = R"(  File \"<string>\", line 166, in <module>\n)"
+	                            R"(  File \"<string>\", line 109, in _vw_run\n)";
 	engine.output.out =
 	    resultOut(R"({"kind":"ok","stdout":"","stderr":")" + wrapper + user + R"("})");
 	ToolStatus status;

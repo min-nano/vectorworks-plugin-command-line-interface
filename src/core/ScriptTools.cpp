@@ -37,7 +37,8 @@ namespace {
 // - FndError は読み取るまで真のままで、読み取ると偽に戻る。スクリプト自身の vs.FndError() には、
 //   記録の際に読み取った分も合わせて返す。
 // - 代理は sys に保持して使い回す（スクリプトが import したモジュールは次の実行にも残り、その中の
-//   vs も同じ代理を指すように）。実行の外では記録しない（active）。
+//   vs も同じ代理を指すように）。実行の外では記録しない（active）。代理の中身は、実行の度に
+//   設定し直す（スクリプトが reload や代入で本物の関数に戻すと、以後の失敗を記録できないため）。
 // - 代理に差し替えられなければ、vs_errors_unavailable で知らせる（失敗が無い場合と区別する）。
 // - 代理の関数の枠（_vw_call）は、例外の traceback では _vw_unframe、stderr では
 //   stripWrapperFrames が除く。
@@ -80,6 +81,7 @@ def _vw_wrap(state, name, function, failed):
 def _vw_proxy(real):
     proxy = getattr(_vw_sys, '_vw_cli_vs', None)
     if proxy is not None:
+        vars(proxy[0]).update(proxy[3])
         return proxy
     failed = getattr(real, 'FndError', None)
     if failed is None:
@@ -91,15 +93,16 @@ def _vw_proxy(real):
             _vw_note(state, None)
         unread, state['unread'] = state['unread'], False
         return unread or failed()
-    proxy = _vw_types.ModuleType('vs', real.__doc__)
+    members = {'FndError': fnd_error}
     for name, value in vars(real).items():
-        if name.startswith('__'):
+        if name.startswith('__') or name == 'FndError':
             continue
         if callable(value) and not isinstance(value, type):
             value = _vw_wrap(state, name, value, failed)
-        setattr(proxy, name, value)
-    proxy.FndError = fnd_error
-    _vw_sys._vw_cli_vs = proxy = (proxy, state, failed)
+        members[name] = value
+    module = _vw_types.ModuleType('vs', real.__doc__)
+    vars(module).update(members)
+    _vw_sys._vw_cli_vs = proxy = (module, state, failed, members)
     return proxy
 
 
@@ -132,7 +135,7 @@ def _vw_run(encoded):
     except Exception:
         proxy = None
     if proxy is not None:
-        module, state, failed = proxy
+        module, state, failed, _ = proxy
         failed()
         state.update(active=True, errors={}, truncated=False, unread=False)
         _vw_sys.modules['vs'] = module
