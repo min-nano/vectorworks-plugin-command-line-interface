@@ -201,3 +201,25 @@ TEST(SetGeneralNotesStopsAtTheFirstFailure) {
 	CHECK(caught);
 	CHECK_EQ(docs.count("end undo"), 4);
 }
+
+TEST(GeneralNotesRejectsUnknownArguments) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	ToolStatus status;
+	(void)VwCli::core::generalNotes(must(R"({"layer":"S1"})"), docs, engine, status);
+	CHECK(status.code == ErrorCode::InvalidArgs);
+	CHECK(docs.actions().empty());
+}
+
+TEST(SetGeneralNotesReportsAGeometryFailure) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.outputs = {answer(R"({"ok":{"uuid":"A"}})"),
+	                  answer(R"({"code":"script_error","message":"boom"})")};
+	ToolStatus status;
+	(void)set(docs, engine, R"({"document":"/Users/me/plan.vwx","uuid":"A","width":10})", status);
+	CHECK_EQ(reasonOf(status), std::string("script_error"));
+	// 幅の書き込みに失敗したら、読み戻さずに undo の記録を閉じる。
+	CHECK_EQ(engine.sources.size(), std::size_t{2});
+	CHECK_EQ(docs.count("end undo"), 1);
+}
