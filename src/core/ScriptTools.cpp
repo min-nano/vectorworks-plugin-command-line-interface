@@ -220,7 +220,7 @@ static_assert(kWrapperHead.find(kWrapperCall) != std::string_view::npos &&
               "function");
 // lineOf は印のある行の番号（1 から数える）。包みを書き換えても行番号を手で直さずに済むように、
 // kWrapperHead から数える（コンパイル時に決まる）。
-constexpr std::size_t lineOf(std::string_view mark) {
+consteval std::size_t lineOf(std::string_view mark) {
 	return 1 + static_cast<std::size_t>(std::count(
 	               kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(mark), '\n'));
 }
