@@ -175,18 +175,26 @@ def set_notes(h, notes):
     vs.SetCustomObjectProfileGroup(h, group)
 
 
-def create(request):
-    name = request['layer']
+def layers(name):
     count = 0
     layer = vs.FLayer()
     while layer != NIL:
         count += vs.GetLName(layer) == name
         layer = vs.NextLayer(layer)
+    return count
+
+
+def create(request):
+    name = request['layer']
+    back = vs.GetLName(vs.ActLayer())
+    count = layers(name)
     if count == 0:
         raise Failure('invalid_args', 'layer に一致するレイヤがありません: ' + name)
     if count > 1:
         raise Failure('layer_ambiguous', 'layer に一致するレイヤが %d 枚あります: %s' % (count, name))
-    back = vs.GetLName(vs.ActLayer())
+    if layers(back) > 1:
+        raise Failure('layer_ambiguous', '現在のレイヤと同じ名前のレイヤが他にもあり、'
+                      '作成の後に元のレイヤに戻せません: ' + back)
     vs.Layer(name)
     try:
         h = vs.CreateCustomObjectN(PIO, (request['x'], request['y']), 0, False)
