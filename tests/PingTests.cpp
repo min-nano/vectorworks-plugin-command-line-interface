@@ -40,9 +40,10 @@ TEST(PingReportsTheCurrentLayer) {
 	ToolStatus status;
 	Json result = VwCli::core::ping(Json::object(), ToolContext{false, {}}, facts("1F"), status);
 	CHECK(status.code == ErrorCode::None);
-	CHECK_EQ(result,
-	         must(pingText(
-	             R"("session":false,"started":false,"document_open":true,"current_layer":"1F"})")));
+	CHECK_EQ(
+	    result,
+	    must(pingText(
+	        R"("session":false,"started":false,"notification_registered":false,"document_open":true,"current_layer":"1F"})")));
 }
 
 TEST(PingWithoutADocumentHasNoLayer) {
@@ -50,9 +51,10 @@ TEST(PingWithoutADocumentHasNoLayer) {
 	Json result =
 	    VwCli::core::ping(Json::object(), ToolContext{true, {}}, facts(std::nullopt), status);
 	CHECK(status.code == ErrorCode::None);
-	CHECK_EQ(result,
-	         must(pingText(
-	             R"("session":true,"started":false,"document_open":false,"current_layer":null})")));
+	CHECK_EQ(
+	    result,
+	    must(pingText(
+	        R"("session":true,"started":false,"notification_registered":false,"document_open":false,"current_layer":null})")));
 }
 
 // 名前の空のレイヤも図面が開いている（null ではなく空の文字列）。
@@ -70,7 +72,8 @@ TEST(PingWritesTheFieldsInTheDocumentedOrder) {
 	Json result = VwCli::core::ping(Json::object(), ToolContext{false, {}}, facts("1F"), status);
 	CHECK_EQ(
 	    result.dump(),
-	    pingText(R"("session":false,"started":false,"document_open":true,"current_layer":"1F"})"));
+	    pingText(
+	        R"("session":false,"started":false,"notification_registered":false,"document_open":true,"current_layer":"1F"})"));
 }
 
 TEST(PingRejectsUnknownArguments) {
@@ -96,4 +99,11 @@ TEST(PingReportsWhetherVectorworksHasStarted) {
 	result = VwCli::core::ping(Json::object(), ToolContext{false, starting}, facts("1F"), status);
 	REQUIRE(result.isObject());
 	CHECK_EQ(*result.find("started"), Json::boolean(false));
+	CHECK_EQ(*result.find("notification_registered"), Json::boolean(true));
+	// 通知を登録できていなければ started は立たない（quit の detail と同じく呼び出し元に示す）。
+	VwCli::core::Startup unregistered{false, false};
+	result =
+	    VwCli::core::ping(Json::object(), ToolContext{false, unregistered}, facts("1F"), status);
+	REQUIRE(result.isObject());
+	CHECK_EQ(*result.find("notification_registered"), Json::boolean(false));
 }

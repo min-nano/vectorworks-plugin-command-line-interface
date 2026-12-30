@@ -101,7 +101,9 @@ unattended (a script or an AI agent) follows these steps:
 	   (docs/recommended-settings.md) or ask a person. If dialog list
 	   itself exits with 1 (on macOS, right after the dialog appears,
 	   it may fail once with an AX error), run it again about a second
-	   later. Give up after about five minutes, and ask a person. (A
+	   later. If the result of ping keeps "notification_registered":
+	   false, "started" cannot turn true: stop and ask a person. Give up
+	   after about five minutes, and ask a person. (A
 	   plug-in that does not put "started" in the result of ping is
 	   older than this routine: update cli.)
 	5. For each plug-in you need, call one of its read tools. If it
