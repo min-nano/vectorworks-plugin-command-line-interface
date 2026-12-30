@@ -77,36 +77,54 @@ it is answered. The tools are refused with 23 (busy) meanwhile. ${Cmd} and the
 plug-in do not answer it by themselves; a caller that starts Vectorworks
 unattended (a script or an AI agent) follows these steps:
 
-	1. Run launch.
-	2. Run status in a loop until it exits with 0 ("${cmd} help status").
+	1. If Vectorworks was just quit, wait until its process is gone:
+	   run "${cmd} dialog list" about once a second until it exits
+	   with 5. The process stays for a while after status turns to 5,
+	   and a launch meanwhile prints {"launched":true,...} and exits
+	   with 0 but starts nothing.
+	2. Run launch.
+	3. Run status in a loop until it exits with 0 ("${cmd} help status").
 	   If it stays at 5 for more than a minute and "${cmd} dialog list"
 	   shows the dialog about plug-ins from an unknown developer, cli
 	   itself is disabled: stop, and ask a person to enable cli in that
 	   dialog and to restart Vectorworks.
-	3. Run "${cmd} call ping" about once a second until its result has
+	4. Run "${cmd} call ping" about once a second until its result has
 	   "started":true (Vectorworks has finished starting). Each time it
 	   answers "started":false, or exits with 23 or 3, run
 	   "${cmd} dialog list" and look at the topmost dialog
 	   ("pressable":true). If there is none, Vectorworks is still
 	   starting (the splash screen, or waiting for Cineware). If it is
-	   the dialog about plug-ins from an unknown developer, run
-	   "${cmd} dialog press default" (Continue). Any other dialog is not
-	   part of starting: decide from its text
-	   (docs/recommended-settings.md) or ask a person. Give up after
-	   about five minutes, and ask a person. (A plug-in that does not put
-	   "started" in the result of ping is older than this routine: update
-	   cli.)
-	4. Run "${cmd} tools" and check that the tools of every plug-in you
-	   need are listed.
+	   the dialog about plug-ins from an unknown developer, press
+	   Continue with "${cmd} dialog press default", but only on the
+	   condition below; otherwise stop and ask a person. Any other
+	   dialog is not part of starting: decide from its text
+	   (docs/recommended-settings.md) or ask a person. If dialog list
+	   itself exits with 1 (on macOS, right after the dialog appears,
+	   it may fail once with an AX error), run it again about a second
+	   later. Give up after about five minutes, and ask a person. (A
+	   plug-in that does not put "started" in the result of ping is
+	   older than this routine: update cli.)
+	5. For each plug-in you need, call one of its read tools. If it
+	   fails with the reason provider_unavailable, the plug-in is not
+	   loaded (it is disabled): ask a person to enable it and restart
+	   Vectorworks. "${cmd} tools" does not tell: it lists a plug-in
+	   from its files on disk, as "listed", even when it is disabled.
 
 The dialog about plug-ins from an unknown developer is the one whose default
 button is Continue and that also has Quit and a disabled Enable button
-(docs/recommended-settings.md gives their Japanese titles). Continue only lets
-Vectorworks finish starting: it enables and disables nothing, so a plug-in
-that is disabled there stays unloaded and its tools are missing in step 4.
-Neither the names in the dialog nor whether they are enabled can be read, and
-Enable cannot be pressed (it is disabled until a row is selected), so a
-person enables the plug-in and restarts Vectorworks.
+(docs/recommended-settings.md gives their Japanese titles). Closing it
+rewrites the record of enabled plug-ins: Continue while every plug-in is
+enabled keeps the record, but Continue (or Quit) while one of them is
+disabled was seen to empty it, so that cli and the other plug-ins may be
+disabled on the next start. Neither the names in the dialog nor whether they
+are enabled can be read, and Enable cannot be pressed (it is disabled until a
+row is selected). So press Continue without a person only when every
+plug-in in the folder of plug-ins is known to be enabled, not only the
+ones you need: the last start loaded all of them (step 5), and no plug-in
+has been added or put in a new folder since (an update by "${cmd} install"
+keeps the folder, and so the record). Then the dialog is the one shown about
+once a day. Otherwise a person enables
+the plug-ins in the dialog and restarts Vectorworks.
 
 On macOS, "${cmd} dialog" needs the Accessibility permission for the app that
 runs ${cmd}, once ("${cmd} help dialog"); it exits with 7 without it. Never
