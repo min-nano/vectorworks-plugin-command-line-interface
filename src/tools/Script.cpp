@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 // run_script の SDK の側。Python の実行・undo の記録・Error Output のパスを core::ScriptEngine
 // として渡すのみで、包み・結果の解釈・Error Output の比較・前面を戻す手順は
@@ -103,6 +104,22 @@ public:
 	}
 };
 
+// referencedLayers は前面の図面の、参照で取り込まれたレイヤの名前（判定は layers と同じ。
+// Findings「Layers and Stories」の「参照で入ってきたレイヤ」）。
+std::vector<std::string> referencedLayers() {
+	std::vector<std::string> names;
+	for (MCObjectHandle layer = gSDK->FirstMemberObj(gSDK->GetDrawingHeader()); layer != nullptr;
+	     layer = gSDK->NextObject(layer)) {
+		if (gSDK->GetObjectTypeN(layer) == ::kLayerNode &&
+		    gSDK->IsObjectFromReferencedFile(layer) != 0) {
+			TXString name;
+			gSDK->GetObjectName(layer, name);
+			names.push_back(utf8(name));
+		}
+	}
+	return names;
+}
+
 }
 
 core::Json runScriptIn(const core::Json &args, core::Documents &docs, core::ToolStatus &status) {
@@ -118,7 +135,7 @@ core::Json generalNotesIn(const core::Json &args, core::Documents &docs, core::T
 core::Json setGeneralNotesIn(const core::Json &args, core::Documents &docs,
                              core::ToolStatus &status) {
 	SdkScriptEngine engine;
-	return core::setGeneralNotes(args, docs, engine, status);
+	return core::setGeneralNotes(args, docs, engine, referencedLayers, status);
 }
 
 }

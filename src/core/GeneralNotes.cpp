@@ -25,6 +25,8 @@ namespace {
 //   ため条件からは除き、シンボル定義はフォルダを含めて直接たどる（walk）。
 // - vs.* の失敗は例外にならないため、read で読み戻した値を expect と比較し、反映されなかった項目を
 //   not_applied で返す。
+// - 参照で取り込まれたレイヤの名前は referenced で受け取る（判定する手段は SDK のもののみが確認
+//   されているため）。
 // - 送出された例外は全て捕捉する（SystemExit を捕捉しないと Vectorworks が停止する）。
 constexpr std::string_view kScriptHead = R"PY(import base64
 import json
@@ -184,6 +186,11 @@ def layers(name):
     return count
 
 
+def own(layer, request):
+    if layer in request.get('referenced', ()):
+        raise Failure('layer_referenced', '他の図面から参照で取り込まれたレイヤは変更できません: ' + layer)
+
+
 def create(request):
     name = request['layer']
     back = vs.GetLName(vs.ActLayer())
@@ -192,6 +199,7 @@ def create(request):
         raise Failure('invalid_args', 'layer に一致するレイヤがありません: ' + name)
     if count > 1:
         raise Failure('layer_ambiguous', 'layer に一致するレイヤが %d 枚あります: %s' % (count, name))
+    own(name, request)
     if layers(back) > 1:
         raise Failure('layer_ambiguous', '現在のレイヤと同じ名前のレイヤが他にもあり、'
                       '作成の後に元のレイヤに戻せません: ' + back)
@@ -269,6 +277,9 @@ def run(request):
         return {}
     if 'uuid' in request:
         h = find(request['uuid'])
+        layer, _ = place(h)
+        if layer is not None:
+            own(vs.GetLName(layer), request)
         change(h, request)
     else:
         h = create(request)
@@ -414,11 +425,19 @@ Request readRequest(args::Reader &reader) {
 }
 
 // apply は前面にした図面で、本文と項目・幅とインデント・読み戻しの順に実行する。
-Json apply(const Request &request, ScriptEngine &engine, ToolStatus &status) {
+Json apply(const Request &request, ScriptEngine &engine, const LayerNames &referencedLayers,
+           ToolStatus &status) {
 	constexpr std::string_view tool = kSetGeneralNotesSpec.name;
 	Json write = Json::object({{"op", Json::string("write")}, {"set", request.values}});
 	for (const Json::Member &member : request.target.members()) {
 		write.set(member.first, member.second);
+	}
+	Json referenced = Json::array();
+	for (std::string &name : referencedLayers()) {
+		referenced.push(Json::string(std::move(name)));
+	}
+	if (!referenced.items().empty()) {
+		write.set("referenced", std::move(referenced));
 	}
 	std::optional<Json> written = execute(engine, tool, write, status);
 	if (!written) {
@@ -465,7 +484,8 @@ Json generalNotes(const Json &args, Documents &docs, ScriptEngine &engine, ToolS
 	return list ? args::listResult("general_notes", *list) : Json();
 }
 
-Json setGeneralNotes(const Json &args, Documents &docs, ScriptEngine &engine, ToolStatus &status) {
+Json setGeneralNotes(const Json &args, Documents &docs, ScriptEngine &engine,
+                     const LayerNames &referencedLayers, ToolStatus &status) {
 	args::Reader reader(args, kSetGeneralNotesSpec.name, status);
 	const Request request = readRequest(reader);
 	if (!reader.ok()) {
@@ -474,7 +494,7 @@ Json setGeneralNotes(const Json &args, Documents &docs, ScriptEngine &engine, To
 	Json result;
 	inFront(docs, request.document, kSetGeneralNotesSpec.name, "変更し", status, [&] {
 		UndoGuard undo(engine, kSetGeneralNotesUndoName);
-		result = apply(request, engine, status);
+		result = apply(request, engine, referencedLayers, status);
 		undo.close();
 	});
 	if (status.code != ErrorCode::None) {

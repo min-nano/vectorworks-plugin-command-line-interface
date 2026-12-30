@@ -42,8 +42,10 @@ bool carries(const std::string &source, std::string_view request) {
 	return source.find("b64decode('" + VwCli::core::base64(request) + "')") != std::string::npos;
 }
 
-Json set(FakeDocuments &docs, FakeEngine &engine, std::string_view args, ToolStatus &status) {
-	return VwCli::core::setGeneralNotes(must(args), docs, engine, status);
+Json set(FakeDocuments &docs, FakeEngine &engine, std::string_view args, ToolStatus &status,
+         const std::vector<std::string> &referenced = {}) {
+	return VwCli::core::setGeneralNotes(
+	    must(args), docs, engine, [&referenced] { return referenced; }, status);
 }
 
 }
@@ -134,6 +136,20 @@ TEST(SetGeneralNotesChangesOnlyTheGivenItems) {
 	CHECK(carries(engine.sources.at(0), R"({"op":"write","set":{"notes":[]},"uuid":"A"})"));
 	CHECK_EQ(engine.sources.size(), std::size_t{2});
 	CHECK_EQ(result.find("not_applied")->dump(), std::string(R"(["notes"])"));
+}
+
+TEST(SetGeneralNotesPassesTheReferencedLayers) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.output = answer(R"({"code":"layer_referenced","message":"NNA#1_1F"})");
+	ToolStatus status;
+	(void)set(docs, engine, R"({"document":"/Users/me/plan.vwx","uuid":"A","title":"T"})", status,
+	          {"NNA#1_1F", "2F"});
+	CHECK(
+	    carries(engine.sources.at(0),
+		        R"({"op":"write","set":{"title":"T"},"uuid":"A","referenced":["NNA#1_1F","2F"]})"));
+	CHECK_EQ(engine.sources.size(), std::size_t{1});
+	CHECK_EQ(reasonOf(status), std::string("layer_referenced"));
 }
 
 TEST(SetGeneralNotesRejectsBadArguments) {

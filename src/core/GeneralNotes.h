@@ -12,8 +12,10 @@
 #include "core/Serve.h"
 
 #include <array>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace VwCli::core {
 
@@ -21,7 +23,8 @@ inline constexpr ToolSpec kGeneralNotesSpec{
     "general_notes",
     "前面の図面の一般注記（番号付きの注記のリスト）を全て返す（グループ・シンボル定義・"
     "ビューポートの注釈の中のものを含む）。識別子 uuid・場所・タイトル・注記の本文と、表示の設定。"
-    "フィート・インチ系の書式で表示する図面では、width・indent が null か換算した値になることがある",
+    "長さを数値のみで表示しない図面（フィート・インチなど）では、width・indent が null か"
+    "換算した値になることがある",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 inline constexpr ToolSpec kSetGeneralNotesSpec{
@@ -74,6 +77,10 @@ inline constexpr std::string_view kNotesMarker = "VW2026_GENERAL_NOTES_RESULT ";
 std::string notesScript(const Json &request);
 
 Json generalNotes(const Json &args, Documents &docs, ScriptEngine &engine, ToolStatus &status);
-Json setGeneralNotes(const Json &args, Documents &docs, ScriptEngine &engine, ToolStatus &status);
+// LayerNames は、前面の図面の、参照で取り込まれたレイヤの名前を返す関数。
+using LayerNames = std::function<std::vector<std::string>()>;
+
+Json setGeneralNotes(const Json &args, Documents &docs, ScriptEngine &engine,
+                     const LayerNames &referencedLayers, ToolStatus &status);
 
 }
