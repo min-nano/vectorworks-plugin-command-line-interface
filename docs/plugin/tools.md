@@ -780,6 +780,8 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
 - **幅と文字の大きさは基準が異なります。** `x`・`y`・`width`・`indent` は図面の単位の実寸、`title_size`・`text_size` は用紙の上の
   mm です。縮尺 1:100・単位 mm のレイヤで、用紙の上の幅を 180 mm とする場合は `width` に 18000 を渡します。文字に対して狭過ぎる
   幅と、番号の幅に満たないインデントは Vectorworks が広げ、`not_applied` に `width`・`indent` が含まれます。
+- フィート・インチ表記の図面では、書き込みは指定の通りに行われますが、`width`・`indent` を正しく読み取れず（`null` か換算した値になる）、
+  `not_applied` に含まれます（[#236](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/236)）。
 - 作成する場合は `title_size`・`text_size` の両方を渡すことを推奨します。省略した方は Vectorworks の既定の大きさ（シートレイヤでは
   用紙の上で約 200 mm になることがある）のままになります。
 - **`notes` は本文の全体を置き換えます。** 追加・削除・並べ替えは、`general_notes` で読み取った本文を編集して渡します。空の配列は
