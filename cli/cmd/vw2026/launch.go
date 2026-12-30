@@ -120,12 +120,14 @@ enabled keeps the record, but Continue (or Quit) while one of them is
 disabled was seen to empty it, so that cli and the other plug-ins may be
 disabled on the next start. Neither the names in the dialog nor whether they
 are enabled can be read, and Enable cannot be pressed (it is disabled until a
-row is selected). So press Continue without a person only when every
-plug-in in the folder of plug-ins is known to be enabled, not only the
-ones you need: the last start loaded all of them (step 5), and no plug-in
-has been added or put in a new folder since (an update by "${cmd} install"
-keeps the folder, and so the record). Then the dialog is the one shown about
-once a day. Otherwise a person enables
+row is selected). Step 5 checks only the plug-ins you call, not the rest of
+the folder. So press Continue without a person only when every plug-in in
+the folder of plug-ins is known to be enabled: since a start that showed no
+such dialog (a disabled plug-in makes it appear on every start), or since a
+person last saw in the dialog that all of them were enabled, no plug-in has
+been added or put in a new folder (an update by "${cmd} install" keeps the
+folder, and so the record). Then the dialog is the one shown about once a
+day. Otherwise a person enables
 the plug-ins in the dialog and restarts Vectorworks.
 
 On macOS, "${cmd} dialog" needs the Accessibility permission for the app that
