@@ -79,15 +79,19 @@ unattended (a script or an AI agent) follows these steps:
 
 	1. If Vectorworks was just quit, wait until its process is gone:
 	   run "${cmd} dialog list" about once a second until it exits
-	   with 5. The process stays for a while after status turns to 5,
-	   and a launch meanwhile prints {"launched":true,...} and exits
-	   with 0 but starts nothing.
+	   with 5, while it exits with 0 or 3. The process stays for a
+	   while after status turns to 5, and a launch meanwhile prints
+	   {"launched":true,...} and exits with 0 but starts nothing. Stop
+	   and ask a person on any other exit status (7: no permission, see
+	   below) or after about two minutes.
 	2. Run launch.
 	3. Run status in a loop until it exits with 0 ("${cmd} help status").
 	   If it stays at 5 for more than a minute and "${cmd} dialog list"
 	   shows the dialog about plug-ins from an unknown developer, cli
 	   itself is disabled: stop, and ask a person to enable cli in that
-	   dialog and to restart Vectorworks.
+	   dialog and to restart Vectorworks. If it stays at 5 for more than
+	   two minutes with no such dialog, the bridge does not start (see
+	   above): stop and ask a person.
 	4. Run "${cmd} call ping" about once a second until its result has
 	   "started":true (Vectorworks has finished starting). Each time it
 	   answers "started":false, or exits with 23 or 3, run
@@ -99,9 +103,12 @@ unattended (a script or an AI agent) follows these steps:
 	   condition below; otherwise stop and ask a person. Any other
 	   dialog is not part of starting: decide from its text
 	   (docs/recommended-settings.md) or ask a person. If dialog list
-	   itself exits with 1 (on macOS, right after the dialog appears,
-	   it may fail once with an AX error), run it again about a second
-	   later. If the result of ping keeps "notification_registered":
+	   itself exits with 3, Vectorworks is busy (that does not mean
+	   there is no dialog): run it again about a second later. If it
+	   exits with 1 (on macOS, right after the dialog appears, it may
+	   fail once with an AX error), run it again a second later, and
+	   stop and ask a person if it fails again. Stop and ask a person
+	   on 7 (no permission). If the result of ping keeps "notification_registered":
 	   false, "started" cannot turn true: stop and ask a person. Give up
 	   after about five minutes, and ask a person. (A
 	   plug-in that does not put "started" in the result of ping is
