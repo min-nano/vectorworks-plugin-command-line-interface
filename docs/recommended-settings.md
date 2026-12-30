@@ -64,6 +64,20 @@ mac は「Vectorworks」メニュー →「環境設定...」、Windows は「�
 - 環境設定の「保存された設定をリセット」（Reset Saved Settings）は、ダイアログの位置や「今後表示しない」の選択を既定に戻します。
   推奨設定を適用した後は使用しません。
 
+## Windows で Tailscale を使用する場合
+
+Windows の実機（Windows 11 ARM64 の仮想マシン）で、Tailscale（1.106.5 と 1.106.6）の動作中に Vectorworks を起動すると、図面を
+開かなくても Vectorworks のメモリの使用量が毎秒約 60 MB ずつ増加し、数分で計算機のメモリを使い切って応答しなくなりました。
+2025 と 2026 の両方で発生し、2025 では `cli` を取り除いても同じでした。Tailscale のサービスを停止した状態では増加しません。
+
+- **Tailscale のサービスを停止した状態で Vectorworks を起動します。** 起動の完了（`vw2026 call ping` の応答）から 1 分程度の後に
+  サービスを再開しても、増加しません（2025 と 2026 で確認）。停止と再開は、管理者の PowerShell の `Stop-Service Tailscale` と
+  `Start-Service Tailscale` です。停止している間は、Tailscale を経由する接続は切断されます。
+- 切断（`tailscale down`）のみでは増加します。増加が始まった後にサービスを停止しても止まらないので、Vectorworks を終了して
+  起動し直します。
+- 原因は特定していません。増加の間、Vectorworks 本体のスレッドの 1 つが Windows の管理情報（WMI）の結果を処理し続けています。
+  Tailscale のアダプターが MAC アドレスを持たないこととの関係が疑われます。
+
 ## 設定では抑止できないダイアログ
 
 | ダイアログ | 表示される場面 | 扱い |

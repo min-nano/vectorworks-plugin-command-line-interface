@@ -25,8 +25,10 @@ inline constexpr ToolSpec kRunScriptSpec{
     "名指した図面を前面にして、source の Python を実行する（vs.* が作用するのはその図面）。"
     "print した内容を stdout・stderr で返す。構文エラー・捕捉されない例外・0 以外の sys.exit は "
     "internal（reason は script_error）で失敗し、detail に種類・行番号・理由を載せる。"
-    "vs.* の失敗は例外にならないため、実行の間に Vectorworks の Error Output が更新されたら、"
-    "その内容を error_output で返す。実行した変更は取り消し 1 回で全て戻る"
+    "vs.* の失敗は例外にならず成功として返るため、失敗した vs.* の行・関数の名前・回数を vs_errors "
+    "で、"
+    "Vectorworks の Error Output が更新されたらその内容を error_output で返す（vs_errors が"
+    "無いことを確認する）。実行した変更は取り消し 1 回で全て戻る"
     "（図面を変更しなければ取り消しの段を積まない）",
     R"({"type":"object","properties":{)"
     R"("document":{"type":"string","description":"図面のパス（documents の path）"},)"
@@ -105,10 +107,11 @@ std::string base64(std::string_view data);
 std::string wrapScript(std::string_view source);
 
 // stripWrapperFrames は stderr から包みの枠（呼び出しの履歴の内、包みのモジュールの _vw_run の
-// 呼び出しと、その中の exec の 2 行）を除く。vs.* に型の合わない引数を渡すと、Vectorworks は
-// 例外を送出せずに、その時点の呼び出しの履歴を sys.stderr（包みの StringIO）へ書き込むため、
-// 利用者のソースの枠（<script>）の前に包みの枠が並ぶ（#179）。除くのは、行の先頭から始まり、
-// 包みの行番号と関数名が一致する 2 行の並びのみとする（利用者の出力を誤って除かないように）。
+// 呼び出しと、その中の exec の 2 行・vs の代理の関数の 1 行）を除く。vs.*
+// に型の合わない引数を渡すと、Vectorworks は 例外を送出せずに、その時点の呼び出しの履歴を
+// sys.stderr（包みの StringIO）へ書き込むため、
+// 利用者のソースの枠（<script>）の前後に包みの枠が並ぶ（#179）。除くのは、行の先頭から始まり、
+// 包みの行番号と関数名が一致するもののみとする（利用者の出力を誤って除かないように）。
 std::string stripWrapperFrames(std::string_view text);
 
 // truncateUtf8 は text を max バイト以下に、UTF-8 の文字の境界で切り詰める。切り詰めたら真。

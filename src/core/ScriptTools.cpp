@@ -30,6 +30,18 @@ namespace {
 // - SystemExit は Python の終了コードの規則（None は 0・整数はその値・他は本文を表示して 1）で
 //   exit_code に変換する。
 // - traceback は利用者のソースの枠（<script>）から始め、linecache に登録してソースの行も表示する。
+// - vs は、各関数の前後で vs.FndError() を読み取る代理（_vw_proxy）に差し替えて実行する。vs.* の
+//   失敗は例外にならず、Error Output にも行番号が無いため、失敗した行と関数の名前を記録する。
+//   呼び出しの前と実行の最後の読み取りは、代理を通らない失敗（先に本物の vs を import した
+//   モジュールなど）を、次に成功した呼び出しのものとしないため（行・名前は None で記録する）。
+// - FndError は読み取るまで真のままで、読み取ると偽に戻る。スクリプト自身の vs.FndError() には、
+//   記録の際に読み取った分も合わせて返す。
+// - 代理は sys に保持して使い回す（スクリプトが import したモジュールは次の実行にも残り、その中の
+//   vs も同じ代理を指すように）。実行の外では記録しない（active）。代理の中身は、実行の度に
+//   設定し直す（スクリプトが reload や代入で本物の関数に戻すと、以後の失敗を記録できないため）。
+// - 代理に差し替えられなければ、vs_errors_unavailable で知らせる（失敗が無い場合と区別する）。
+// - 代理の関数の枠（_vw_call）は、例外の traceback では _vw_unframe、stderr では
+//   stripWrapperFrames が除く。
 constexpr std::string_view kWrapperHead =
     R"(import base64 as _vw_b64
 import io as _vw_io
@@ -37,6 +49,79 @@ import json as _vw_json
 import linecache as _vw_lc
 import sys as _vw_sys
 import traceback as _vw_tb
+import types as _vw_types
+
+
+def _vw_note(state, name):
+    frame = _vw_sys._getframe(2) if name else None
+    while frame is not None and frame.f_code.co_filename != '<script>':
+        frame = frame.f_back
+    key = (None if frame is None else frame.f_lineno, name)
+    if key in state['errors'] or len(state['errors']) < 100:
+        state['errors'][key] = state['errors'].get(key, 0) + 1
+    else:
+        state['truncated'] = True
+    state['unread'] = True
+
+
+def _vw_wrap(state, name, function, failed):
+    def _vw_call(*args, **kwargs):
+        if state['active'] and failed():
+            _vw_note(state, None)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            if state['active'] and failed():
+                _vw_note(state, name)
+    _vw_call.__name__ = _vw_call.__qualname__ = name
+    _vw_call.__doc__ = getattr(function, '__doc__', None)
+    return _vw_call
+
+
+def _vw_proxy(real):
+    proxy = getattr(_vw_sys, '_vw_cli_vs', None)
+    if proxy is not None:
+        vars(proxy[0]).update(proxy[3])
+        return proxy
+    failed = getattr(real, 'FndError', None)
+    if failed is None:
+        return None
+    state = {'active': False, 'errors': {}, 'truncated': False, 'unread': False}
+
+    def fnd_error():
+        if state['active'] and failed():
+            _vw_note(state, None)
+        unread, state['unread'] = state['unread'], False
+        return unread or failed()
+    members = {'FndError': fnd_error}
+    for name, value in vars(real).items():
+        if name.startswith('__') or name == 'FndError':
+            continue
+        if callable(value) and not isinstance(value, type):
+            value = _vw_wrap(state, name, value, failed)
+        members[name] = value
+    module = _vw_types.ModuleType('vs', real.__doc__)
+    vars(module).update(members)
+    _vw_sys._vw_cli_vs = proxy = (module, state, failed, members)
+    return proxy
+
+
+def _vw_unframe(error):
+    seen, rest = set(), [error]
+    while rest:
+        e = rest.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        kept, tb = [], e.__traceback__
+        while tb is not None:
+            if tb.tb_frame.f_code.co_name != '_vw_call':
+                kept.append(tb)
+            tb = tb.tb_next
+        for tb, after in zip(kept, kept[1:] + [None]):
+            tb.tb_next = after
+        e.__traceback__ = kept[0] if kept else None
+        rest += [e.__cause__, e.__context__]
 
 
 def _vw_run(encoded):
@@ -44,6 +129,16 @@ def _vw_run(encoded):
     out, err = _vw_io.StringIO(), _vw_io.StringIO()
     saved = (_vw_sys.stdout, _vw_sys.stderr, _vw_sys.stdin)
     result = {'kind': 'ok'}
+    try:
+        import vs as real
+        proxy = _vw_proxy(real)
+    except Exception:
+        proxy = None
+    if proxy is not None:
+        module, state, failed, _ = proxy
+        failed()
+        state.update(active=True, errors={}, truncated=False, unread=False)
+        _vw_sys.modules['vs'] = module
     _vw_sys.stdout, _vw_sys.stderr, _vw_sys.stdin = out, err, _vw_io.StringIO()
     try:
         source = _vw_b64.b64decode(encoded).decode('utf-8')
@@ -70,6 +165,10 @@ def _vw_run(encoded):
                     result = {'kind': 'exit', 'exit_code': 1, 'message': ''}
             except BaseException as e:
                 try:
+                    try:
+                        _vw_unframe(e)
+                    except BaseException:
+                        pass
                     tb = e.__traceback__
                     while tb is not None and tb.tb_frame.f_code.co_filename != '<script>':
                         tb = tb.tb_next
@@ -93,6 +192,17 @@ def _vw_run(encoded):
     finally:
         _vw_lc.cache.pop('<script>', None)
         _vw_sys.stdout, _vw_sys.stderr, _vw_sys.stdin = saved
+        if proxy is not None:
+            _vw_sys.modules['vs'] = real
+            if failed():
+                _vw_note(state, None)
+            state['active'] = state['unread'] = False
+    if proxy is None:
+        result['vs_errors_unavailable'] = True
+    elif state['errors']:
+        result['vs_errors'] = [{'line': line, 'function': name, 'count': count}
+                               for (line, name), count in state['errors'].items()]
+        result['vs_errors_truncated'] = state['truncated']
     result['stdout'] = out.getvalue()
     result['stderr'] = err.getvalue()
     saved[0].write('\nVW2026_RUN_SCRIPT_RESULT ' + dumps(result, ensure_ascii=True) + '\n')
@@ -101,23 +211,28 @@ def _vw_run(encoded):
 _vw_run(')";
 constexpr std::string_view kWrapperTail = "')\n";
 
-// 包みの _vw_run の呼び出し（最後の行）と、その中の exec の印。
+// 包みの _vw_run の呼び出し（最後の行）と、その中の exec、代理の関数の中の vs.* の呼び出しの印。
 constexpr std::string_view kWrapperCall = "_vw_run('";
 constexpr std::string_view kWrapperExec = "exec(code";
+constexpr std::string_view kWrapperFunction = "return function(";
 // 印が包みから無くなったらビルドを失敗させる（除く枠が黙って一致しなくなることを防ぐ）。
 static_assert(kWrapperHead.find(kWrapperCall) != std::string_view::npos &&
-                  kWrapperHead.find(kWrapperExec) != std::string_view::npos,
-              "stripWrapperFrames: the wrapper no longer contains the call or the exec");
-// 印のある行の番号（1 から数える）。包みを書き換えても行番号を手で直さずに済むように、
+                  kWrapperHead.find(kWrapperExec) != std::string_view::npos &&
+                  kWrapperHead.find(kWrapperFunction) != std::string_view::npos,
+              "stripWrapperFrames: the wrapper no longer contains the call, the exec, or the "
+              "function");
+// lineOf は印のある行の番号（1 から数える）。包みを書き換えても行番号を手で直さずに済むように、
 // kWrapperHead から数える（コンパイル時に決まる）。
-constexpr std::size_t kWrapperCallLine =
-    1 + static_cast<std::size_t>(std::count(
-            kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(kWrapperCall), '\n'));
-constexpr std::size_t kWrapperExecLine =
-    1 + static_cast<std::size_t>(std::count(
-            kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(kWrapperExec), '\n'));
+consteval std::size_t lineOf(std::string_view mark) {
+	return 1 + static_cast<std::size_t>(std::count(
+	               kWrapperHead.begin(), kWrapperHead.begin() + kWrapperHead.find(mark), '\n'));
+}
+constexpr std::size_t kWrapperCallLine = lineOf(kWrapperCall);
+constexpr std::size_t kWrapperExecLine = lineOf(kWrapperExec);
+constexpr std::size_t kWrapperFunctionLine = lineOf(kWrapperFunction);
 
-// kMaxResultDepth は結果の JSON の入れ子の深さの上限（包みが書き出すのはオブジェクト 1 段のみ）。
+// kMaxResultDepth は結果の JSON の入れ子の深さの上限（包みが書き出すのは、最も深い vs_errors の
+// 要素でオブジェクト・配列・オブジェクトの 3 段）。
 constexpr int kMaxResultDepth = 4;
 
 // resultLine は、ロガーの stdout の内、kResultMarker で始まる最後の行の印より後方を返す。
@@ -154,6 +269,24 @@ void putOutput(Json &out, std::string_view key, std::string text) {
 	out.set(std::string(key), Json::string(std::move(text)));
 	if (truncated) {
 		out.set(std::string(key) + "_truncated", Json::boolean(true));
+	}
+}
+
+// putVsErrors は、包みが記録した vs.* の失敗（vs_errors）があれば out に設定する。記録できない
+// 状態で実行した場合は、失敗が無い場合と区別できるように vs_errors_unavailable を設定する。
+void putVsErrors(Json &out, const Json &result) {
+	const Json *unavailable = result.find("vs_errors_unavailable");
+	if (unavailable != nullptr && *unavailable == Json::boolean(true)) {
+		out.set("vs_errors_unavailable", Json::boolean(true));
+	}
+	const Json *errors = result.find("vs_errors");
+	if (errors == nullptr || !errors->isArray()) {
+		return;
+	}
+	out.set("vs_errors", *errors);
+	const Json *truncated = result.find("vs_errors_truncated");
+	if (truncated != nullptr && *truncated == Json::boolean(true)) {
+		out.set("vs_errors_truncated", Json::boolean(true));
 	}
 }
 
@@ -296,25 +429,37 @@ std::string wrapScript(std::string_view source) {
 	return out;
 }
 
-std::string stripWrapperFrames(std::string_view text) {
-	// 包みのモジュールは Vectorworks が "<string>" の名前で実行する。_vw_run の呼び出しは
-	// kWrapperHead の最後の行、exec は _vw_run の中の行。
-	const std::string frames = "  File \"<string>\", line " + std::to_string(kWrapperCallLine) +
-	                           ", in <module>\n  File \"<string>\", line " +
-	                           std::to_string(kWrapperExecLine) + ", in _vw_run\n";
+namespace {
+
+// removeLines は text から、行の先頭から始まる lines を全て除く。
+std::string removeLines(std::string_view text, std::string_view lines) {
 	std::string out;
 	out.reserve(text.size());
 	std::size_t from = 0;
-	for (std::size_t at = text.find(frames); at != std::string_view::npos;
-	     at = text.find(frames, at + 1)) {
+	for (std::size_t at = text.find(lines); at != std::string_view::npos;
+	     at = text.find(lines, at + 1)) {
 		if (at < from || (at != 0 && text[at - 1] != '\n')) {
 			continue;
 		}
 		out.append(text.substr(from, at - from));
-		from = at + frames.size();
+		from = at + lines.size();
 	}
 	out.append(text.substr(from));
 	return out;
+}
+
+}
+
+std::string stripWrapperFrames(std::string_view text) {
+	// 包みのモジュールは Vectorworks が "<string>" の名前で実行する。_vw_run の呼び出しは
+	// kWrapperHead の最後の行、exec は _vw_run の中の行、_vw_call は代理の関数。
+	const auto frame = [](std::size_t line, std::string_view name) {
+		return "  File \"<string>\", line " + std::to_string(line) + ", in " + std::string(name) +
+		       "\n";
+	};
+	return removeLines(
+	    removeLines(text, frame(kWrapperCallLine, "<module>") + frame(kWrapperExecLine, "_vw_run")),
+	    frame(kWrapperFunctionLine, "_vw_call"));
 }
 
 bool truncateUtf8(std::string &text, std::size_t max) {
@@ -415,6 +560,7 @@ Json runScript(const Json &args, Documents &docs, ScriptEngine &engine, ToolStat
 	}
 	putOutput(out, "stdout", stringField(parsed, "stdout"));
 	putOutput(out, "stderr", stripWrapperFrames(stringField(parsed, "stderr")));
+	putVsErrors(out, parsed);
 	if (errorOutput) {
 		putOutput(out, "error_output", *errorOutput);
 	}

@@ -180,7 +180,8 @@ mac でも Windows でも、起動の途中に「開発元不明のプラグイ�
 - `input()` が待機せずに `EOFError`（`kind` が `error`）になる。
 - `vs.HMove(0, 1, 1)`（NIL のハンドル）を含むスクリプトが成功し、`error_output` に Error Output の内容が返る。同じスクリプトを
   もう一度実行しても `error_output` が返り（内容が同じでも更新時刻で検出する）、続けて `vs.*` の失敗の無いスクリプトを実行すると
-  `error_output` が含まれない。Windows では `ErrorOut.txt` の内容が LF で返り、日本語を含む場合に文字化けしない
+  `error_output` も `vs_errors` も含まれない。失敗した呼び出しが `vs_errors` に行・関数の名前・回数で並ぶ（関数・ループ・
+  `vs.ForEachObject` のコールバックの中の失敗も）。Windows では `ErrorOut.txt` の内容が LF で返り、日本語を含む場合に文字化けしない
   （Error Output の文字コードは Findings に記載が無いため確認する）。
 - セッション ID なしで呼び出すと、実行されずに終了コード 23 で拒否される。
 
