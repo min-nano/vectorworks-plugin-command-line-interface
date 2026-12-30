@@ -9,7 +9,7 @@
 
 - **図面の読み取り**: レイヤとクラスの一覧、レイヤ内の図形（種別・名前・クラス・外形）、種別ごとの図形の数
 - **図面の操作**: 開いている図面の一覧、新しいファイルへの保存、図面の終了
-- **Vectorworks の操作**: 起動、終了、動作状態の確認
+- **Vectorworks の操作**: 起動、終了、動作状態の確認、表示されたダイアログの読み取りとボタンの押下
 - **プラグインのインストール**: 対応するプラグインのインストール・更新・アンインストール
 
 結果は JSON で標準出力に返され、成否は終了コードで判別できます。
@@ -130,6 +130,23 @@ vw2026 session end
 - `quit`（`vw2026 call quit`）は、図面を全て閉じてから呼び出します。図面が開いている場合は終了せず、開いている
   図面の一覧を返します。Vectorworks が終了すると、セッションも終了します。
 
+### ダイアログを読み取る・押す
+
+設定で抑止できないダイアログ（起動の途中の「開発元不明のプラグイン」など。[推奨設定](docs/recommended-settings.md)）が
+表示されている間、Vectorworks は人の応答を待ち、ツールは `busy` で拒否されます。表示されているダイアログは
+`vw2026 dialog` で読み取り、呼び出し元が選択したボタンを押します（セッションは不要です。mac では、`vw2026` を
+実行するアプリ（ターミナルなど）にアクセシビリティの許可が必要です。詳細は `vw2026 help dialog`）。
+
+```bash
+# 表示されているダイアログの文言とボタンを取得する
+vw2026 dialog list
+# {"pid":4242,"dialogs":[{"title":"","text":["…"],"buttons":[{"title":"OK","default":true,…}],"pressable":true}]}
+
+# 最前面のダイアログの既定のボタンを押す
+vw2026 dialog press default
+# {"pid":4242,"dialog":{…},"button":{"title":"OK",…},"closed":true}
+```
+
 コマンドの指定・出力・終了コードは `vw2026 --help` と `vw2026 help <コマンド>` に、ツールごとの引数と結果は
 [docs/plugin/tools.md](docs/plugin/tools.md) に記載されています。
 
@@ -212,10 +229,11 @@ min-nano の他のプラグインは、[min-nano のレジストリ](docs/regist
 `vw2026` に組み込まれたレジストリには `cli` のみが含まれるため、他のプラグインをインストールする場合は、
 min-nano のレジストリの URL を環境変数 `VW2026_REGISTRY` に設定しておきます（`cli` の更新には不要です）。
 
-現在インストールできるプラグインは次の通りです（追加の予定は [#135](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/135)）。
+現在インストールできるプラグインは次の通りです。
 
 | 名前（`<名前>`） | 内容 | 対応する版 |
 | --- | --- | --- |
+| `min-nano-ifc-import` | [みんなの IFC 取り込み](https://github.com/min-nano/vectorworks-plugin-import-ifc-homeskz)（ホームズ君構造EX の IFC を取り込む。非公式） | 2025・2026 |
 | `sdk-probes` | [SDK リファレンス](https://github.com/min-nano/vectorworks-developer-sdk-reference)の実機確認プラグイン（SDK の挙動の調査用） | 2026 |
 
 mac（ターミナル。`~/.zshrc` などに記述しておく）:

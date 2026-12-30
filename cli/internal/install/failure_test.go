@@ -307,8 +307,10 @@ func TestInstallManifestErrors(t *testing.T) {
 	// 拒否する）。
 	h.installCLI()
 	before := snapshot(t, h.plugins)
-	// 検索したレジストリを示す。
-	if _, err := h.install("nowhere", "1"); err == nil || !strings.Contains(err.Error(), "no registry (looked in: default") {
+	// 検索したレジストリを示す。既定のレジストリのみを参照した場合は、追加のレジストリの
+	// 渡し方と min-nano のレジストリの場所も示す。
+	if _, err := h.install("nowhere", "1"); err == nil || !strings.Contains(err.Error(), "no registry (looked in: default)") ||
+		!strings.Contains(err.Error(), edition.EnvPrefix+"REGISTRY") || !strings.Contains(err.Error(), minNanoRegistry) {
 		t.Error(err)
 	}
 	narrow := fileURL(filepath.Join(h.tmp, "narrow.json"))
@@ -316,6 +318,11 @@ func TestInstallManifestErrors(t *testing.T) {
 		h.url("/other/{tag}.json")+`"}]}}}`), 0o644)
 	o := h.options()
 	o.Registries = []string{narrow}
+	// 追加のレジストリを渡した場合は、参照したものを示すのみとする。
+	if _, err := Install(o, "nowhere", "1", false); err == nil || !strings.Contains(err.Error(), "looked in: default "+narrow+")") ||
+		strings.Contains(err.Error(), minNanoRegistry) {
+		t.Error(err)
+	}
 	if _, err := Install(o, "other", "latest", false); err == nil || !strings.Contains(err.Error(), "no rule") {
 		t.Error(err)
 	}
