@@ -85,7 +85,9 @@ unattended (a script or an AI agent) follows these steps:
 	   and ask a person on any other exit status (7: no permission, see
 	   below) or after about two minutes.
 	2. Run launch.
-	3. Run status in a loop until it exits with 0 ("${cmd} help status").
+	3. Run status in a loop until it exits with 0 ("${cmd} help status");
+	   stop and ask a person on any other exit status than 0 and 5
+	   (1: the spool cannot be located).
 	   If it stays at 5 for more than a minute and "${cmd} dialog list"
 	   shows the dialog about plug-ins from an unknown developer, cli
 	   itself is disabled: stop, and ask a person to enable cli in that
