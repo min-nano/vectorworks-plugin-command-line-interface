@@ -159,9 +159,10 @@ TEST(RunScriptUndoNameFollowsTheEdition) {
 }
 
 // kWrapperFrames は Windows・Vectorworks 2026 の実機で vs.HMove(0, 1, 1) が stderr に書き込んだ
-// 履歴の内、包みの枠の 2 行（#179。行番号は包みのモジュールの _vw_run の呼び出しと exec の行）。
+// 履歴の内、包みの枠の 2 行（#179。行番号は包みのモジュールの _vw_run の呼び出しと exec の行で、
+// 包みを書き換えたらここも更新する）。
 constexpr std::string_view kWrapperFrames =
-    "  File \"<string>\", line 68, in <module>\n  File \"<string>\", line 26, in _vw_run\n";
+    "  File \"<string>\", line 164, in <module>\n  File \"<string>\", line 107, in _vw_run\n";
 
 TEST(StripWrapperFramesRemovesOnlyTheWrapperFrames) {
 	using VwCli::core::stripWrapperFrames;
@@ -177,15 +178,26 @@ TEST(StripWrapperFramesRemovesOnlyTheWrapperFrames) {
 	CHECK_EQ(stripWrapperFrames("warn\n"), std::string("warn\n"));
 }
 
+TEST(StripWrapperFramesRemovesTheFrameOfTheVsProxy) {
+	// vs の代理の関数の枠は、利用者のソースの枠と Vectorworks の内部の枠の間に並ぶ。
+	const std::string user = "  File \"<script>\", line 2, in <module>\n    vs.HMove(0,1,1)\n";
+	const std::string inner = "  File \"<string>\", line 1, in <module>\n";
+	CHECK_EQ(VwCli::core::stripWrapperFrames(std::string(kWrapperFrames) + user +
+	                                         "  File \"<string>\", line 27, in _vw_call\n" + inner),
+	         user + inner);
+	const std::string other = "  File \"<string>\", line 28, in _vw_call\n";
+	CHECK_EQ(VwCli::core::stripWrapperFrames(other), other);
+}
+
 TEST(StripWrapperFramesKeepsOtherFrames) {
 	using VwCli::core::stripWrapperFrames;
 	// 行の途中から始まるもの・片方の行のみ・行番号の異なるものは、包みの枠ではないため残す。
 	const std::string midLine = "x" + std::string(kWrapperFrames);
 	CHECK_EQ(stripWrapperFrames(midLine), midLine);
-	const std::string callOnly = "  File \"<string>\", line 68, in <module>\n";
+	const std::string callOnly = "  File \"<string>\", line 164, in <module>\n";
 	CHECK_EQ(stripWrapperFrames(callOnly), callOnly);
 	const std::string other =
-	    "  File \"<string>\", line 69, in <module>\n  File \"<string>\", line 26, in _vw_run\n";
+	    "  File \"<string>\", line 165, in <module>\n  File \"<string>\", line 107, in _vw_run\n";
 	CHECK_EQ(stripWrapperFrames(other), other);
 }
 
@@ -194,8 +206,8 @@ TEST(RunScriptStripsWrapperFramesFromStderr) {
 	FakeEngine engine(docs);
 	const std::string user = R"(  File \"<script>\", line 2, in <module>\n    vs.HMove(0,1,1)\n)"
 	                         R"(  File \"<string>\", line 1, in <module>\n)";
-	const std::string wrapper = R"(  File \"<string>\", line 68, in <module>\n)"
-	                            R"(  File \"<string>\", line 26, in _vw_run\n)";
+	const std::string wrapper = R"(  File \"<string>\", line 164, in <module>\n)"
+	                            R"(  File \"<string>\", line 107, in _vw_run\n)";
 	engine.output.out =
 	    resultOut(R"({"kind":"ok","stdout":"","stderr":")" + wrapper + user + R"("})");
 	ToolStatus status;
@@ -283,6 +295,47 @@ TEST(RunScriptDoesNotRunWhenItCannotSwitch) {
 	CHECK(status.code == ErrorCode::Internal);
 	CHECK_EQ(docs.count("run"), 0);
 	CHECK_EQ(docs.actions(), (std::vector<std::string>{"switch 22", "switch 11"}));
+}
+
+TEST(RunScriptReturnsTheVsErrorsOfASuccess) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.output.out =
+	    resultOut(R"({"kind":"ok","vs_errors":[{"line":3,"function":"HMove","count":1},)"
+		          R"({"line":null,"function":"Rect","count":2}],"vs_errors_truncated":false,)"
+		          R"("stdout":"","stderr":""})");
+	ToolStatus status;
+	Json result = VwCli::core::runScript(args("/Users/me/plan.vwx", "f()"), docs, engine, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result, must(R"({"document":"/Users/me/plan.vwx","stdout":"","stderr":"",)"
+	                      R"("vs_errors":[{"line":3,"function":"HMove","count":1},)"
+	                      R"({"line":null,"function":"Rect","count":2}]})"));
+}
+
+TEST(RunScriptReportsThatVsErrorsAreUnavailable) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.output.out =
+	    resultOut(R"({"kind":"ok","vs_errors_unavailable":true,"stdout":"","stderr":""})");
+	ToolStatus status;
+	Json result = VwCli::core::runScript(args("/Users/me/plan.vwx", "f()"), docs, engine, status);
+	CHECK_EQ(result, must(R"({"document":"/Users/me/plan.vwx","stdout":"","stderr":"",)"
+	                      R"("vs_errors_unavailable":true})"));
+}
+
+TEST(RunScriptReturnsTheVsErrorsOfAFailure) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	engine.output.out = resultOut(R"({"kind":"exit","exit_code":3,"message":"",)"
+	                              R"("vs_errors":[{"line":1,"function":"Rect","count":1}],)"
+	                              R"("vs_errors_truncated":true,"stdout":"","stderr":""})");
+	ToolStatus status;
+	VwCli::core::runScript(args("/Users/me/plan.vwx", "f()"), docs, engine, status);
+	CHECK(status.code == ErrorCode::Internal);
+	CHECK_EQ(status.detail, must(R"({"reason":"script_error","kind":"exit","message":"",)"
+	                             R"("exit_code":3,"stdout":"","stderr":"",)"
+	                             R"("vs_errors":[{"line":1,"function":"Rect","count":1}],)"
+	                             R"("vs_errors_truncated":true})"));
 }
 
 TEST(RunScriptReportsASyntaxError) {

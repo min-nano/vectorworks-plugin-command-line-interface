@@ -740,15 +740,16 @@ Vectorworks 2026 / mac・Windows。[SDK リファレンス #350](https://github.
 
 | ツール | 種類 | 引数 | 結果 |
 | --- | --- | --- | --- |
-| `run_script` | write | `document`（必須。`documents` の `path`）・`ref`（`documents` の `ref`。`save`・`close` と同じ）・`source`（必須。Python のソース） | `{"document","stdout","stderr"}`（Error Output が更新されれば `error_output` も） |
+| `run_script` | write | `document`（必須。`documents` の `path`）・`ref`（`documents` の `ref`。`save`・`close` と同じ）・`source`（必須。Python のソース） | `{"document","stdout","stderr"}`（`vs.*` が失敗すれば `vs_errors`、Error Output が更新されれば `error_output` も） |
 
 ```json
 {"document":"/Users/me/plan.vwx","stdout":"1\n","stderr":""}
-{"document":"/Users/me/plan.vwx","stdout":"","stderr":"","error_output":"…Handle variable is NIL.…"}
+{"document":"/Users/me/plan.vwx","stdout":"","stderr":"","vs_errors":[{"line":3,"function":"HMove","count":1}],"error_output":"…Handle variable is NIL.…"}
 ```
 
 上は `import vs\nvs.Rect(0, 0, 100, 100)\nprint(vs.NumObj(vs.ActLayer()))` の結果、下は `vs.*` に NIL のハンドルを渡した
 スクリプトの結果です（`error_output` の内容は Vectorworks が書き込んだもので、書式は Vectorworks に依存します）。
+作図のスクリプトの書き方（失敗の確認・読み戻し・実例）は[作図のスクリプト](drawing-scripts.md)にあります。
 
 `vw2026` からは、セッションによって占有した状態で次のように呼び出します（[README「図面を開く・保存する・閉じると Vectorworks の終了」](../../README.md#図面を開く保存する閉じると-vectorworks-の終了)）。
 
@@ -793,7 +794,7 @@ vw2026 call run_script '{"document":"/Users/me/plan.vwx","source":"import vs\npr
   1 MiB（UTF-8 の文字の境界）で切り詰め、切り詰めたら `stdout_truncated`・`stderr_truncated` を `true` で追加します
   （`error_output`・`traceback` も同じ）。`sys.stdin` は空で、`input()` は待機せずに `EOFError` になります。
   `vs.*` に型の合わない引数（ハンドルの代わりに整数など）を渡すと、Vectorworks は例外を送出せずに、その時点の呼び出しの履歴を
-  `stderr` へ書き込みます。履歴の内、包みの枠（`File "<string>"` の `<module>` と `_vw_run` の 2 行）は除き、利用者のソースの枠
+  `stderr` へ書き込みます。履歴の内、包みの枠（`File "<string>"` の `<module>`・`_vw_run`・`_vw_call` の行）は除き、利用者のソースの枠
   （`<script>`）から返します。末尾の `File "<string>", line 1, in <module>` は包みのものではない（Vectorworks の内部の枠と見込まれる）ため、
   そのまま返します（[#179](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/179)）。
 
@@ -851,11 +852,29 @@ Error Output（mac は `Error Output`、Windows は `ErrorOut.txt`。`IApplicati
 
 - **実行の前後で Error Output を読み取り、存在・更新時刻・内容のいずれかが変わっていれば、その内容を `error_output` で返します**
   （成功の結果にも、失敗の `detail` にも）。Error Output は成功では書き換わらず、以前の失敗の内容が残るためです
-  （[Findings「VectorScript」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#vectorscript)）。Error Output は失敗のたびに全体が書き換えられるので、`error_output` は実行の中の
-  最後の失敗のみです。
+  （[Findings「VectorScript」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Script%20Execution.md#vectorscript)）。Error Output は実行の中の最初の失敗で空になり、
+  失敗の文面は実行の終わりにまとめて書き込まれるので、`error_output` にはその実行の失敗が発生した順に全て並びます。
 - 改行は LF にそろえます（Windows の `ErrorOut.txt` は CRLF）。
-- 呼び出し元は、`error_output` が含まれていれば `vs.*` のいずれかが失敗したと判断します。行番号が無いので、どの呼び出しかを
-  特定するには、`vs.*` の戻り値を確認する・`print` を追加するなどをスクリプトの側で行います。
+
+`error_output` には行番号が無いので、包みは **`vs` の各関数の前後で `vs.FndError()` を読み取り、失敗した呼び出しを `vs_errors` で
+返します**（成功の結果にも、失敗の `detail` にも。失敗が無ければ含めない）。
+
+```json
+"vs_errors":[{"line":3,"function":"HMove","count":1},{"line":8,"function":"SetClass","count":3}]
+```
+
+- `line` は利用者のソースの行（関数の中・コールバックの中で失敗した場合はその行。利用者のソースから呼び出されていなければ `null`）、
+  `function` は `vs` の関数の名前、`count` は同じ行と関数で失敗した回数です。最初に失敗した順に並びます。行と関数の組は
+  100 件までで、超えたら `vs_errors_truncated` を `true` で追加します。
+- **呼び出し元は、`vs_errors` か `error_output` が含まれていれば、作図は完了していないと判断します**（結果は成功で、終了コードは 0）。
+  `error_output` の文面は 1 回の失敗で複数並ぶことがあるので、`vs_errors` と 1 件ずつは対応しません。
+- **Vectorworks が失敗と見なさないものは、どちらにも含まれません**（存在しない欄への `vs.SetRField`・存在しないハッチの
+  `vs.SetVectorFill` など。[作図のスクリプト「報告されない誤り」](drawing-scripts.md#報告されない誤り)）。
+- 記録を通らずに失敗したもの（実行の前に `vs` を読み込んでいたモジュールの中の呼び出しなど）は、`line`・`function` が共に `null` です。
+- 失敗を記録できない状態で実行した場合（`vs.FndError` が無いなど）は、`vs_errors_unavailable` を `true` で返します。この場合は
+  `vs_errors` が無くても、失敗が無かったとは判断できません。
+- スクリプトの実行の間、`vs` は各関数を包んだ代理です（`import vs`・`from vs import *` のいずれも。クラスと定数はそのまま）。
+  スクリプト自身の `vs.FndError()` は、直前に読み取った後に失敗があれば真を返します。
 
 ### 制約
 
