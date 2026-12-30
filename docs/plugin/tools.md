@@ -798,7 +798,7 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
   書き込むと別の値になるため）。
 - 全ての変更は 1 つの undo の記録（`vw2026: set_general_notes`）に含まれ、取り消し 1 回で戻ります。
 - 前面の切り替えと `document`・`ref` の扱いは `run_script` と同じです。
-- `uuid`・`layer` に一致するものが無ければ `invalid_args`、`layer` に一致するレイヤが 2 枚以上あるか、作成時に現在のレイヤと同じ名前のレイヤが他にもあれば（元のレイヤに戻せないため）`internal`（`layer_ambiguous`）、作成する先・変更する対象が参照で取り込まれたレイヤ（`layers` の `referenced`）にあれば `internal`（`layer_referenced`）、変更する対象が参照で取り込まれたシンボル定義の中にあれば `internal`（`symbol_referenced`）、作成できなければ `internal`（`not_created`）、内蔵の Python が例外で
+- `uuid`・`layer` に一致するものが無ければ `invalid_args`、`layer` に一致するレイヤが 2 枚以上あるか、作成時に現在のレイヤと同じ名前のレイヤが他にもあれば（元のレイヤに戻せないため）`internal`（`layer_ambiguous`）、作成する先・変更する対象が参照で取り込まれたレイヤ（`layers` の `referenced`）にあれば `internal`（`layer_referenced`）、変更する対象が参照で取り込まれたシンボル定義の中にあれば `internal`（`symbol_referenced`）、一般注記か、注記を格納するグループを作成できなければ `internal`（`not_created`）、内蔵の Python が例外で
   停止すれば `internal`（`script_error`）、実行できなければ `internal`（`script_not_run`）で失敗します。途中で失敗した場合、
   それまでの変更は残ります（取り消し 1 回で戻る）。
 

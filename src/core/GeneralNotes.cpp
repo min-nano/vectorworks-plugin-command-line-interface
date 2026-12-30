@@ -29,6 +29,8 @@ namespace {
 //   戻す vs.ValidNumStr で解析する。
 // - 参照で取り込まれたレイヤの名前は referenced で受け取る（参照の方法に依らない判定は、SDK の
 //   もののみが確認されているため）。シンボル定義の中の一般注記は、定義の方で判定する。
+// - 注記を格納するグループは現在のレイヤに作成してから移す。作成できなかった場合に他の図形を渡したり
+//   本文を消したりしないように、型と中身を確認してから渡す。
 // - 送出された例外は全て捕捉する（SystemExit を捕捉しないと Vectorworks が停止する）。
 constexpr std::string_view kScriptHead = R"PY(import base64
 import json
@@ -157,6 +159,15 @@ def ensure_format():
     vs.NewField(FMT, PATH_FIELD, '', 4, 0)
 
 
+def members(group):
+    kinds = []
+    c = vs.FInGroup(group)
+    while c != NIL:
+        kinds.append(vs.GetTypeN(c))
+        c = vs.NextObj(c)
+    return kinds
+
+
 def set_notes(h, notes):
     if not notes:
         vs.SetCustomObjectProfileGroup(h, NIL)
@@ -170,6 +181,8 @@ def set_notes(h, notes):
         vs.Locus((0, 0))
     vs.EndGroup()
     group = vs.LNewObj()
+    if group == NIL or vs.GetTypeN(group) != 11 or members(group) != [17] * len(notes):
+        raise Failure('not_created', '注記を格納するグループを作成できませんでした')
     c = vs.FInGroup(group)
     for text in notes:
         same = kept.get(shown(text))
