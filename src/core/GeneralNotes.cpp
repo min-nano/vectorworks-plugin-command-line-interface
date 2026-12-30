@@ -161,9 +161,15 @@ def set_notes(h, notes):
 
 def create(request):
     name = request['layer']
-    layer = vs.GetObject(name)
-    if layer == NIL or vs.GetTypeN(layer) != 31 or vs.GetLName(layer) != name:
+    count = 0
+    layer = vs.FLayer()
+    while layer != NIL:
+        count += vs.GetLName(layer) == name
+        layer = vs.NextLayer(layer)
+    if count == 0:
         raise Failure('invalid_args', 'layer に一致するレイヤがありません: ' + name)
+    if count > 1:
+        raise Failure('layer_ambiguous', 'layer に一致するレイヤが %d 枚あります: %s' % (count, name))
     back = vs.GetLName(vs.ActLayer())
     vs.Layer(name)
     try:
@@ -265,8 +271,11 @@ std::optional<Json> execute(ScriptEngine &engine, std::string_view tool, const J
                             ToolStatus &status) {
 	EngineRun run = engine.run(notesScript(request));
 	std::optional<Json> result;
-	if (std::size_t at = run.out.rfind(kNotesMarker); at != std::string::npos) {
-		std::string_view line = std::string_view(run.out).substr(at + kNotesMarker.size());
+	// 印は行の先頭のもののみを認める（注記の本文が印と同じ文字列を含んでいても、JSON の改行は
+	// エスケープされるため、行の先頭には現れない）。
+	const std::string marker = "\n" + std::string(kNotesMarker);
+	if (std::size_t at = run.out.rfind(marker); at != std::string::npos) {
+		std::string_view line = std::string_view(run.out).substr(at + marker.size());
 		result = Json::parse(line.substr(0, line.find('\n')), kMaxNotesDepth);
 	}
 	if (result) {

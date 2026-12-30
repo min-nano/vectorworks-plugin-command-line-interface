@@ -74,6 +74,17 @@ TEST(GeneralNotesReadsTheFrontDocumentWithoutUndo) {
 	CHECK(carries(engine.wrapped, R"({"op":"read"})"));
 }
 
+TEST(GeneralNotesAcceptsTheMarkerInsideANote) {
+	FakeDocuments docs = sample();
+	FakeEngine engine(docs);
+	const std::string text = "x " + std::string(VwCli::core::kNotesMarker) + "{}";
+	engine.output = answer(R"({"ok":{"general_notes":[{"title":")" + text + R"("}]}})");
+	ToolStatus status;
+	Json result = VwCli::core::generalNotes(must("{}"), docs, engine, status);
+	CHECK(status.code == ErrorCode::None);
+	CHECK_EQ(result.find("general_notes")->items().at(0).find("title")->asString(), text);
+}
+
 TEST(GeneralNotesFailsWithoutADocument) {
 	FakeDocuments docs;
 	FakeEngine engine(docs);
