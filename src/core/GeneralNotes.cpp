@@ -25,8 +25,10 @@ namespace {
 //   ため条件からは除き、シンボル定義はフォルダを含めて直接たどる（walk）。
 // - vs.* の失敗は例外にならないため、read で読み戻した値を expect と比較し、反映されなかった項目を
 //   not_applied で返す。
-// - 参照で取り込まれたレイヤの名前は referenced で受け取る（判定する手段は SDK のもののみが確認
-//   されているため）。
+// - 制御点の文字列は、図面の表示の書式に従う単位の記号を伴う（1.8e04mm など）ため、図面の単位の値に
+//   戻す vs.ValidNumStr で解析する。
+// - 参照で取り込まれたレイヤの名前は referenced で受け取る（参照の方法に依らない判定は、SDK の
+//   もののみが確認されているため）。シンボル定義の中の一般注記は、定義の方で判定する。
 // - 送出された例外は全て捕捉する（SystemExit を捕捉しないと Vectorworks が停止する）。
 constexpr std::string_view kScriptHead = R"PY(import base64
 import json
@@ -69,6 +71,11 @@ def number(text):
         return None
 
 
+def length(text):
+    ok, value = vs.ValidNumStr(text)
+    return value if ok else None
+
+
 def entries(h):
     group = vs.GetCustomObjectProfileGroup(h)
     out = []
@@ -109,7 +116,7 @@ def describe(h):
     if out['columns'] is not None:
         out['columns'] = int(out['columns'])
     for key, field in POINTS.items():
-        out[key] = number(vs.GetRField(h, PIO, field))
+        out[key] = length(vs.GetRField(h, PIO, field))
     scale = vs.GetLScale(layer) if layer else 0
     for key, field in SIZES.items():
         value = number(vs.GetRField(h, PIO, field))
@@ -189,6 +196,15 @@ def layers(name):
 def own(layer, request):
     if layer in request.get('referenced', ()):
         raise Failure('layer_referenced', '他の図面から参照で取り込まれたレイヤは変更できません: ' + layer)
+
+
+def own_symbol(h):
+    parent = vs.GetParent(h)
+    while parent != NIL:
+        if vs.GetTypeN(parent) == 16 and vs.IsResourceReferenced(parent)[0]:
+            raise Failure('symbol_referenced', '他の図面から参照で取り込まれたシンボル定義は変更できません: '
+                          + vs.GetName(parent))
+        parent = vs.GetParent(parent)
 
 
 def create(request):
@@ -280,6 +296,7 @@ def run(request):
         layer, _ = place(h)
         if layer is not None:
             own(vs.GetLName(layer), request)
+        own_symbol(h)
         change(h, request)
     else:
         h = create(request)

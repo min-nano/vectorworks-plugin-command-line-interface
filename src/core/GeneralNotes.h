@@ -22,9 +22,7 @@ namespace VwCli::core {
 inline constexpr ToolSpec kGeneralNotesSpec{
     "general_notes",
     "前面の図面の一般注記（番号付きの注記のリスト）を全て返す（グループ・シンボル定義・"
-    "ビューポートの注釈の中のものを含む）。識別子 uuid・場所・タイトル・注記の本文と、表示の設定。"
-    "長さを数値のみで表示しない図面（フィート・インチなど）では、width・indent が null か"
-    "換算した値になることがある",
+    "ビューポートの注釈の中のものを含む）。識別子 uuid・場所・タイトル・注記の本文と、表示の設定",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 inline constexpr ToolSpec kSetGeneralNotesSpec{

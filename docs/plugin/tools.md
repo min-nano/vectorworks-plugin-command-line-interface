@@ -766,7 +766,7 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
 | `display` | 番号の表示形式（下記の引数と同じ値） |
 | `prefix`・`suffix` | 番号の前後に付ける文字列 |
 | `alignment` | 本文の位置揃え。作成した直後は `Auto` |
-| `columns`・`width`・`indent` | 段の数・1 段の幅・番号から本文までの幅（幅は図面の単位）。長さを数値のみで表示しない図面（フィート・インチなど）では、`width`・`indent` が `null` か換算した値になることがあるため、そのまま `set_general_notes` に渡さない（[#236](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/236)） |
+| `columns`・`width`・`indent` | 段の数・1 段の幅・番号から本文までの幅（幅は図面の単位） |
 | `title_size`・`text_size` | 文字の、用紙の上での大きさ（mm）。`layer` が `null` のものは `null` |
 | `not_applied` | `set_general_notes` のみ。読み戻した値が指定と一致しなかった引数の名前の配列（全て一致すれば含めない） |
 
@@ -780,8 +780,6 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
 - **幅と文字の大きさは基準が異なります。** `x`・`y`・`width`・`indent` は図面の単位の実寸、`title_size`・`text_size` は用紙の上の
   mm です。縮尺 1:100・単位 mm のレイヤで、用紙の上の幅を 180 mm とする場合は `width` に 18000 を渡します。文字に対して狭過ぎる
   幅と、番号の幅に満たないインデントは Vectorworks が広げ、`not_applied` に `width`・`indent` が含まれます。
-- 長さを数値のみで表示しない図面（フィート・インチなど）では、書き込みは指定の通りに行われますが、`width`・`indent` を正しく読み取れず（`null` か換算した値になる）、
-  `not_applied` に含まれます（[#236](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/236)）。
 - 作成する場合は `title_size`・`text_size` の両方を渡すことを推奨します。省略した方は Vectorworks の既定の大きさ（シートレイヤでは
   用紙の上で約 200 mm になることがある）のままになります。
 - **`notes` は本文の全体を置き換えます。** 追加・削除・並べ替えは、`general_notes` で読み取った本文を編集して渡します。空の配列は
@@ -800,7 +798,7 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
   書き込むと別の値になるため）。
 - 全ての変更は 1 つの undo の記録（`vw2026: set_general_notes`）に含まれ、取り消し 1 回で戻ります。
 - 前面の切り替えと `document`・`ref` の扱いは `run_script` と同じです。
-- `uuid`・`layer` に一致するものが無ければ `invalid_args`、`layer` に一致するレイヤが 2 枚以上あるか、作成時に現在のレイヤと同じ名前のレイヤが他にもあれば（元のレイヤに戻せないため）`internal`（`layer_ambiguous`）、作成する先・変更する対象が参照で取り込まれたレイヤ（`layers` の `referenced`）にあれば `internal`（`layer_referenced`）、作成できなければ `internal`（`not_created`）、内蔵の Python が例外で
+- `uuid`・`layer` に一致するものが無ければ `invalid_args`、`layer` に一致するレイヤが 2 枚以上あるか、作成時に現在のレイヤと同じ名前のレイヤが他にもあれば（元のレイヤに戻せないため）`internal`（`layer_ambiguous`）、作成する先・変更する対象が参照で取り込まれたレイヤ（`layers` の `referenced`）にあれば `internal`（`layer_referenced`）、変更する対象が参照で取り込まれたシンボル定義の中にあれば `internal`（`symbol_referenced`）、作成できなければ `internal`（`not_created`）、内蔵の Python が例外で
   停止すれば `internal`（`script_error`）、実行できなければ `internal`（`script_not_run`）で失敗します。途中で失敗した場合、
   それまでの変更は残ります（取り消し 1 回で戻る）。
 
