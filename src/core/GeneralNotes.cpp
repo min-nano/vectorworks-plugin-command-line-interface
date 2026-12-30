@@ -21,6 +21,8 @@ namespace {
 //   書き込み、その実行が終わった後の geometry で書き込む。
 // - 文字の大きさのフィールドは「用紙の上の mm × レイヤの縮尺」。
 // - 本文が一致する既存の注記はレコードごと引き継ぐ（注釈データベースとの連動を失わないように）。
+// - 検索条件の INSYMBOL は、シンボル定義の中の個体を配置の数だけ返す（未配置なら返さない）。その
+//   ため条件からは除き、シンボル定義はフォルダを含めて直接たどる（walk）。
 // - vs.* の失敗は例外にならないため、read で読み戻した値を expect と比較し、反映されなかった項目を
 //   not_applied で返す。
 // - 送出された例外は全て捕捉する（SystemExit を捕捉しないと Vectorworks が停止する）。
@@ -113,6 +115,20 @@ def describe(h):
     out['notes'] = [{'text': shown(e['Text']), 'description': shown(e['__NoteDescrip']),
                      'database': e['__LinkToDatabase'].lower() == 'true'} for e in entries(h)]
     return out
+
+
+def walk(h, found):
+    while h != NIL:
+        kind = vs.GetTypeN(h)
+        if kind == 92:
+            walk(vs.FInFolder(h), found)
+        elif kind == 16:
+            walk(vs.FInSymDef(h), found)
+        elif kind == 11:
+            walk(vs.FInGroup(h), found)
+        elif kind == 86 and vs.GetName(vs.GetParametricRecord(h)) == PIO:
+            found.append(h)
+        h = vs.NextObj(h)
 
 
 def find(uuid):
@@ -217,7 +233,8 @@ def matches(want, got):
 def read(request):
     if 'uuid' not in request:
         found = []
-        vs.ForEachObject(found.append, "INSYMBOL & INVIEWPORT & (PON='General Notes')")
+        vs.ForEachObject(found.append, "INVIEWPORT & (PON='General Notes')")
+        walk(vs.FSymDef(), found)
         return {'general_notes': [describe(h) for h in found]}
     out = describe(find(request['uuid']))
     missed = []

@@ -746,12 +746,13 @@ vw2026 call general_notes
 vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","uuid":"…","notes":["コンクリートは Fc24 とする。","鉄筋は SD295 とする。"]}'
 
 # シートレイヤ S-01 に作成する
-vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","x":20,"y":280,"width":180,"title":"構造一般注記","text_size":3,"notes":["…"]}'
+vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","x":20,"y":280,"width":180,"title":"構造一般注記","title_size":5,"text_size":3,"notes":["…"]}'
 ```
 
 ### 結果の項目
 
 `general_notes` は前面の図面の一般注記を全て返します（グループ・シンボル定義・ビューポートの注釈の中のものを含む）。
+シンボル定義の中のものは、図面に配置されている数に依らず（未配置でも）1 回のみ返します。
 `set_general_notes` は `document` と、変更後に読み戻した同じ項目を返します。
 
 | フィールド | 値 |
@@ -759,7 +760,7 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
 | `uuid` | 識別子。本文を変更しても、保存して開き直しても変化しない |
 | `layer` | 置かれているレイヤの名前。シンボル定義・ビューポートの注釈の中のものは `null` |
 | `container` | `layer`（レイヤの直下）・`group`（グループなどの中）・`symbol`（シンボル定義の中）・`annotation`（ビューポートの注釈の中） |
-| `x`・`y` | 挿入点（図面の単位） |
+| `x`・`y` | 挿入点（図面の単位）。シンボル定義の中のものは定義の中の座標 |
 | `title` | タイトル |
 | `notes` | 注記の配列（番号の順）。`text`（本文。改行は `\n`）・`description`（`display` が `DescrFromDB` を含む場合に表示される説明）・`database`（注釈データベースに連動しているか） |
 | `display` | 番号の表示形式（下記の引数と同じ値） |
@@ -776,6 +777,11 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
   作成の後、現在のレイヤは元に戻します。`layer` は既存のレイヤの名前と完全に一致する必要があります（レイヤは作成しない）。
 - **省略した項目は変更しません。** 指定できるのは `title`・`notes`・`display`・`prefix`・`suffix`・`alignment`・`columns`（1〜4）・
   `width`・`indent`・`title_size`・`text_size` で、その他の設定（書体など）は `run_script` で変更します。
+- **幅と文字の大きさは基準が異なります。** `x`・`y`・`width`・`indent` は図面の単位の実寸、`title_size`・`text_size` は用紙の上の
+  mm です。縮尺 1:100・単位 mm のレイヤで、用紙の上の幅を 180 mm とする場合は `width` に 18000 を渡します。文字に対して狭過ぎる
+  幅は Vectorworks が広げ、`not_applied` に `width` が含まれます。
+- 作成する場合は `title_size`・`text_size` の両方を渡すことを推奨します。省略した方は Vectorworks の既定の大きさ（シートレイヤでは
+  用紙の上で約 200 mm になることがある）のままになります。
 - **`notes` は本文の全体を置き換えます。** 追加・削除・並べ替えは、`general_notes` で読み取った本文を編集して渡します。空の配列は
   全て削除します。空の文字列は、描画されず番号も付かないため拒否します。
 - 本文が既存の注記と一致するものは、説明と注釈データベースとの連動を引き継ぎます。本文を変更した注記は連動しない注記になり、
