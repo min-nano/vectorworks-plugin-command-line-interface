@@ -766,7 +766,7 @@ vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","
 | `display` | 番号の表示形式（下記の引数と同じ値） |
 | `prefix`・`suffix` | 番号の前後に付ける文字列 |
 | `alignment` | 本文の位置揃え。作成した直後は `Auto` |
-| `columns`・`width`・`indent` | 段の数・1 段の幅・番号から本文までの幅（幅は図面の単位） |
+| `columns`・`width`・`indent` | 段の数・1 段の幅・番号から本文までの幅（幅は図面の単位）。フィート・インチ系の書式で表示する図面では、`width`・`indent` が `null` か換算した値になることがあるため、そのまま `set_general_notes` に渡さない（[#236](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/236)） |
 | `title_size`・`text_size` | 文字の、用紙の上での大きさ（mm）。`layer` が `null` のものは `null` |
 | `not_applied` | `set_general_notes` のみ。読み戻した値が指定と一致しなかった引数の名前の配列（全て一致すれば含めない） |
 
