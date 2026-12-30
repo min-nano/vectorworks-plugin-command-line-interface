@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace VwCli::core::args {
@@ -89,6 +91,20 @@ public:
 	// requiredStrings は必須の、1 つ以上の文字列の配列の引数（順のまま返す。重複は拒否しない）。
 	// 存在しない・配列でない・空・文字列でない要素があれば誤り（空の配列を返す）。
 	std::vector<std::string> requiredStrings(std::string_view key);
+
+	// strings は文字列の配列の引数（順のまま返す。空の配列も受け付ける）。存在しなければ空の
+	// optional。
+	std::optional<std::vector<std::string>> strings(std::string_view key);
+
+	// real は有限の実数の引数。存在しなければ空。positive が真ならば 0 以下を誤りとする。
+	std::optional<double> real(std::string_view key, bool positive = false);
+
+	// choice は choices のいずれかと完全に一致する文字列の引数。存在しなければ空。
+	std::optional<std::string> choice(std::string_view key,
+	                                  std::span<const std::string_view> choices);
+
+	// reject はツールごとの検査の誤りを invalid_args で記録する（最初の誤りのみ残る）。
+	void reject(std::string message) { invalid(std::move(message)); }
 
 	bool ok() const { return status_.code == ErrorCode::None; }
 

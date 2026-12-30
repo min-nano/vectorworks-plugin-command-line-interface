@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cassert>
 #include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdlib>
 #include <system_error>
 #include <type_traits>
 #include <unordered_map>
@@ -674,6 +676,23 @@ std::optional<std::int64_t> Json::asInt64() const {
 }
 
 IntegerValue Json::integerValue() const { return readInteger(numberText(), false, kMaxIntegerArg); }
+
+// std::from_chars は実数を読めない標準ライブラリがある（mac のビルドの Xcode 16.2 の libc++）ので
+// std::strtod で読む。strtod は小数点の文字をロケールから取るので（Vectorworks がロケールを
+// 設定しうる）、JSON の . を現在のロケールの小数点に置き換えてから読む。
+std::optional<double> Json::realValue() const {
+	std::string text = numberText();
+	if (std::size_t dot = text.find('.'); dot != std::string::npos) {
+		const char *point = std::localeconv()->decimal_point;
+		text.replace(dot, 1, point && *point ? point : ".");
+	}
+	char *end = nullptr;
+	double number = std::strtod(text.c_str(), &end);
+	if (end != text.c_str() + text.size() || !std::isfinite(number)) {
+		return std::nullopt;
+	}
+	return number;
+}
 
 IntegerValue Json::signedIntegerValue() const {
 	return readInteger(numberText(), true, kMaxIntegerArg + 1);

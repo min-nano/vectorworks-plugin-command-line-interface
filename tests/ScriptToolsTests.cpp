@@ -1,4 +1,5 @@
 #include "FakeDocuments.h"
+#include "FakeEngine.h"
 #include "TestSupport.h"
 
 #include "core/Files.h"
@@ -25,6 +26,7 @@ using VwCli::core::Json;
 using VwCli::core::ToolKind;
 using VwCli::core::ToolStatus;
 using VwCli::test::FakeDocuments;
+using VwCli::test::FakeEngine;
 using VwCli::test::must;
 using VwCli::test::reasonOf;
 using VwCli::test::TempDir;
@@ -48,48 +50,6 @@ std::string undoAction() { return "undo " + std::string(VwCli::core::kRunScriptU
 std::string resultOut(std::string_view json) {
 	return "\n" + std::string(VwCli::core::kResultMarker) + std::string(json) + "\n";
 }
-
-// FakeEngine は Python のエンジンと undo の記録を模倣し、呼び出した順を docs.calls に記録する
-// （前面の切り替えと undo の記録・実行の順を 1 つの列で検証するため）。
-class FakeEngine : public VwCli::core::ScriptEngine {
-public:
-	explicit FakeEngine(FakeDocuments &docs) : docs_(docs) {}
-
-	VwCli::core::EngineRun output;
-	bool runThrows = false;
-	// undo の記録を閉じる呼び出しが例外を送出する。
-	bool endUndoThrows = false;
-	std::string errorPath;
-	// 実行の間に呼び出す（Error Output を書き換える場合など）。
-	std::function<void()> duringRun;
-	// 最後に実行した包み。
-	std::string wrapped;
-
-	VwCli::core::EngineRun run(const std::string &source) override {
-		docs_.calls.emplace_back("run");
-		wrapped = source;
-		if (duringRun) {
-			duringRun();
-		}
-		if (runThrows) {
-			throw std::runtime_error("no python");
-		}
-		return output;
-	}
-	void beginUndo(std::string_view name) override {
-		docs_.calls.push_back("undo " + std::string(name));
-	}
-	void endUndo() override {
-		docs_.calls.emplace_back("end undo");
-		if (endUndoThrows) {
-			throw std::logic_error("cannot end the undo event");
-		}
-	}
-	std::string errorOutputPath() override { return errorPath; }
-
-private:
-	FakeDocuments &docs_;
-};
 
 Json args(std::string_view document, std::string_view source) {
 	return Json::object({{"document", Json::string(std::string(document))},

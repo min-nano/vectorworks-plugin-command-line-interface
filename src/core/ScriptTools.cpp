@@ -191,38 +191,6 @@ std::string normalizeNewlines(std::string_view text) {
 	return out;
 }
 
-// UndoGuard は undo の記録を開き、いずれの経路で抜けても閉じる（要求 1 件で undo 1 つ。
-// docs/plugin/bridge.md「ツールの一覧」）。close を呼び出さずに抜けたら（例外で抜けた場合も）、
-// 破棄する際に閉じる。破棄する際は例外を送出しない。
-class UndoGuard {
-public:
-	UndoGuard(ScriptEngine &engine, std::string_view name) : engine_(engine) {
-		engine_.beginUndo(name);
-	}
-	UndoGuard(const UndoGuard &) = delete;
-	UndoGuard &operator=(const UndoGuard &) = delete;
-	~UndoGuard() {
-		if (closed_) {
-			return;
-		}
-		try {
-			engine_.endUndo();
-		} catch (...) {
-			// 抜ける理由の例外を差し替えない。
-			return;
-		}
-	}
-
-	void close() {
-		closed_ = true;
-		engine_.endUndo();
-	}
-
-private:
-	ScriptEngine &engine_;
-	bool closed_ = false;
-};
-
 // Captured は前面にした図面で実行した結果。
 struct Captured {
 	EngineRun run;

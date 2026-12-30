@@ -93,6 +93,9 @@ public:
 	// signedIntegerValue は integerValue と同じ読み方で、負の値も受け付ける（-2147483648 以上
 	// kMaxIntegerArg 以下。他のプラグインのツールの整数の引数。docs/plugin/interop.md「型」）。
 	IntegerValue signedIntegerValue() const;
+	// realValue は数を有限の実数にする。有限でなければ（桁溢れ）空。0 に近すぎる値は 0 か
+	// 非正規化数になる（値として受け付ける）。
+	std::optional<double> realValue() const;
 	const Array &items() const;
 	const Object &members() const;
 

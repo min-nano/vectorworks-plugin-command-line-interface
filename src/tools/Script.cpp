@@ -4,6 +4,7 @@
 #include "Interfaces/VectorWorks/Scripting/IPythonScriptEngine.h"
 
 #include "core/Files.h"
+#include "core/GeneralNotes.h"
 #include "core/ScriptTools.h"
 #include "tools/Script.h"
 #include "tools/Text.h"
@@ -107,6 +108,17 @@ public:
 core::Json runScriptIn(const core::Json &args, core::Documents &docs, core::ToolStatus &status) {
 	SdkScriptEngine engine;
 	return core::runScript(args, docs, engine, status);
+}
+
+core::Json generalNotesIn(const core::Json &args, core::Documents &docs, core::ToolStatus &status) {
+	SdkScriptEngine engine;
+	return core::generalNotes(args, docs, engine, status);
+}
+
+core::Json setGeneralNotesIn(const core::Json &args, core::Documents &docs,
+                             core::ToolStatus &status) {
+	SdkScriptEngine engine;
+	return core::setGeneralNotes(args, docs, engine, status);
 }
 
 }

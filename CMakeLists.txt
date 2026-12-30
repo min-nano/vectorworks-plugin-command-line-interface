@@ -107,7 +107,7 @@ endif()
 
 # --- 共通部（SDK に依存しない。プラグインとテストがリンクする） -------------------------------
 add_library(VwCliCore STATIC src/core/Args.cpp src/core/Bridge.cpp src/core/DocumentTools.cpp
-						   src/core/Files.cpp src/core/Interop.cpp src/core/Json.cpp src/core/Ping.cpp
+						   src/core/Files.cpp src/core/GeneralNotes.cpp src/core/Interop.cpp src/core/Json.cpp src/core/Ping.cpp
 						   src/core/Quit.cpp src/core/ReadTools.cpp src/core/SaveTarget.cpp
 						   src/core/ScriptTools.cpp src/core/Serve.cpp)
 if(WIN32)
@@ -260,7 +260,7 @@ if(VW_BUILD_TESTS)
 	add_executable(VwCliTests tests/ArgsTests.cpp tests/BridgeTests.cpp tests/DocumentToolsTests.cpp
 							  tests/FixtureTests.cpp tests/InteropTests.cpp tests/JsonTests.cpp tests/NumberTests.cpp
 							  tests/PathCompareTests.cpp tests/PingTests.cpp tests/QuitTests.cpp
-							  tests/ReadToolsTests.cpp tests/SaveTargetTests.cpp tests/ScriptToolsTests.cpp
+							  tests/GeneralNotesTests.cpp tests/ReadToolsTests.cpp tests/SaveTargetTests.cpp tests/ScriptToolsTests.cpp
 							  tests/ServeTests.cpp tests/TestMain.cpp tests/TestSupport.cpp)
 	target_link_libraries(VwCliTests PRIVATE VwCliCore)
 	vw_strict(VwCliTests)

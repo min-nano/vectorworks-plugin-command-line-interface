@@ -96,23 +96,15 @@ std::string Reader::requiredString(std::string_view key) {
 	return string(key).value_or(std::string());
 }
 
-std::vector<std::string> Reader::requiredStrings(std::string_view key) {
+std::optional<std::vector<std::string>> Reader::strings(std::string_view key) {
 	const Json *value = find(key);
-	if (!ok()) {
-		return {};
-	}
-	if (!value) {
-		invalid(std::string(key) + " は必須です");
-		return {};
+	if (!ok() || !value) {
+		return std::nullopt;
 	}
 	if (!value->isArray() ||
 	    !std::ranges::all_of(value->items(), [](const Json &item) { return item.isString(); })) {
 		invalid(std::string(key) + " は文字列の配列です");
-		return {};
-	}
-	if (value->items().empty()) {
-		invalid(std::string(key) + " は 1 つ以上の要素の配列です");
-		return {};
+		return std::nullopt;
 	}
 	std::vector<std::string> out;
 	out.reserve(value->items().size());
@@ -120,6 +112,49 @@ std::vector<std::string> Reader::requiredStrings(std::string_view key) {
 		out.push_back(item.asString());
 	}
 	return out;
+}
+
+std::vector<std::string> Reader::requiredStrings(std::string_view key) {
+	if (ok() && !find(key)) {
+		invalid(std::string(key) + " は必須です");
+	}
+	std::vector<std::string> out = strings(key).value_or(std::vector<std::string>());
+	if (ok() && out.empty()) {
+		invalid(std::string(key) + " は 1 つ以上の要素の配列です");
+	}
+	return out;
+}
+
+std::optional<double> Reader::real(std::string_view key, bool positive) {
+	const Json *value = find(key);
+	if (!ok() || !value) {
+		return std::nullopt;
+	}
+	std::optional<double> number = value->isNumber() ? value->realValue() : std::nullopt;
+	if (!number) {
+		invalid(std::string(key) + " は有限の数です");
+		return std::nullopt;
+	}
+	if (positive && *number <= 0) {
+		invalid(std::string(key) + " は正の数です（" + value->numberText() + "）");
+		return std::nullopt;
+	}
+	return number;
+}
+
+std::optional<std::string> Reader::choice(std::string_view key,
+                                          std::span<const std::string_view> choices) {
+	std::optional<std::string> value = string(key);
+	if (!value || std::ranges::find(choices, *value) != choices.end()) {
+		return value;
+	}
+	std::string list;
+	for (std::string_view item : choices) {
+		list += list.empty() ? "" : "・";
+		list += item;
+	}
+	invalid(std::string(key) + " は次のいずれかです: " + list);
+	return std::nullopt;
 }
 
 }
