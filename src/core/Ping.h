@@ -29,7 +29,7 @@ struct PingFacts {
 // 応答する名前を 1 か所に統一する。
 inline constexpr ToolSpec kPingSpec{
     protocol::kToolPing,
-    "プラグインの版・通信規則の版・受け付けている Vectorworks と、図面が開いているかを返す",
+    "プラグインと通信規則の版・受け付けている Vectorworks・起動を終えたか・図面の有無を返す",
     R"({"type":"object","properties":{},"additionalProperties":false})", ToolKind::Read};
 
 // ping は ping の結果を返す。引数を受け付けないため、args にキーがあれば invalid_args で失敗する

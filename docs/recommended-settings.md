@@ -82,7 +82,7 @@ Windows の実機（Windows 11 ARM64 の仮想マシン）で、Tailscale（1.10
 
 | ダイアログ | 表示される場面 | 扱い |
 | --- | --- | --- |
-| 開発元不明のプラグイン | 起動の途中。無効のプラグインがあれば毎回、全て有効でも約 24 時間おき | 抑止できない（[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)）。ダイアログの最中はツールが `busy` で拒否される（Vectorworks 自身のモーダルのダイアログ）。ボタンは呼び出し元が `vw2026 dialog press` で選択する（「続ける」は `default`。ウィンドウの閉じるボタンは終了にあたるので CLI は押さない。[構成「拡張機能の非登録」](plugin/architecture.md#拡張機能の非登録)・[検証方法](plugin/verification.md#開発元不明のプラグインのダイアログ)） |
+| 開発元不明のプラグイン | 起動の途中。無効のプラグインがあれば毎回、全て有効でも約 24 時間おき | 抑止できない（[Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md)）。ダイアログの最中はツールが `busy` で拒否される（Vectorworks 自身のモーダルのダイアログ）。ボタンは呼び出し元が `vw2026 dialog press` で選択する（「続ける」は `default`。ウィンドウの閉じるボタンは終了にあたるので CLI は押さない。[構成「拡張機能の非登録」](plugin/architecture.md#拡張機能の非登録)・[検証方法](plugin/verification.md#開発元不明のプラグインのダイアログ)）。人の居ない起動の手順は[次節](#起動の手順開発元不明のプラグイン) |
 | 閉じる・終了の確認（未保存の図面） | GUI で閉じる・終了する場合 | CLI の `close` は確認を表示せずに閉じ、`quit` は図面が開いていれば終了しない（[ツール](plugin/tools.md#図面を操作するツールdocumentssaveclose)）。設定は不要 |
 | 上書き保存の警告・「すでに開かれています」 | 図面自身のパス・開いている図面のパスへの保存 | `save` は上書き保存を提供せず、開いている図面のパスを拒否する（[保存先の検証](plugin/save-target.md)） |
 | 読み取り専用・使用中の確認 | ロックされた・他で使用中のファイルを GUI・`open -a` で開く場合 | CLI のツールの外で表示される。人が応答する |
@@ -94,3 +94,30 @@ mac では CLI を起動するアプリ（端末・Claude のアプリなど）�
 管理者として実行している場合、CLI も管理者として実行しないと押せません。
 Vectorworks 自身のモーダルのダイアログの最中に書き込み・`app` のツールを受け付ける問題は
 [#183](https://github.com/min-nano/vectorworks-plugin-command-line-interface/issues/183) で扱います。
+
+## 起動の手順（開発元不明のプラグイン）
+
+「開発元不明のプラグイン」のダイアログは設定で抑止できず、応答するまで Vectorworks は起動を完了しません。人が画面を
+見ていない状態で起動する呼び出し元（スクリプト・AI エージェント）がダイアログを越える手順（コマンド・待機・終了コードの扱い）は
+`vw2026 help launch` の「Starting without a person」に記述しています。手順は、`ping` の `started`（[ツール「ping」](plugin/tools.md#ping)）が
+真になるまで待機し、その間にダイアログを読み取って「続ける」を押し、最後に使用するプラグインが読み込まれたことを確かめるものです。
+本節はその方針と根拠を記述します（CLI はプリミティブに保ち、待機と判断を組み込まない。
+[設計「CLI のプリミティブ性の維持」](design.md#cli-のプリミティブ性の維持)）。
+
+- **「開発元不明のプラグイン」のダイアログの識別**: 題が「開発元不明のプラグイン」で、既定のボタンが「続ける」、「終了」と押せない状態の
+  「有効化」を持つダイアログ（mac と Windows の 2026 で確認。Windows のボタンの ID は 1・2・7。[Findings「Dialogs from Other Processes」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Dialogs%20from%20Other%20Processes.md)）。
+- **ダイアログを閉じると、有効化の記録が書き直されます。** 全てのプラグインが有効の場合の「続ける」は記録を保持しますが、無効の
+  プラグインが残る場合の「続ける」（と「終了」）は記録を空に書き直したことが実測されています（[構成「拡張機能の非登録」](plugin/architecture.md#拡張機能の非登録)・
+  [Findings「Plug-in Modules」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/Plug-in%20Modules.md#開発元不明のプラグインのダイアログ有効化はフルパスで覚え出るのは無効があるときと約-24-時間おきwindowsmacos)）。
+  この場合、次回の起動で `cli` と他のプラグインが無効になりえます。一覧の行（プラグインの名前と有効・無効）は `dialog list` で読み取れず、
+  「有効化」は行を選択するまで押せないので、ダイアログからは全てが有効かを判別できません。
+- **人の承認なしに「続ける」を押してよいのは、プラグインのフォルダの全てのプラグインが有効と分かっている場合のみです**（使用するものに
+  限らない。手順が確認するのは呼び出すプラグインのみ）。ダイアログが表示されなかった起動（無効のプラグインがあれば毎回表示される）か、
+  人がダイアログで全てが有効であることを確認した時点から、プラグインを追加しておらず、新しいフォルダにも配置していない場合がこれに
+  あたり、ダイアログは約 24 時間おきの表示です（`vw2026 install` の更新は同一のフォルダに配置するので記録が保持される）。
+  それ以外の場合は、人がダイアログで有効にして再起動します。
+- **`cli` 自身が無効の場合は、ブリッジが起動しません**（ブリッジが起動しないままダイアログが表示される）。この場合も人が `cli` を
+  有効にして再起動します。
+- **ウィンドウの閉じるボタンでは閉じません**（Vectorworks の終了にあたる）。`dialog press` も閉じるボタンを押しません。
+- mac では `vw2026` を起動するアプリ（端末・Claude のアプリなど）にアクセシビリティの許可が 1 度だけ必要です（無ければ `dialog` は
+  失敗する。`vw2026 help dialog`）。
