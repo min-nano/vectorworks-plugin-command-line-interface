@@ -13,4 +13,10 @@ namespace VwCli::tools {
 // runScriptIn は docs の図面で core::runScript を、SDK の ScriptEngine で実行する。
 core::Json runScriptIn(const core::Json &args, core::Documents &docs, core::ToolStatus &status);
 
+// generalNotesIn・setGeneralNotesIn は core の同じ名前の関数を、run_script と同じ ScriptEngine で
+// 実行する。
+core::Json generalNotesIn(const core::Json &args, core::Documents &docs, core::ToolStatus &status);
+core::Json setGeneralNotesIn(const core::Json &args, core::Documents &docs,
+                             core::ToolStatus &status);
+
 }

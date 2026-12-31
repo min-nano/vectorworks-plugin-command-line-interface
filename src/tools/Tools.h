@@ -37,6 +37,12 @@ core::Json exportPdf(const core::Json &args, const core::ToolContext &context,
 core::Json runScript(const core::Json &args, const core::ToolContext &context,
                      core::ToolStatus &status);
 
+// 一般注記（Documents.cpp。SDK の側は run_script と同じ Script.cpp）。
+core::Json generalNotes(const core::Json &args, const core::ToolContext &context,
+                        core::ToolStatus &status);
+core::Json setGeneralNotes(const core::Json &args, const core::ToolContext &context,
+                           core::ToolStatus &status);
+
 // 終了の依頼（Documents.cpp。開いている図面の一覧を、図面を操作するツールと同じインターフェースで
 // 読み取る）。
 core::Json quit(const core::Json &args, const core::ToolContext &context, core::ToolStatus &status);

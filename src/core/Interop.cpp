@@ -4,9 +4,6 @@
 #include "core/Protocol.h"
 
 #include <algorithm>
-#include <clocale>
-#include <cmath>
-#include <cstdlib>
 #include <exception>
 #include <map>
 #include <set>
@@ -103,26 +100,6 @@ Json shapeSchema(ArgShape shape) {
 	return point(true);
 }
 
-// readNumber は JSON の数を有限の実数にする。有限でなければ（桁溢れ）空。0 に近すぎる値は 0 か
-// 非正規化数になる（値として受け付ける）。
-//
-// std::from_chars は実数を読めない標準ライブラリがある（mac のビルドの Xcode 16.2 の libc++）ので
-// std::strtod で読む。strtod は小数点の文字をロケールから取るので（Vectorworks がロケールを
-// 設定しうる）、JSON の . を現在のロケールの小数点に置き換えてから読む。
-std::optional<double> readNumber(const Json &value) {
-	std::string text = value.numberText();
-	if (std::size_t dot = text.find('.'); dot != std::string::npos) {
-		const char *point = std::localeconv()->decimal_point;
-		text.replace(dot, 1, point && *point ? point : ".");
-	}
-	char *end = nullptr;
-	double number = std::strtod(text.c_str(), &end);
-	if (end != text.c_str() + text.size() || !std::isfinite(number)) {
-		return std::nullopt;
-	}
-	return number;
-}
-
 // readValue は JSON の値を型 type の値にする。読めなければ空で、why に理由を書き込む。
 std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::string &why) {
 	ArgValue arg;
@@ -176,7 +153,7 @@ std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::s
 		const Json *member = value.find(key);
 		std::optional<double> number;
 		if (member && member->isNumber()) {
-			number = readNumber(*member);
+			number = member->realValue();
 		}
 		if (!number) {
 			why = std::string(key) + " が有限の数ではありません";
@@ -209,7 +186,7 @@ std::optional<ArgValue> readValue(const ArgType &type, const Json &value, std::s
 		break;
 	case Real:
 		if (value.isNumber()) {
-			std::optional<double> number = readNumber(value);
+			std::optional<double> number = value.realValue();
 			if (number) {
 				arg.real = *number;
 				ok = true;

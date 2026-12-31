@@ -357,6 +357,18 @@ core::Json runScript(const core::Json &args, const core::ToolContext & /*context
 	return runScriptIn(args, docs, status);
 }
 
+core::Json generalNotes(const core::Json &args, const core::ToolContext & /*context*/,
+                        core::ToolStatus &status) {
+	SdkDocuments docs;
+	return generalNotesIn(args, docs, status);
+}
+
+core::Json setGeneralNotes(const core::Json &args, const core::ToolContext & /*context*/,
+                           core::ToolStatus &status) {
+	SdkDocuments docs;
+	return setGeneralNotesIn(args, docs, status);
+}
+
 core::Json exportPdf(const core::Json &args, const core::ToolContext & /*context*/,
                      core::ToolStatus &status) {
 	SdkDocuments docs;

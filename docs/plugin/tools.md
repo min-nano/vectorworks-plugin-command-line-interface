@@ -1,7 +1,7 @@
 # ツール
 
 プラグインが提供するツールの仕様です。版と状態を返す `ping`、図面を**読み取るのみ**のツール（`layers`・`classes`・
-`layer_objects`・`object_counts`）、図面を開いて前面にするツール（`open`・`activate`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、シートレイヤを PDF に書き出す `export_pdf`、任意の Python を実行する
+`layer_objects`・`object_counts`）、図面を開いて前面にするツール（`open`・`activate`）、図面を保存して閉じるツール（`documents`・`save`・`close`）、シートレイヤを PDF に書き出す `export_pdf`、一般注記を読み書きする `general_notes`・`set_general_notes`、任意の Python を実行する
 `run_script`、Vectorworks を終了させる `quit` があります。他のプラグインのツール（`<提供者>.<名前>`）は[他のプラグインのツール](interop.md)にあります。
 更新はツールではなく CLI の `vw2026 install` で行います
 （[インストール](install-and-update.md#インストールと更新vw2026-install)）。
@@ -19,6 +19,7 @@
 | `classes` | read | なし | `{"classes":[名前…],"count"}`（同上） |
 | `layer_objects` | read | `layer`（必須）・`limit`（既定 50）・`offset`（既定 0）・`type`（種別の番号。省略＝全ての種別） | `{"layer","unit":"mm","objects":[{"index","type","type_name","pio_name","name","class","bounds":{"left","right","top","bottom"}}],"returned","total"}`（同上） |
 | `object_counts` | read | `layer`（省略＝図面全体） | `{"layer"?,"types":[{"type","type_name","count"}],"total"}`（種別番号の昇順。同上） |
+| `general_notes` | read | なし | `{"general_notes":[…],"count"}`（[一般注記](#一般注記general_notesset_general_notes)） |
 | `documents` | read | なし | [図面を操作するツール](#図面を操作するツールdocumentssaveclose) |
 | `open` | app | `path`（省略＝空の無題の図面） | `{"name","path","untitled","ref","active"}`（[図面を開く・前面にするツール](#図面を開く前面にするツールopenactivate)） |
 | `activate` | app | `document`（必須）・`ref` | `{"document"}`（同上） |
@@ -26,6 +27,7 @@
 | `close` | app | `document`（必須）・`ref` | 同上 |
 | `export_pdf` | app | `document`（必須）・`ref`・`sheets`（必須。シートレイヤの名前の配列）・`to`（必須） | `{"document","path","pages"}`（[export_pdf](#export_pdf)） |
 | `run_script` | write | `document`（必須）・`ref`・`source`（必須） | `{"document","stdout","stderr"}`（[スクリプトの実行](#スクリプトの実行run_script)） |
+| `set_general_notes` | write | `document`（必須）・`ref`・`uuid` か `layer`（いずれか一方が必須）・変更する項目 | 変更後の一般注記（[一般注記](#一般注記general_notesset_general_notes)） |
 | `quit` | app | なし | `{"quitting":true}`。図面が開いていれば `internal` で失敗し、`detail` に一覧（下記） |
 
 ## 共通の規則
@@ -729,6 +731,76 @@ Windows の Vectorworks 2025・2026。[SDK リファレンス #332](https://gith
 - **埋め込む書体は、Vectorworks が動作する計算機にインストールされている書体で決まります。** 書体によっては、描画される文字は正しいものの、PDF の
   検索・コピーで文字化けが発生します（PDF の文字の対応表が欠落している。GUI の「PDF の取り出し」・パブリッシュも同様。
   [Findings「出力」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/PDF%20Export.md#出力)）。プラグインからは変更できません。
+
+## 一般注記（`general_notes`・`set_general_notes`）
+
+Vectorworks の「一般注記」（番号付きの注記のリストを描画するプラグインオブジェクト）を読み取り、作成・変更するツールです。
+注記の本文の保存場所と書き込みの方法は [Findings「General Notes」](https://github.com/min-nano/vectorworks-developer-sdk-reference/blob/main/Findings/General%20Notes.md) にあります。
+
+```bash
+# 前面の図面の一般注記を読み取る（占有は不要）
+vw2026 call general_notes
+# {"general_notes":[{"uuid":"…","layer":"S-01","container":"layer","x":0,"y":0,"title":"一般注記","notes":[{"text":"…","description":"…","database":false}],…}],"count":1}
+
+# 本文の全体を置き換える（この順に番号が付く）
+vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","uuid":"…","notes":["コンクリートは Fc24 とする。","鉄筋は SD295 とする。"]}'
+
+# シートレイヤ S-01 に作成する
+vw2026 call set_general_notes '{"document":"/Users/me/plan.vwx","layer":"S-01","x":20,"y":280,"width":180,"title":"構造一般注記","title_size":5,"text_size":3,"notes":["…"]}'
+```
+
+### 結果の項目
+
+`general_notes` は前面の図面の一般注記を全て返します（グループ・シンボル定義・ビューポートの注釈の中のものを含む）。
+シンボル定義の中のものは、図面に配置されている数に依らず（未配置でも）1 回のみ返します。
+`set_general_notes` は `document` と、変更後に読み戻した同じ項目を返します。
+
+| フィールド | 値 |
+| --- | --- |
+| `uuid` | 識別子。本文を変更しても、保存して開き直しても変化しない |
+| `layer` | 置かれているレイヤの名前。シンボル定義・ビューポートの注釈の中のものは `null` |
+| `container` | `layer`（レイヤの直下）・`group`（グループなどの中）・`symbol`（シンボル定義の中）・`annotation`（ビューポートの注釈の中） |
+| `x`・`y` | 挿入点（図面の単位）。シンボル定義の中のものは定義の中の座標 |
+| `title` | タイトル |
+| `notes` | 注記の配列（番号の順）。`text`（本文。改行は `\n`）・`description`（`display` が `DescrFromDB` を含む場合に表示される説明）・`database`（注釈データベースに連動しているか） |
+| `display` | 番号の表示形式（下記の引数と同じ値） |
+| `prefix`・`suffix` | 番号の前後に付ける文字列 |
+| `alignment` | 本文の位置揃え。作成した直後は `Auto` |
+| `columns`・`width`・`indent` | 段の数・1 段の幅・番号から本文までの幅（幅は図面の単位） |
+| `title_size`・`text_size` | 文字の、用紙の上での大きさ（mm）。`layer` が `null` のものは `null` |
+| `not_applied` | `set_general_notes` のみ。読み戻した値が指定と一致しなかった引数の名前の配列（全て一致すれば含めない） |
+
+### `set_general_notes` の引数
+
+- **`uuid` を渡すと既存の一般注記を変更し、`layer` を渡すと新たに作成します。** 両方・いずれも無い場合は `invalid_args` です。
+  作成する場合は `x`・`y`・`width`・`notes` が必須です。幅を必須とするのは、Vectorworks の既定の幅では文字がほとんど入らないためです。
+  作成の後、現在のレイヤは元に戻します。`layer` は既存のレイヤの名前と完全に一致する必要があります（レイヤは作成しない）。
+- **省略した項目は変更しません。** 指定できるのは `title`・`notes`・`display`・`prefix`・`suffix`・`alignment`・`columns`（1〜4）・
+  `width`・`indent`・`title_size`・`text_size` で、その他の設定（書体など）は `run_script` で変更します。
+- **幅と文字の大きさは基準が異なります。** `x`・`y`・`width`・`indent` は図面の単位の実寸、`title_size`・`text_size` は用紙の上の
+  mm です。縮尺 1:100・単位 mm のレイヤで、用紙の上の幅を 180 mm とする場合は `width` に 18000 を渡します。文字に対して狭過ぎる
+  幅と、番号の幅に満たないインデントは Vectorworks が広げ、`not_applied` に `width`・`indent` が含まれます。
+- 作成する場合は `title_size`・`text_size` の両方を渡すことを推奨します。省略した方は Vectorworks の既定の大きさ（シートレイヤでは
+  用紙の上で約 200 mm になることがある）のままになります。
+- **`notes` は本文の全体を置き換えます。** 追加・削除・並べ替えは、`general_notes` で読み取った本文を編集して渡します。空の配列は
+  全て削除します。空の文字列は、描画されず番号も付かないため拒否します。
+- 本文が既存の注記と一致するものは、説明と注釈データベースとの連動を引き継ぎます。本文を変更した注記は連動しない注記になり、
+  注釈データベースのファイルは変更しません。
+- `display` は `Numbers`・`NumbersWithoutDot`・`NumbersPreSuf`・`NumbersPreSufWithoutDot`・`Letters`・`LettersWithoutDot`・
+  `LettersPreSuf`・`LettersPreSufWithoutDot`・`DescrFromDB`・`DescrFromDBWithoutDot`、`alignment` は `Left`・`Center`・`Right`・
+  `Justify` です。`prefix`・`suffix` は `display` が `PreSuf` を含む場合のみ表示されます。
+- `title_size`・`text_size` は、シンボル定義・ビューポートの注釈の中の一般注記には指定できません（`invalid_args`）。
+
+### 実行の方法と失敗
+
+- 図面には、プラグインに内蔵した固定の Python（`src/core/GeneralNotes.cpp`）を `run_script` と同じエンジンで実行して作用します。
+  本文などの書き込み・幅とインデントの書き込み・読み戻しを、この順に別々の実行で行います（幅とインデントは、作成と同じ実行で
+  書き込むと別の値になるため）。
+- 全ての変更は 1 つの undo の記録（`vw2026: set_general_notes`）に含まれ、取り消し 1 回で戻ります。
+- 前面の切り替えと `document`・`ref` の扱いは `run_script` と同じです。
+- `uuid`・`layer` に一致するものが無ければ `invalid_args`、`layer` に一致するレイヤが 2 枚以上あるか、作成時に現在のレイヤと同じ名前のレイヤが他にもあれば（元のレイヤに戻せないため）`internal`（`layer_ambiguous`）、作成する先・変更する対象が参照で取り込まれたレイヤ（`layers` の `referenced`）にあれば `internal`（`layer_referenced`）、変更する対象が参照で取り込まれたシンボル定義の中にあれば `internal`（`symbol_referenced`）、一般注記か、注記を格納するグループを作成できなければ `internal`（`not_created`）、内蔵の Python が例外で
+  停止すれば `internal`（`script_error`）、実行できなければ `internal`（`script_not_run`）で失敗します。途中で失敗した場合、
+  それまでの変更は残ります（取り消し 1 回で戻る）。
 
 ## スクリプトの実行（`run_script`）
 
