@@ -75,7 +75,7 @@ jobs:
       # Go（test-go.yml の go）と区別して参照できるように、フラグを cpp にする（llvm と msvc は
       # 同じフラグに統一する）。
       # test-go.yml と同じコミットに固定する。
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ matrix.coverage == 'llvm' && 'build/coverage.lcov' || 'build/coverage.cobertura.xml' }}
